@@ -2619,6 +2619,7 @@ def _maybe_start_layer_timelapse(printer, printer_id: int, archive_id: int) -> b
         effective_camera.camera_type or "mjpeg",
         snapshot_url=effective_camera.snapshot_url,
         rotation=getattr(printer, "camera_rotation", 0),
+        headers=effective_camera.headers,
     )
     logging.getLogger(__name__).info("Started layer timelapse for printer %s, archive %s", printer_id, archive_id)
     return True
@@ -5099,6 +5100,7 @@ async def _capture_snapshot_frame(printer_id: int, printer, logger) -> bytes | N
                     effective_camera.url,
                     effective_camera.camera_type or "mjpeg",
                     snapshot_url=effective_camera.snapshot_url,
+                    headers=effective_camera.headers,
                 )
             if frame_data and len(frame_data) <= 2_500_000:
                 logger.info("[SNAPSHOT] External camera frame: %s bytes", len(frame_data))
@@ -11862,6 +11864,7 @@ async def _close_out_print(printer_id: int, data: dict):
                                     effective_camera.url,
                                     effective_camera.camera_type or "mjpeg",
                                     snapshot_url=effective_camera.snapshot_url,
+                                    headers=effective_camera.headers,
                                 )
                         if frame_data:
                             frame_data = _apply_camera_rotation(frame_data, printer, logger)

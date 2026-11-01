@@ -1,3 +1,4 @@
+import json
 from datetime import datetime
 from typing import Any, Literal
 from urllib.parse import urlparse
@@ -34,10 +35,18 @@ def _mask_url_login(url: str | None) -> str | None:
 
 
 PrinterProvider = Literal[
-    "bambu", "klipper", "mainsail", "fluidd", "prusalink", "prusaconnect", "elegoo_sdcp", "octoprint"
+    "bambu",
+    "klipper",
+    "mainsail",
+    "fluidd",
+    "prusalink",
+    "prusaconnect",
+    "prusaconnectlocal",
+    "elegoo_sdcp",
+    "octoprint",
 ]
 MOONRAKER_PROVIDERS = {"klipper", "mainsail", "fluidd"}
-HTTP_PROVIDERS = MOONRAKER_PROVIDERS | {"prusalink", "prusaconnect", "elegoo_sdcp", "octoprint"}
+HTTP_PROVIDERS = MOONRAKER_PROVIDERS | {"prusalink", "prusaconnect", "prusaconnectlocal", "elegoo_sdcp", "octoprint"}
 PRUSA_CONNECT_MOBILE_BASE_URL = "https://connect-mobile-api.prusa3d.com"
 
 
@@ -60,6 +69,22 @@ def _synthetic_prusa_connect_serial(value: object) -> str:
     raw = str(value or "prusaconnect").strip().upper()
     normalized = "".join(ch if ch.isalnum() else "-" for ch in raw).strip("-") or "PRUSACONNECT"
     return f"PRUSACONNECT-{normalized}"[:50]
+
+
+def _synthetic_prusa_connect_local_serial(value: object) -> str:
+    raw = str(value or "device").strip().upper()
+    normalized = "".join(ch if ch.isalnum() else "-" for ch in raw).strip("-") or "DEVICE"
+    return f"PCL-{normalized}"[:50]
+
+
+def _prusa_connect_local_device_id(provider_options: object) -> str:
+    if not provider_options:
+        return ""
+    try:
+        options = json.loads(provider_options) if isinstance(provider_options, str) else provider_options
+    except (TypeError, ValueError):
+        return ""
+    return str(options.get("pcl_device_id") or "").strip() if isinstance(options, dict) else ""
 
 
 def _synthetic_elegoo_sdcp_serial(value: object) -> str:
@@ -197,6 +222,15 @@ class PrinterBase(BaseModel):
                 data["access_code"] = "octoprint"
             if not data.get("api_url") and data.get("ip_address"):
                 data["api_url"] = f"http://{str(data['ip_address']).strip()}:5000"
+        elif provider == "prusaconnectlocal":
+            if not str(data.get("serial_number") or "").strip():
+                data["serial_number"] = _synthetic_prusa_connect_local_serial(
+                    _prusa_connect_local_device_id(data.get("provider_options")) or data.get("ip_address")
+                )
+            if not str(data.get("access_code") or "").strip():
+                data["access_code"] = "pcl"
+            if not data.get("api_url") and data.get("ip_address"):
+                data["api_url"] = f"http://{str(data['ip_address']).strip()}:8080"
         elif provider == "elegoo_sdcp":
             if not str(data.get("serial_number") or "").strip():
                 data["serial_number"] = _synthetic_elegoo_sdcp_serial(data.get("ip_address"))
