@@ -53,6 +53,8 @@ class PrusaLinkPrinterState:
     airduct_mode: int = 0
     speed_level: int = 2
     chamber_light: bool = False
+    # None = the provider does not report it explicitly (see chamber_capabilities()).
+    chamber_light_supported: bool | None = None
     active_extruder: int = 0
     tray_now: int = 255
     ams_status_main: int = 0

@@ -6236,7 +6236,7 @@ function PrinterCard({
                   <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-2">
                     {/* Left: Secondary controls */}
                     <div className="flex flex-wrap items-center gap-2 min-w-0">
-                      {((isBambuProvider && !isPrusaModelPrinter) || isElegooSDCPProvider || (isMoonrakerProvider && status.chamber_light_supported === true)) && (
+                      {((isBambuProvider && !isPrusaModelPrinter) || isElegooSDCPProvider || ((isMoonrakerProvider || printer.provider === 'prusaconnectlocal') && status.chamber_light_supported === true)) && (
                         <button
                           onClick={() => chamberLightMutation.mutate(!status.chamber_light)}
                           disabled={!status.connected || chamberLightMutation.isPending || !hasPermission('printers:control')}
