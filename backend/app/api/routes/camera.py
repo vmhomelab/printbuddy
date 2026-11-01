@@ -11,7 +11,7 @@ import sys
 import time
 import uuid
 import zlib
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Mapping
 from typing import Annotated
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
@@ -1128,15 +1128,25 @@ async def _while_allowed(frames, opener: StreamOpener, printer_id: int):
             yield chunk
 
 
-def _external_fanout_key(printer_id: int, url: str, camera_type: str, use_wallclock_timestamps: bool = False) -> str:
+def _external_fanout_key(
+    printer_id: int,
+    url: str,
+    camera_type: str,
+    use_wallclock_timestamps: bool = False,
+    headers: Mapping[str, str] | None = None,
+) -> str:
     """The broadcaster key of a printer's external camera.
 
     Carries a digest of the camera, not the URL itself, which may hold its login.
     Includes ``use_wallclock_timestamps`` for RTSP so the next stream request
     after toggling the option retires the previous upstream ffmpeg and spawns
-    one with the new flag (matching URL and camera-type changes).
+    one with the new flag (matching URL and camera-type changes). Request
+    ``headers`` (a provider bearer token) count too, as a digest only: a rotated
+    key retires the upstream that still sends the old one.
     """
     suffix = "\x00wc=1" if camera_type == "rtsp" and use_wallclock_timestamps else ""
+    if headers:
+        suffix += "\x00h=" + hashlib.sha256(repr(sorted(headers.items())).encode()).hexdigest()
     digest = hashlib.sha256(f"{camera_type}\x00{url}{suffix}".encode()).hexdigest()[:12]
     return f"printer-{printer_id}-ext-{digest}"
 
@@ -1163,6 +1173,7 @@ async def _external_upstream(
     *,
     elegoo_sdcp_ip: str | None = None,
     use_wallclock_timestamps: bool = False,
+    headers: Mapping[str, str] | None = None,
 ):
     """The one upstream of an external camera, run by its fan-out broadcaster.
 
@@ -1225,6 +1236,7 @@ async def _external_upstream(
                 on_frame=_publish_external_frame,
                 stop_event=disconnect_event,
                 use_wallclock_timestamps=use_wallclock_timestamps,
+                headers=headers,
             )
         ) as frames:
             async for frame in frames:
@@ -1328,7 +1340,10 @@ async def camera_stream(
         # upstream of its own and the old one is shut down (same for RTSP
         # wallclock-timestamp mode; active viewers pick it up on reconnect).
         use_wallclock = bool(getattr(printer, "external_camera_use_wallclock_timestamps", False))
-        fanout_key = _external_fanout_key(printer_id, camera_url, camera_type, use_wallclock_timestamps=use_wallclock)
+        camera_headers = effective_camera.headers
+        fanout_key = _external_fanout_key(
+            printer_id, camera_url, camera_type, use_wallclock_timestamps=use_wallclock, headers=camera_headers
+        )
         await _retire_other_external_broadcasters(printer_id, keep=fanout_key)
         # The Elegoo CC1 only produces JPEGs while an SDCP session is open, so
         # its upstream keeps one alive for as long as it runs.
@@ -1348,6 +1363,7 @@ async def camera_stream(
                 disconnect_event,
                 elegoo_sdcp_ip=elegoo_ip,
                 use_wallclock_timestamps=use_wallclock,
+                headers=camera_headers,
             )
 
         async def _is_client_gone() -> bool:
@@ -1722,6 +1738,7 @@ async def _snapshot_response(printer_id: int, printer: Printer) -> Response:
                 effective_camera.camera_type or "mjpeg",
                 timeout=15,
                 snapshot_url=effective_camera.snapshot_url,
+                headers=effective_camera.headers,
             )
         if not frame_data:
             raise HTTPException(
@@ -1793,7 +1810,12 @@ async def test_camera(
     if effective_camera.enabled and effective_camera.url:
         from backend.app.services.external_camera import test_connection
 
-        return await test_connection(effective_camera.url, effective_camera.camera_type or "mjpeg")
+        return await test_connection(
+            effective_camera.url,
+            effective_camera.camera_type or "mjpeg",
+            snapshot_url=effective_camera.snapshot_url,
+            headers=effective_camera.headers,
+        )
 
     result = await test_camera_connection(
         ip_address=printer.ip_address,
@@ -1830,6 +1852,7 @@ async def diagnose_camera_route(
             camera_type=effective_camera.camera_type,
             printer_id=printer_id,
             snapshot_url=effective_camera.snapshot_url,
+            headers=effective_camera.headers,
         )
         return result.to_dict()
 
@@ -1979,7 +2002,11 @@ async def test_external_camera(
                 "live_view": True,
             }
 
-    return await test_connection(target_url, target_type)
+    from backend.app.services.elegoo_camera import prusa_connect_local_camera_headers
+
+    return await test_connection(
+        target_url, target_type, headers=prusa_connect_local_camera_headers(printer, target_url)
+    )
 
 
 @router.get("/{printer_id}/camera/check-plate")
