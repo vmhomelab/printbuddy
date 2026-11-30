@@ -1266,6 +1266,67 @@ describe('PrintersPage', () => {
       expect(screen.getByRole('button', { name: /Clear assignment/ })).toBeInTheDocument();
     });
 
+    it('assigns Spoolman spools to multi-tool Klipper toolheads via AMS-shaped slot ids', async () => {
+      const user = userEvent.setup();
+      const toolSlots = [0, 1, 2, 3].map((id) => ({
+        id,
+        extruder: id === 0 ? 'extruder' : `extruder${id}`,
+        nozzle_diameter: '0.4',
+        active: id === 0,
+        filament_present: true,
+        docked: id !== 0,
+        path_present: null,
+      }));
+      const spoolmanSpool = (id: number, brand: string, color_name: string) => ({
+        id, brand, material: 'PETG', subtype: null, color_name, rgba: '111111FF',
+        label_weight: 1000, weight_used: 100, archived_at: null, data_origin: 'spoolman',
+      });
+      let postedBody: unknown = null;
+      server.use(
+        http.get('/api/v1/printers/', () => HttpResponse.json([{
+          ...mockPrinters[0],
+          name: 'Slash',
+          provider: 'klipper',
+          model: 'WonderMaker ZR_ULTRA',
+        }])),
+        http.get('/api/v1/printers/:id/status', () => HttpResponse.json({
+          ...mockPrinterStatus,
+          ams: [],
+          vt_tray: [],
+          tool_slots: toolSlots,
+        })),
+        http.get('/api/v1/spoolman/status', () => HttpResponse.json({ enabled: true, connected: true, url: 'http://spoolman.local' })),
+        http.get('/api/v1/settings/spoolman', () => HttpResponse.json({ spoolman_enabled: 'true', spoolman_url: 'http://spoolman.local', spoolman_sync_mode: 'read_only' })),
+        http.get('/api/v1/spoolman/inventory/spools', () => HttpResponse.json([
+          spoolmanSpool(25, 'Sunlu', 'Black'),
+          spoolmanSpool(26, 'Elegoo', 'White'),
+        ])),
+        http.get('/api/v1/spoolman/inventory/slot-assignments/all', () => HttpResponse.json([
+          { printer_id: mockPrinters[0].id, ams_id: 0, tray_id: 1, spoolman_spool_id: 25 },
+        ])),
+        http.post('/api/v1/spoolman/inventory/slot-assignments', async ({ request }) => {
+          postedBody = await request.json();
+          return HttpResponse.json({ id: 26 });
+        }),
+      );
+
+      render(<PrintersPage />);
+
+      // T1 reads its Spoolman assignment from AMS 0 / tray 1.
+      await waitFor(() => expect(screen.getByTestId('tool-slot-1')).toHaveTextContent('Sunlu · Black'));
+
+      await user.click(screen.getByTestId('tool-slot-2'));
+      await user.click(await screen.findByText(/Elegoo/));
+      await user.click(screen.getByRole('button', { name: /assign spool/i }));
+
+      await waitFor(() => expect(postedBody).toEqual({
+        spoolman_spool_id: 26,
+        printer_id: mockPrinters[0].id,
+        ams_id: 0,
+        tray_id: 2,
+      }));
+    });
+
     it('groups add-printer model choices by vendor and includes common Klipper machines', async () => {
       const user = userEvent.setup();
 

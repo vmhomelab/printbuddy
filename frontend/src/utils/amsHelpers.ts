@@ -562,3 +562,14 @@ export function resolveLoadedFilamentInfo({
 
   return null;
 }
+
+/**
+ * Spoolman slot key for a generic multi-tool Klipper tool (T0, T1, ...).
+ *
+ * Spoolman slot assignments only accept AMS-shaped ids (0-7 / 128-191 / 255),
+ * so tool Tn is stored under its global tray id: AMS floor(n/4), tray n%4.
+ * T0-T3 -> AMS 0 trays 0-3, T4-T7 -> AMS 1 trays 0-3, ...
+ */
+export function toolSlotSpoolmanKey(toolId: number): { amsId: number; trayId: number } {
+  return { amsId: Math.floor(toolId / 4), trayId: toolId % 4 };
+}

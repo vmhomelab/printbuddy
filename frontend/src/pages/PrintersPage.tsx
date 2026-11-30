@@ -125,7 +125,7 @@ import { PrinterInfoModal } from '../components/PrinterInfoModal';
 import { LocationLockButton, LocationLockBadge } from '../components/LocationFilter';
 import { useLocationFilter } from '../hooks/useLocationFilter';
 import { AMS3H_UNIT_ID, RACK_EXTERNAL_MIN, externalSlotIndex, isAms3hUnit, isH3cModel, rackExternalLabel } from '../utils/trayIds';
-import { getGlobalTrayId, getFillBarColor, getSpoolmanFillLevel, getFallbackSpoolTag, getTrayFilamentSpoolId, isBambuLabSpool, resolveLoadedFilamentInfo, resolveTrayFillLevel } from '../utils/amsHelpers';
+import { getGlobalTrayId, getFillBarColor, toolSlotSpoolmanKey, getSpoolmanFillLevel, getFallbackSpoolTag, getTrayFilamentSpoolId, isBambuLabSpool, resolveLoadedFilamentInfo, resolveTrayFillLevel } from '../utils/amsHelpers';
 import { ReportFailureModal } from '../components/ReportFailureModal';
 import { getDefaultPrinterImage, getPrinterDisplayImage, getPrinterImage, getWifiStrength, filterCompatibleQueueItems } from '../utils/printer';
 import { appAssetPath } from '../utils/assetPaths';
@@ -2504,8 +2504,18 @@ function PrinterCard({
       </div>
       <div className={`grid gap-1.5 ${genericToolSlots.length >= 4 ? 'grid-cols-4' : genericToolSlots.length === 3 ? 'grid-cols-3' : 'grid-cols-2'}`}>
         {genericToolSlots.map((tool) => {
-          const assignment = onGetAssignment?.(printer.id, -1, tool.id);
-          const spool = assignment?.spool ?? undefined;
+          // Local inventory keys tool slots as (-1, toolId). Spoolman slot
+          // assignments only accept AMS-shaped ids, so tool Tn is stored as
+          // AMS n/4, tray n%4 (its global tray id), e.g. T0-T3 -> AMS 0 trays 0-3.
+          const spoolmanKey = toolSlotSpoolmanKey(tool.id);
+          const spoolmanAssignment = spoolmanEnabled
+            ? spoolmanSlotAssignments?.find(a => a.printer_id === printer.id && a.ams_id === spoolmanKey.amsId && a.tray_id === spoolmanKey.trayId)
+            : undefined;
+          const assignment = spoolmanEnabled ? undefined : onGetAssignment?.(printer.id, -1, tool.id);
+          const spool = spoolmanEnabled
+            ? (spoolmanAssignment ? spoolmanSpools?.find(sp => sp.id === spoolmanAssignment.spoolman_spool_id) : undefined)
+            : (assignment?.spool ?? undefined);
+          const hasAssignment = spoolmanEnabled ? Boolean(spoolmanAssignment) : Boolean(assignment);
           const colorHex = spool?.rgba ? spool.rgba.replace(/^#/, '').slice(0, 6) : undefined;
           const fill = spool && spool.label_weight > 0 && spool.weight_used != null
             ? Math.round(Math.max(0, spool.label_weight - spool.weight_used) / spool.label_weight * 100)
@@ -2519,7 +2529,9 @@ function PrinterCard({
           const openAssign = () => {
             setAmsSlotMenu(null);
             setAssignSpoolModal({
-              printerId: printer.id, amsId: -1, trayId: tool.id,
+              printerId: printer.id,
+              amsId: spoolmanEnabled ? spoolmanKey.amsId : -1,
+              trayId: spoolmanEnabled ? spoolmanKey.trayId : tool.id,
               trayInfo: { type: spool?.material || '', material: spool?.material, profile: spool?.slicer_filament_name || spool?.slicer_filament || '', color: colorHex || '', location: `Tool T${tool.id}` },
             });
           };
@@ -2530,7 +2542,7 @@ function PrinterCard({
                 data-testid={`tool-slot-${tool.id}`}
                 aria-label={`T${tool.id} · ${state}`}
                 title={`T${tool.id}${tool.nozzle_diameter ? ` · ${tool.nozzle_diameter} mm` : ''} · ${state}`}
-                onClick={() => assignment ? setAmsSlotMenu(isMenuOpen ? null : { amsId: -1, slotId: tool.id }) : openAssign()}
+                onClick={() => hasAssignment ? setAmsSlotMenu(isMenuOpen ? null : { amsId: -1, slotId: tool.id }) : openAssign()}
                 className={`relative w-full bg-bambu-dark-tertiary rounded-lg px-1.5 pt-2.5 pb-1.5 text-center transition-colors hover:brightness-110 ${noFilament ? 'opacity-50' : ''} ${tool.active ? 'ring-2 ring-bambu-green ring-offset-1 ring-offset-bambu-dark' : ''}`}
               >
                 <span className="absolute top-1 left-1.5 text-[8px] font-semibold text-bambu-gray">T{tool.id}</span>
@@ -2560,7 +2572,11 @@ function PrinterCard({
                   <button
                     type="button"
                     className="w-full px-3 py-1.5 text-left text-xs flex items-center gap-2 text-white hover:bg-bambu-dark-tertiary"
-                    onClick={() => { setAmsSlotMenu(null); onUnassignSpool?.(printer.id, -1, tool.id); }}
+                    onClick={() => {
+                      setAmsSlotMenu(null);
+                      if (spoolmanAssignment) onUnassignSpoolmanSpool?.(spoolmanAssignment.spoolman_spool_id);
+                      else onUnassignSpool?.(printer.id, -1, tool.id);
+                    }}
                   >
                     <X className="w-3 h-3" />Clear assignment
                   </button>
