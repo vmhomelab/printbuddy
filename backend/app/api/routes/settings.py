@@ -10,7 +10,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -506,7 +506,21 @@ async def _build_settings_response(db: AsyncSession, is_api_key: bool = False, m
     elif mask:
         settings_dict = mask_fields(settings_dict, SETTINGS_SECRETS)
 
-    return AppSettings(**settings_dict)
+    try:
+        return AppSettings(**settings_dict)
+    except ValidationError as exc:
+        # A stored value the schema no longer accepts (an older release's, or
+        # a hand-edited row) falls back to its default rather than taking the
+        # whole settings response -- and with it the Settings page -- down.
+        bad = {str(error["loc"][0]) for error in exc.errors() if error.get("loc")}
+        defaults = AppSettings().model_dump()
+        for key in bad:
+            logger.warning("Setting %s has a value the schema rejects; using the default", key)
+            if key in defaults:
+                settings_dict[key] = defaults[key]
+            else:
+                settings_dict.pop(key, None)
+        return AppSettings(**settings_dict)
 
 
 @router.get("", response_model=AppSettings)

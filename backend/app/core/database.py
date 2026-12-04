@@ -2334,36 +2334,74 @@ async def _migrate_failure_reason_vocabulary(conn):
 
 
 async def _migrate_octoeverywhere_sensitivity_to_confidence(conn) -> None:
-    """Carry Printbuddy's own OctoEverywhere setting over to upstream's.
+    """Carry Printbuddy's own OctoEverywhere settings over to upstream's.
 
-    Printbuddy's first Gadget integration (PB-35) stored a *sensitivity*
-    (``low`` / ``medium`` / ``high``, i.e. Gadget confidence levels 4 / 3 / 2);
-    upstream's integration, which replaced it, stores the *confidence* name of
-    that level (``lowest`` .. ``highest`` = 1 .. 5). The other settings
-    (API key, enabled, printers, action, interval) already share their keys.
-    Runs once: only while ``octoeverywhere_confidence`` does not exist yet.
+    Printbuddy's first Gadget integration (PB-35) shares most setting keys with
+    upstream's, which replaced it, but stored three of them differently:
+
+    - *sensitivity* (``low`` / ``medium`` / ``high`` = Gadget confidence levels
+      4 / 3 / 2) instead of upstream's *confidence* name of the level
+      (``lowest`` .. ``highest`` = 1 .. 5): written once, while
+      ``octoeverywhere_confidence`` does not exist yet;
+    - a poll interval of 0 ("follow Gadget's recommendation") or up to 120 s,
+      where upstream accepts 5-30 s -- a value outside it failed the whole
+      settings response with a 500: 0 becomes upstream's default of 20, the
+      rest is clamped;
+    - the API key encrypted (``fernet:``), where upstream reads it as is: it is
+      stored decrypted, or emptied when it can't be decrypted (re-enter it).
     """
     from sqlalchemy import text
 
+    from backend.app.core.encryption import mfa_decrypt
+
+    keys = (
+        "octoeverywhere_sensitivity",
+        "octoeverywhere_confidence",
+        "octoeverywhere_poll_interval",
+        "octoeverywhere_api_key",
+    )
     async with conn.begin_nested():
         rows = {
             r[0]: r[1]
             for r in (
                 await conn.execute(
-                    text('SELECT "key", value FROM settings WHERE "key" IN (:s, :c)'),
-                    {"s": "octoeverywhere_sensitivity", "c": "octoeverywhere_confidence"},
+                    text('SELECT "key", value FROM settings WHERE "key" IN (:a, :b, :c, :d)'),
+                    dict(zip("abcd", keys, strict=True)),
                 )
             ).all()
         }
+
+        async def _set(key: str, value: str) -> None:
+            await conn.execute(text('UPDATE settings SET value = :v WHERE "key" = :k'), {"k": key, "v": value})
+
         sensitivity = rows.get("octoeverywhere_sensitivity")
-        if sensitivity is None or "octoeverywhere_confidence" in rows:
-            return
-        confidence = {"low": "high", "medium": "medium", "high": "low"}.get(sensitivity, "medium")
-        await conn.execute(
-            text('INSERT INTO settings ("key", value) VALUES (:k, :v)'),
-            {"k": "octoeverywhere_confidence", "v": confidence},
-        )
-        logger.info("OctoEverywhere: sensitivity %r carried over as confidence %r", sensitivity, confidence)
+        if sensitivity is not None and "octoeverywhere_confidence" not in rows:
+            confidence = {"low": "high", "medium": "medium", "high": "low"}.get(sensitivity, "medium")
+            await conn.execute(
+                text('INSERT INTO settings ("key", value) VALUES (:k, :v)'),
+                {"k": "octoeverywhere_confidence", "v": confidence},
+            )
+            logger.info("OctoEverywhere: sensitivity %r carried over as confidence %r", sensitivity, confidence)
+
+        interval = rows.get("octoeverywhere_poll_interval")
+        if interval is not None:
+            try:
+                seconds = int(interval)
+            except (TypeError, ValueError):
+                seconds = 0
+            fixed = str(20 if seconds <= 0 else min(max(seconds, 5), 30))
+            if fixed != interval:
+                await _set("octoeverywhere_poll_interval", fixed)
+                logger.info("OctoEverywhere: poll interval %r set to %s s", interval, fixed)
+
+        api_key = rows.get("octoeverywhere_api_key") or ""
+        if api_key.startswith("fernet:"):
+            try:
+                plain = mfa_decrypt(api_key)
+            except Exception:  # noqa: BLE001 - an unreadable key is re-entered, not fatal to startup
+                plain = ""
+                logger.warning("OctoEverywhere: stored API key can't be decrypted; re-enter it in Settings")
+            await _set("octoeverywhere_api_key", plain)
 
 
 async def _migrate_fold_attach_image_into_attach_photo(conn) -> None:

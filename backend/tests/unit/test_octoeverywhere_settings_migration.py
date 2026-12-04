@@ -56,3 +56,48 @@ async def test_nothing_is_written_without_a_sensitivity():
     settings = await _settings_after({})
 
     assert "octoeverywhere_confidence" not in settings
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("stored", "fixed"),
+    [("0", "20"), ("120", "30"), ("3", "5"), ("15", "15"), ("auto", "20")],
+)
+async def test_poll_interval_fits_upstreams_range(stored, fixed):
+    """Printbuddy stored 0 for "follow Gadget" and allowed up to 120 s; upstream's
+    settings schema takes 5-30 s and failed the whole settings response otherwise."""
+    settings = await _settings_after({"octoeverywhere_poll_interval": stored})
+
+    assert settings["octoeverywhere_poll_interval"] == fixed
+
+
+@pytest.mark.asyncio
+async def test_encrypted_api_key_is_stored_decrypted(monkeypatch):
+    from backend.app.core import encryption
+
+    monkeypatch.setattr(encryption, "mfa_decrypt", lambda value: "plain-key" if value == "fernet:abc" else value)
+
+    settings = await _settings_after({"octoeverywhere_api_key": "fernet:abc"})
+
+    assert settings["octoeverywhere_api_key"] == "plain-key"
+
+
+@pytest.mark.asyncio
+async def test_undecryptable_api_key_is_emptied(monkeypatch):
+    from backend.app.core import encryption
+
+    def _fail(value):
+        raise RuntimeError("no key")
+
+    monkeypatch.setattr(encryption, "mfa_decrypt", _fail)
+
+    settings = await _settings_after({"octoeverywhere_api_key": "fernet:abc"})
+
+    assert settings["octoeverywhere_api_key"] == ""
+
+
+@pytest.mark.asyncio
+async def test_a_plain_api_key_is_left_alone():
+    settings = await _settings_after({"octoeverywhere_api_key": "oe_plain"})
+
+    assert settings["octoeverywhere_api_key"] == "oe_plain"
