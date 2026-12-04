@@ -87,7 +87,8 @@ async def test_printed_plate_uses_only_that_plate(db_session, archive_dirs, asyn
     assert archive.quantity == 1
     assert archive.total_layers == 20
 
-    # Rescan keeps restricting to the printed plate
-    response = await async_client.post(f"/api/v1/archives/{archive.id}/rescan")
+    # The archive API reports the printed plate's figures (the rescan route
+    # that re-parsed them was removed upstream: no UI used it).
+    response = await async_client.get(f"/api/v1/archives/{archive.id}")
     assert response.status_code == 200
     assert response.json()["print_time_seconds"] == 1200

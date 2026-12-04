@@ -13,7 +13,7 @@ from defusedxml import ElementTree as ET
 
 from backend.app.services.archive import (
     ThreeMFParser,
-    estimate_filament_cost,
+    estimate_cost_from_catalog,
     parse_slice_info_plates,
     plate_number_from_print_data,
 )
@@ -183,22 +183,22 @@ class TestEstimateFilamentCost:
     def test_prices_each_material_separately(self):
         slots = [{"used_g": 60, "type": "PLA"}, {"used_g": 40, "type": "petg"}]
         # 60g @ 20/kg + 40g @ 30/kg = 1.20 + 1.20
-        assert estimate_filament_cost(100, "PLA, PETG", slots, self.CATALOG, 25.0) == 2.4
+        assert estimate_cost_from_catalog(100, "PLA, PETG", slots, self.CATALOG, 25.0) == 2.4
 
     def test_unknown_material_uses_default(self):
         slots = [{"used_g": 100, "type": "ASA"}]
-        assert estimate_filament_cost(100, "ASA", slots, self.CATALOG, 25.0) == 2.5
+        assert estimate_cost_from_catalog(100, "ASA", slots, self.CATALOG, 25.0) == 2.5
 
     def test_blended_rate_applied_to_total_weight(self):
         # Total weight corrected after the print (e.g. actual usage) — the
         # per-material mix still drives the price per kg.
         slots = [{"used_g": 50, "type": "PLA"}, {"used_g": 50, "type": "PETG"}]
-        assert estimate_filament_cost(200, "PLA, PETG", slots, self.CATALOG, 25.0) == 5.0
+        assert estimate_cost_from_catalog(200, "PLA, PETG", slots, self.CATALOG, 25.0) == 5.0
 
     def test_without_slots_uses_primary_type(self):
-        assert estimate_filament_cost(100, "PETG, PLA", None, self.CATALOG, 25.0) == 3.0
+        assert estimate_cost_from_catalog(100, "PETG, PLA", None, self.CATALOG, 25.0) == 3.0
 
     def test_no_weight_or_no_type(self):
-        assert estimate_filament_cost(None, "PLA", None, self.CATALOG, 25.0) is None
-        assert estimate_filament_cost(0, "PLA", None, self.CATALOG, 25.0) is None
-        assert estimate_filament_cost(100, None, None, self.CATALOG, 25.0) is None
+        assert estimate_cost_from_catalog(None, "PLA", None, self.CATALOG, 25.0) is None
+        assert estimate_cost_from_catalog(0, "PLA", None, self.CATALOG, 25.0) is None
+        assert estimate_cost_from_catalog(100, None, None, self.CATALOG, 25.0) is None

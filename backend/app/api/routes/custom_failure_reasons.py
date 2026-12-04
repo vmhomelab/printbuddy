@@ -12,10 +12,12 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.app.core.auth import RequireCameraStreamTokenIfAuthEnabled, RequirePermissionIfAuthEnabled
+from backend.app.core.auth import RequirePermissionIfAuthEnabled, require_media_token_permission
 from backend.app.core.database import get_db
 from backend.app.core.permissions import Permission
 from backend.app.models.custom_failure_report import CustomFailureReason
+from backend.app.models.user import User
+from backend.app.schemas.not_null import IgnoresNullForRequiredColumns
 from backend.app.services import custom_failure_reasons as reasons_service
 from backend.app.services.custom_failure_reports import clean_text
 
@@ -52,7 +54,9 @@ class CustomFailureReasonCreate(BaseModel):
     icon: str | None = Field(default=None, pattern=ICON_NAME_PATTERN)
 
 
-class CustomFailureReasonUpdate(BaseModel):
+class CustomFailureReasonUpdate(IgnoresNullForRequiredColumns):
+    __orm_table__ = "custom_failure_reasons"
+
     # For default reasons an empty title/subtitle means "back to the translated default text".
     title: str | None = Field(default=None, max_length=100)
     subtitle: str | None = Field(default=None, max_length=300)
@@ -75,7 +79,7 @@ async def _get_reason_or_404(db: AsyncSession, reason_id: int) -> CustomFailureR
 async def get_reasons(
     include_hidden: bool = Query(default=False),
     _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_READ),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Reasons in display order (hidden ones only on request, e.g. for settings and statistics)."""
     return await reasons_service.list_reasons(db, include_hidden=include_hidden)
@@ -85,7 +89,7 @@ async def get_reasons(
 async def create_reason(
     data: CustomFailureReasonCreate,
     _=RequirePermissionIfAuthEnabled(Permission.SETTINGS_UPDATE),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     title = clean_text(data.title)
     if not title:
@@ -100,7 +104,7 @@ async def create_reason(
 async def reorder_reasons(
     data: ReasonOrder,
     _=RequirePermissionIfAuthEnabled(Permission.SETTINGS_UPDATE),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     await reasons_service.reorder_reasons(db, data.ids)
     return await reasons_service.list_reasons(db, include_hidden=True)
@@ -109,7 +113,7 @@ async def reorder_reasons(
 @router.post("/restore-defaults")
 async def restore_defaults(
     _=RequirePermissionIfAuthEnabled(Permission.SETTINGS_UPDATE),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     return {"restored": await reasons_service.restore_defaults(db)}
 
@@ -119,7 +123,7 @@ async def update_reason(
     reason_id: int,
     data: CustomFailureReasonUpdate,
     _=RequirePermissionIfAuthEnabled(Permission.SETTINGS_UPDATE),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     reason = await _get_reason_or_404(db, reason_id)
     changes = data.model_dump(exclude_unset=True)
@@ -143,7 +147,7 @@ async def update_reason(
 async def delete_reason(
     reason_id: int,
     _=RequirePermissionIfAuthEnabled(Permission.SETTINGS_UPDATE),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Default reasons and reasons with reports are hidden; unused custom reasons are deleted."""
     reason = await _get_reason_or_404(db, reason_id)
@@ -155,7 +159,7 @@ async def upload_icon(
     reason_id: int,
     file: UploadFile = File(...),
     _=RequirePermissionIfAuthEnabled(Permission.SETTINGS_UPDATE),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Use an own image as icon. It is scaled down to fit 500x500 px."""
     reason = await _get_reason_or_404(db, reason_id)
@@ -184,8 +188,9 @@ async def upload_icon(
 @router.get("/{reason_id}/icon")
 async def get_icon(
     reason_id: int,
-    db: AsyncSession = Depends(get_db),
-    _: None = RequireCameraStreamTokenIfAuthEnabled,
+    db: AsyncSession = Depends(get_db, scope="function"),
+    # An <img> source: a media token or the usual headers (#3025).
+    _: User | None = Depends(require_media_token_permission(Permission.PRINTERS_READ)),
 ):
     reason = await _get_reason_or_404(db, reason_id)
     path = reasons_service.icon_path(reason.custom_icon_filename, reason.id)
@@ -198,7 +203,7 @@ async def get_icon(
 async def delete_icon(
     reason_id: int,
     _=RequirePermissionIfAuthEnabled(Permission.SETTINGS_UPDATE),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Go back to the built-in icon."""
     reason = await _get_reason_or_404(db, reason_id)

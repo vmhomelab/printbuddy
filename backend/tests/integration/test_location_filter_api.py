@@ -45,7 +45,9 @@ class TestPrintLogLocationFilter:
 
         response = await async_client.get("/api/v1/print-log/", params={"location": "Nowhere"})
         assert response.status_code == 200
-        assert response.json() == {"items": [], "total": 0}
+        body = response.json()
+        assert body["items"] == []
+        assert body["total"] == 0
 
     @pytest.mark.asyncio
     @pytest.mark.integration
