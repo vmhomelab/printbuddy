@@ -2,9 +2,10 @@
  * Tests for ThemeContext: Printbuddy defaults and system theme detection.
  */
 
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, renderHook, act, screen } from '@testing-library/react';
 import { ThemeProvider, useTheme } from '../../contexts/ThemeContext';
+import { useChristmasVariant } from '../../hooks/useIsChristmasStyle';
 import { AuthProvider } from '../../contexts/AuthContext';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
@@ -81,6 +82,11 @@ describe('ThemeProvider defaults', () => {
     mockMatchMedia(false);
   });
 
+  // Tests below stub stored theme values; don't let them leak into later suites
+  afterEach(() => {
+    vi.mocked(localStorage.getItem).mockReturnValue(null);
+  });
+
   it('starts new browser installs in dark mode with turquoise accents', () => {
     render(<ThemeProbe />, { wrapper });
 
@@ -90,6 +96,38 @@ describe('ThemeProvider defaults', () => {
     expect(probe).toHaveAttribute('data-light-accent', 'teal');
     expect(document.documentElement).toHaveClass('dark');
     expect(document.documentElement).toHaveClass('accent-teal');
+  });
+
+  it('keeps the Christmas theme opt-in for new installs', () => {
+    render(<ThemeProbe />, { wrapper });
+
+    const root = document.documentElement;
+    expect(root).toHaveClass('style-vibrant');
+    expect(root).toHaveClass('bg-cool');
+    expect(root).not.toHaveClass('style-christmas');
+    expect(root).not.toHaveClass('bg-christmas');
+    expect(root).not.toHaveClass('accent-christmas');
+  });
+
+  it('applies the realistic Christmas style on top of the simple one', () => {
+    vi.mocked(localStorage.getItem).mockImplementation((key: string) => (key === 'dark-style' ? 'christmas-realistic' : null));
+    render(<ThemeProbe />, { wrapper });
+
+    const root = document.documentElement;
+    expect(root).toHaveClass('style-christmas');
+    expect(root).toHaveClass('style-christmas-realistic');
+  });
+
+  it('picks the Christmas variant of the mode the system theme resolves to', () => {
+    const stored: Record<string, string> = { 'theme-mode': 'system', 'dark-style': 'christmas-realistic', 'light-style': 'classic' };
+    vi.mocked(localStorage.getItem).mockImplementation((key: string) => stored[key] ?? null);
+    const { fireChange } = mockMatchMedia(true);
+
+    const { result } = renderHook(() => useChristmasVariant(), { wrapper });
+    expect(result.current).toBe('realistic');
+
+    act(() => fireChange(false));
+    expect(result.current).toBeNull();
   });
 });
 

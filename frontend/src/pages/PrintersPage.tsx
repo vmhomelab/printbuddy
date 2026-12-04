@@ -11066,6 +11066,8 @@ export function PrintersPage() {
     orange: 'bg-orange-500 text-white hover:bg-orange-400 border-orange-400/60',
     purple: 'bg-purple-500 text-white hover:bg-purple-400 border-purple-400/60',
     red: 'bg-red-500 text-white hover:bg-red-400 border-red-400/60',
+    // Follows the theme's accent variable: red in the simple Christmas style, green in the realistic one
+    christmas: 'bg-bambu-green text-white hover:bg-bambu-green-light border-bambu-green-light/60',
   }[activeAccent];
   const [showAddModal, setShowAddModal] = useState(false);
   const [hideDisconnected, setHideDisconnected] = useState(() => {

@@ -22,6 +22,9 @@ import { Card, CardHeader, CardContent } from './Card';
 import { parseUTCDate } from '../utils/date';
 import { Button } from './Button';
 import { BugReportBubble } from './BugReportBubble';
+import { ChristmasHat } from './ChristmasHat';
+import { useChristmasVariant } from '../hooks/useIsChristmasStyle';
+import { ChristmasScene } from './ChristmasScene';
 import { appAssetPath } from '../utils/assetPaths';
 import { plateCheckFailureText } from '../utils/plateCheck';
 import {
@@ -119,6 +122,8 @@ export function Layout() {
   const location = useLocation();
   const { mode, resolvedMode, toggleMode } = useTheme();
   const [isReloading, setIsReloading] = useState(false);
+  const christmasVariant = useChristmasVariant();
+  const showChristmas = christmasVariant !== null;
   const { t } = useTranslation();
   const isSidebarCompact = useIsSidebarCompact();
 
@@ -644,6 +649,10 @@ export function Layout() {
 
   return (
     <div className="flex min-h-screen">
+      {/* The realistic style decorates the sidebar instead; the Command Center
+          brings its own workshop scene and covers the page */}
+      {christmasVariant === 'simple' && location.pathname !== '/farm-command-center' && <ChristmasScene />}
+
       {/* Hidden sidebar restore control */}
       {sidebarHidden && (
         <button
@@ -673,11 +682,14 @@ export function Layout() {
             title={t('nav.printers')}
             className="ml-3 flex h-full items-center rounded px-1 cursor-pointer focus:outline-none focus:ring-2 focus:ring-bambu-green"
           >
-            <img
-              src={appAssetPath(resolvedMode === 'dark' ? '/img/printbuddy_logo_dark.png' : '/img/printbuddy_logo_light.png')}
-              alt="Printbuddy"
-              className="h-12 w-auto"
-            />
+            <span className="relative inline-flex">
+              <img
+                src={appAssetPath(resolvedMode === 'dark' ? '/img/printbuddy_logo_dark.png' : '/img/printbuddy_logo_light.png')}
+                alt="Printbuddy"
+                className="h-12 w-auto"
+              />
+              {showChristmas && <ChristmasHat variant="logo" />}
+            </span>
           </NavLink>
           {/* Reload: an installed PWA has no browser reload button. */}
           <button
@@ -748,16 +760,21 @@ export function Layout() {
               isSidebarCompact || sidebarExpanded ? 'h-24 w-full' : 'h-12 w-12'
             }`}
           >
-            <img
-              src={appAssetPath(sidebarBrandImagePath)}
-              alt="Printbuddy"
-              className={isSidebarCompact || sidebarExpanded ? 'h-16 w-auto' : 'h-8 w-8'}
-            />
+            <span className="relative inline-flex">
+              <img
+                src={appAssetPath(sidebarBrandImagePath)}
+                alt="Printbuddy"
+                className={isSidebarCompact || sidebarExpanded ? 'h-16 w-auto' : 'h-8 w-8'}
+              />
+              {showChristmas && (
+                <ChristmasHat variant={isSidebarCompact || sidebarExpanded ? 'logo' : 'icon'} />
+              )}
+            </span>
           </NavLink>
         </div>
 
         {/* Navigation */}
-        <nav className="flex-1 p-2 overflow-y-auto">
+        <nav className="flex flex-1 flex-col p-2 overflow-y-auto">
           <ul className="space-y-2">
             {orderedSidebarIds.map((id) => {
               const isExternal = isExternalSidebarItemId(id);
@@ -891,6 +908,10 @@ export function Layout() {
               }
             })}
           </ul>
+          {/* Sits at the bottom when there is room; otherwise it scrolls below the items */}
+          {christmasVariant === 'realistic' && (isSidebarCompact || sidebarExpanded) && (
+            <img src={appAssetPath('/img/christmas/sidebar-tree.webp')} alt="" aria-hidden="true" className="christmas-sidebar-decor" />
+          )}
         </nav>
 
         {/* Collapse / hide toggles */}
@@ -1127,7 +1148,7 @@ export function Layout() {
       )}
 
       {/* Main content */}
-      <main className={`flex-1 bg-bambu-dark overflow-auto transition-all duration-300 ${
+      <main className={`flex-1 ${showChristmas ? 'bg-transparent' : 'bg-bambu-dark'} overflow-auto transition-all duration-300 ${
         sidebarHidden ? 'ml-0 mt-0' : isSidebarCompact ? 'mobile-main min-w-0' : sidebarExpanded ? 'ml-64' : 'ml-16'
       }`}>
         {/* Debug logging indicator */}
