@@ -7338,6 +7338,8 @@ export const api = {
       }>;
     }>(`/archives/${archiveId}/filament-requirements${qs.toString() ? `?${qs}` : ''}`);
   },
+  fetchArchivePrinterFile: (archiveId: number) =>
+    request<Archive>(`/archives/${archiveId}/fetch-printer-file`, { method: 'POST' }),
   uploadArchivesBulk: async (files: File[], printerId?: number): Promise<BulkUploadResult> => {
     const formData = new FormData();
     files.forEach((file) => formData.append('files', file));
