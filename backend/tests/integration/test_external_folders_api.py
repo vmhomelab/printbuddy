@@ -1,5 +1,6 @@
 """Integration tests for External Folder API endpoints."""
 
+import asyncio
 import os
 import tempfile
 from pathlib import Path
@@ -716,6 +717,15 @@ class TestExternalFolderProtections:
         response = await async_client.post("/api/v1/library/folders/external", json=data)
         folder = response.json()
         await async_client.post(f"/api/v1/library/folders/{folder['id']}/scan")
+        # The scan spawns a thumbnail backfill with its own session. On the
+        # shared in-memory test database it can end its transaction in the
+        # middle of the test's own writes, so a row the test just committed
+        # may be gone. Let it finish first.
+        from backend.app.core.tasks import _background_tasks
+
+        pending = [t for t in _background_tasks if not t.done() and t.get_name().startswith("thumbnail-backfill-")]
+        if pending:
+            await asyncio.wait(pending, timeout=10)
         return folder
 
     @pytest.mark.asyncio
