@@ -419,6 +419,36 @@ class AppDeviceRegister(BaseModel):
     on_print_failed: bool = True
     on_print_stopped: bool = False
     on_printer_error: bool = True
+    # The app's own id for this server (it can be signed in to several). Sent back
+    # with every push as data.server_id, so a tap opens the printer on the right server.
+    app_server_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_.:-]{1,64}$")
+
+
+class LiveActivityLabels(BaseModel):
+    """Texts in the app's language for content the server builds while the app is closed."""
+
+    eta_prefix: str = Field(default="done", max_length=40)
+    states: dict[str, str] = Field(default_factory=dict, max_length=12)
+
+
+class LiveActivityRegister(BaseModel):
+    """The app started a Live Activity for a printer and hands over its push token."""
+
+    push_token: str = Field(..., pattern=EXPO_PUSH_TOKEN_PATTERN, max_length=220)
+    printer_id: int = Field(..., ge=1)
+    printer_name: str = Field(default="", max_length=100)
+    activity_token: str = Field(..., pattern=r"^[0-9a-fA-F]{32,512}$")
+    environment: str = Field(default="production", pattern=r"^(production|development)$")
+    bundle_id: str = Field(..., pattern=r"^[A-Za-z0-9.-]{3,155}$")
+    relay_url: str | None = Field(default=None, max_length=300)
+    labels: LiveActivityLabels = Field(default_factory=LiveActivityLabels)
+    time_zone: str | None = Field(default=None, max_length=64)
+    hour12: bool | None = None
+
+
+class LiveActivityEnd(BaseModel):
+    push_token: str = Field(..., pattern=EXPO_PUSH_TOKEN_PATTERN, max_length=220)
+    printer_id: int = Field(..., ge=1)
 
 
 class AppDeviceToken(BaseModel):

@@ -31,6 +31,8 @@ from backend.app.schemas.notification import (
     AppMessage,
     AppMessageChannel,
     AppMessageResult,
+    LiveActivityEnd,
+    LiveActivityRegister,
     NotificationLogResponse,
     NotificationLogStats,
     NotificationProviderCreate,
@@ -391,8 +393,15 @@ async def register_app_device(
     the event toggles instead of creating a duplicate provider.
     """
     config = {"push_token": device.push_token, "device_name": device.device_name, "platform": device.platform}
+    if device.app_server_id:
+        config["app_server_id"] = device.app_server_id
     name = f"Printbuddy App ({device.device_name})"
     provider = await _find_app_device(db, device.push_token)
+    if provider is not None:
+        # keep what the app registered later (Live Activities) when only the toggles change
+        previous = _stored_config(provider)
+        if isinstance(previous.get("live_activities"), dict):
+            config["live_activities"] = previous["live_activities"]
     if provider is None:
         provider = NotificationProvider(provider_type=ProviderType.PRINTBUDDY_APP.value, enabled=True)
         provider.printers = []
@@ -407,6 +416,57 @@ async def register_app_device(
     await db.refresh(provider)
     logger.info("Registered Printbuddy app device: %s", name)
     return _provider_to_dict(provider)
+
+
+@router.post("/app-devices/live-activity")
+async def register_live_activity(
+    body: LiveActivityRegister,
+    db: AsyncSession = Depends(get_db, scope="function"),
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.NOTIFICATIONS_CREATE),
+):
+    """The app's Live Activity for a printer: the server keeps it current while the app is closed.
+
+    Needs the phone to be registered for push (``/app-devices``) and a relay
+    (``PRINTBUDDY_LIVE_ACTIVITY_RELAY_URL`` or the one the app sends).
+    """
+    from backend.app.services.live_activity_push import live_activity_push, relay_url_for, valid_relay_url
+
+    if body.relay_url and not valid_relay_url(body.relay_url):
+        raise HTTPException(status_code=422, detail="relay_url must be https to a public host")
+    provider = await _find_app_device(db, body.push_token)
+    if provider is None:
+        raise HTTPException(status_code=404, detail="This phone is not registered for notifications")
+    config = _stored_config(provider)
+    activities = dict(config.get("live_activities") or {})
+    reg = body.model_dump(exclude={"push_token", "printer_id"})
+    activities[str(body.printer_id)] = reg
+    config["live_activities"] = activities
+    provider.config = json.dumps(config)
+    await db.commit()
+    live_activity_push.invalidate()
+    return {"registered": True, "relay": relay_url_for(reg) is not None}
+
+
+@router.post("/app-devices/live-activity/end")
+async def end_live_activity(
+    body: LiveActivityEnd,
+    db: AsyncSession = Depends(get_db, scope="function"),
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.NOTIFICATIONS_CREATE),
+):
+    """The Live Activity ended on the phone (print done, swiped away): stop updating it."""
+    from backend.app.services.live_activity_push import live_activity_push
+
+    provider = await _find_app_device(db, body.push_token)
+    if provider is None:
+        return {"removed": False}
+    config = _stored_config(provider)
+    activities = dict(config.get("live_activities") or {})
+    removed = activities.pop(str(body.printer_id), None) is not None
+    config["live_activities"] = activities
+    provider.config = json.dumps(config)
+    await db.commit()
+    live_activity_push.invalidate()
+    return {"removed": removed}
 
 
 @router.post("/app-devices/lookup", response_model=NotificationProviderResponse)

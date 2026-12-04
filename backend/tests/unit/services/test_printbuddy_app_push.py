@@ -116,3 +116,27 @@ async def test_unreachable_push_service_is_explained():
         ok, msg = await service._send_printbuddy_app({"push_token": TOKEN}, "t", "m")
     assert not ok
     assert "exp.host" in msg and "403 Forbidden" in msg
+
+
+@pytest.mark.asyncio
+async def test_server_id_from_registration_goes_into_push_data():
+    service = NotificationService()
+    client = AsyncMock()
+    client.post = AsyncMock(return_value=_response(200, {"data": {"status": "ok"}}))
+    with patch.object(service, "_get_client", new_callable=AsyncMock, return_value=client):
+        ok, _ = await service._send_printbuddy_app(
+            {"push_token": TOKEN, "app_server_id": "srv_abc123"}, "Print finished", "Benchy", printer_id=3
+        )
+    assert ok
+    data = client.post.call_args.kwargs["json"]["data"]
+    assert data == {"event_type": "printbuddy", "printer_id": 3, "server_id": "srv_abc123"}
+
+
+@pytest.mark.asyncio
+async def test_no_server_id_without_registration_value():
+    service = NotificationService()
+    client = AsyncMock()
+    client.post = AsyncMock(return_value=_response(200, {"data": {"status": "ok"}}))
+    with patch.object(service, "_get_client", new_callable=AsyncMock, return_value=client):
+        await service._send_printbuddy_app({"push_token": TOKEN}, "t", "m")
+    assert "server_id" not in client.post.call_args.kwargs["json"]["data"]

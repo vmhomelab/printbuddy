@@ -3021,12 +3021,23 @@ def _progress_milestone_to_notify(printer_id: int, state: PrinterState) -> int |
     return None
 
 
+async def _observe_live_activities(printer_id: int, state: PrinterState) -> None:
+    try:
+        from backend.app.services.live_activity_push import live_activity_push
+
+        await live_activity_push.observe(printer_id, state)
+    except Exception:
+        logging.getLogger(__name__).exception("Live Activity update failed for printer %s", printer_id)
+
+
 async def on_printer_status_change(printer_id: int, state: PrinterState):
     """Handle printer status changes - broadcast via WebSocket."""
     try:
         pause_eta.observe(printer_id, state)
     except Exception:
         logging.getLogger(__name__).exception("Pause heads-up check failed for printer %s", printer_id)
+    # Live Activities of the Printbuddy app: keep the lock screen current while the app is closed
+    spawn_background_task(_observe_live_activities(printer_id, state), name=f"live-activity-{printer_id}")
     # Connected-edge reconciliation (#1542 follow-up). When the printer
     # transitions disconnected → connected — which covers both Printbuddy
     # startup (no prior connection) and a mid-session MQTT reconnect — fire

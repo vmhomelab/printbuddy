@@ -1448,6 +1448,10 @@ class NotificationService:
         data: dict[str, Any] = {"event_type": event_type or "printbuddy"}
         if printer_id is not None:
             data["printer_id"] = printer_id
+        # the app's id for this server, so a tap opens the printer on the right one
+        app_server_id = str(config.get("app_server_id", "")).strip()
+        if app_server_id:
+            data["server_id"] = app_server_id
         payload = {
             "to": push_token,
             "title": title,
