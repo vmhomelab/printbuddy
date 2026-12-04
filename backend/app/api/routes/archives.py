@@ -5808,7 +5808,7 @@ _FETCH_PRINTER_FILE_ERRORS = {
 @router.post("/{archive_id}/fetch-printer-file", response_model=ArchiveResponse)
 async def fetch_archive_file_from_printer(
     archive_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     auth_result: tuple[User | None, bool] = Depends(
         require_ownership_permission(
             Permission.ARCHIVES_REPRINT_ALL,
