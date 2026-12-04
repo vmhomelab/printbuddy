@@ -67,7 +67,7 @@ from backend.app.models.archive import PrintArchive  # noqa: E402
 from backend.app.models.spool_usage_history import SpoolUsageHistory  # noqa: E402
 from backend.app.services.archive import (  # noqa: E402
     ThreeMFParser,
-    estimate_filament_cost,
+    estimate_cost_from_catalog,
     load_filament_cost_catalog,
     parse_slice_info_plates,
     plate_number_from_print_data,
@@ -172,7 +172,7 @@ async def backfill(dry_run: bool = False):
             if archive.id not in spool_tracked:
                 change(
                     "cost",
-                    estimate_filament_cost(
+                    estimate_cost_from_catalog(
                         metadata.get("filament_used_grams") or archive.filament_used_grams,
                         metadata.get("filament_type") or archive.filament_type,
                         metadata.get("filament_slots"),

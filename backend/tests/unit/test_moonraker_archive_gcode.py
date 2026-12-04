@@ -135,7 +135,7 @@ async def test_attach_copies_the_gcode_into_the_fileless_archive(archive_env, mo
     assert await main._attach_moonraker_gcode(1, archive_id, "parts/benchy.gcode", logging.getLogger("t")) is True
 
     archive = await _load(session_maker, archive_id)
-    assert archive.file_path == f"archive/_fileless/{archive_id}/benchy.gcode"
+    assert archive.file_path == f"archive/{archive_id}/benchy.gcode"
     assert archive.file_size == len(GCODE)
     assert archive.content_hash
     assert archive.extra_data["gcode_source"] == "moonraker"
