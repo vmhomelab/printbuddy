@@ -1300,6 +1300,31 @@ class TestStatusReportCachedAsBase:
         assert payload["print"]["storage"]["total"] > 0
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("real_flag", [0x200, 0x300, 0x342, -0x7FFFFC00, "garbage"])
+    async def test_sd_state_bits_forced_to_normal(self, real_flag):
+        """BambuStudio decodes home_flag bits 8-9 as a 2-bit SD state that
+        overrides `sdcard`. Whatever the real printer reports (abnormal,
+        read-only, negative signed value, junk), the VP must send exactly
+        HAS_SDCARD_NORMAL (bits 8-9 == 0b01)."""
+        server = _make_server()
+        bridge = MagicMock()
+        bridge.get_latest_print_state.return_value = {
+            "command": "push_status",
+            "msg": 0,
+            "home_flag": real_flag,
+            "sdcard": False,
+        }
+        server.set_bridge(bridge)
+        published = self._capture_published(server)
+
+        await server._send_status_report(MagicMock())
+        _serial, payload = published[0]
+        assert (payload["print"]["home_flag"] >> 8) & 0x3 == 1
+        if isinstance(real_flag, int):
+            assert payload["print"]["home_flag"] & ~0x300 == real_flag & ~0x300
+        assert payload["print"]["sdcard"] is True
+
+    @pytest.mark.asyncio
     async def test_storage_indicators_preserve_real_storage_when_present(self):
         """When the real printer DOES report a storage block, pass it through
         unchanged (the overlay only fills in the missing field, not overrides).

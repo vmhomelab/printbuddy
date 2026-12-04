@@ -849,7 +849,17 @@ class SimpleMQTTServer:
                 # what the real printer reports. Restores the 0.2.3.2 synthetic-stub
                 # behaviour for these fields without losing the live AMS / k-profile /
                 # camera mirror cached-as-base provides.
-                print_block["home_flag"] = print_block.get("home_flag", 0) | 0x100  # bit 8 = HAS_SDCARD_NORMAL
+                # BambuStudio reads bits 8-9 of home_flag as a 2-bit SD state
+                # (0=none, 1=normal, 2=abnormal, 3=read-only) and that value
+                # overrides the `sdcard` bool. OR-ing 0x100 onto a printer that
+                # reports abnormal/read-only (bit 9 set) yields 3 (read-only), so
+                # clear both bits and set exactly HAS_SDCARD_NORMAL.
+                raw_home_flag = print_block.get("home_flag", 0)
+                try:
+                    home_flag = int(raw_home_flag)
+                except (TypeError, ValueError):
+                    home_flag = 0
+                print_block["home_flag"] = (home_flag & ~0x300) | 0x100
                 print_block["sdcard"] = True
                 print_block.setdefault("storage", {"free": 1_000_000_000, "total": 32_000_000_000})
                 # Live-progress fields the slicer's Send pre-flight reads
