@@ -4,6 +4,8 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field
 
+from backend.app.schemas.not_null import IgnoresNullForRequiredColumns
+
 
 # Maintenance Type schemas
 class MaintenanceTypeBase(BaseModel):
@@ -20,7 +22,8 @@ class MaintenanceTypeCreate(MaintenanceTypeBase):
     pass
 
 
-class MaintenanceTypeUpdate(BaseModel):
+class MaintenanceTypeUpdate(IgnoresNullForRequiredColumns):
+    __orm_table__ = "maintenance_types"
     name: str | None = None
     description: str | None = None
     default_interval_hours: float | None = Field(default=None, ge=1.0)
@@ -46,11 +49,8 @@ class PrinterMaintenanceBase(BaseModel):
     enabled: bool = True
 
 
-class PrinterMaintenanceCreate(PrinterMaintenanceBase):
-    pass
-
-
-class PrinterMaintenanceUpdate(BaseModel):
+class PrinterMaintenanceUpdate(IgnoresNullForRequiredColumns):
+    __orm_table__ = "printer_maintenance"
     custom_interval_hours: float | None = None
     custom_interval_type: str | None = Field(default=None, pattern="^(hours|days)$")
     enabled: bool | None = None
@@ -75,10 +75,6 @@ class PrinterMaintenanceResponse(BaseModel):
 # Maintenance History schemas
 class MaintenanceHistoryBase(BaseModel):
     notes: str | None = None
-
-
-class MaintenanceHistoryCreate(MaintenanceHistoryBase):
-    pass
 
 
 class MaintenanceHistoryResponse(MaintenanceHistoryBase):
@@ -126,6 +122,7 @@ class PrinterMaintenanceOverview(BaseModel):
     printer_id: int
     printer_name: str
     printer_model: str | None  # For model-specific documentation links
+    printer_location: str | None = None  # Printer "Location" field, used by the shared location filter
     total_print_hours: float
     maintenance_items: list[MaintenanceStatus]
     due_count: int
