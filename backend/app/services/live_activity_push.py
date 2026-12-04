@@ -141,7 +141,17 @@ def valid_relay_url(url: str | None) -> bool:
         ipaddress.ip_address(host)
         return False
     except ValueError:
-        return True
+        pass
+    # The shared public-tier SSRF guard also catches numeric-encoded IPs
+    # (``0x7f.0.0.1``), cloud metadata host names and non-ASCII hosts, which
+    # the host-name checks above let through.
+    from backend.app.api.routes._oidc_helpers import assert_safe_public_https_url
+
+    try:
+        assert_safe_public_https_url(url)
+    except ValueError:
+        return False
+    return True
 
 
 def relay_url_for(reg: dict) -> str | None:

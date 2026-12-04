@@ -664,6 +664,10 @@ GUARDED_BODY_URLS = {
     ("SmartPlugUpdate", "rest_status_url"),
     ("SmartPlugUpdate", "rest_power_url"),
     ("SmartPlugUpdate", "rest_energy_url"),
+    # Live Activity relay: live_activity_push.valid_relay_url (public https
+    # host names only, plus assert_safe_public_https_url) on register and
+    # again before every send.
+    ("LiveActivityRegister", "relay_url"),
 }
 
 # Not a destination Printbuddy requests — no guard applies.
