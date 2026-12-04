@@ -71,6 +71,10 @@ def test_relay_urls_must_be_public_https():
         "https://localhost/x",
         "https://nas.local/x",
         "ftp://a.b/c",
+        "https://0x7f.0.0.1/x",
+        "https://0177.0.0.1/x",
+        "https://metadata.google.internal/x",
+        "https://relay.ex\u00e4mple.com/x",
     ]:
         assert not valid_relay_url(bad), bad
 
