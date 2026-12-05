@@ -51,7 +51,7 @@ _SAFE_NAME = re.compile(r"[^\w.\- ()+\[\]]")
 VERSION_TEXT = "OctoPrint 1.10.0 (Printbuddy virtual printer)"
 
 # Printer providers whose firmware prints Prusa binary G-code (.bgcode).
-BGCODE_PROVIDERS = {"prusalink", "prusaconnect"}
+BGCODE_PROVIDERS = {"prusalink", "prusaconnect", "prusaconnectlocal"}
 
 
 def _sanitize_filename(raw: str | None) -> str | None:
@@ -138,7 +138,7 @@ async def _bgcode_target_error(vp, db: AsyncSession) -> JSONResponse | None:
         status_code=415,
         content={
             "error": (
-                f"Binary G-code (.bgcode) can only be printed on Prusa printers (PrusaLink/PrusaConnect), "
+                f"Binary G-code (.bgcode) can only be printed on Prusa printers (PrusaLink/PrusaConnect/Prusa Connect Local), "
                 f"but the target printer '{printer.name}' needs plain G-code. In PrusaSlicer, turn off "
                 f"'Supports binary G-code' in Printer Settings > General and send the job again."
             )

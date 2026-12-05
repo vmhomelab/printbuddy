@@ -1158,6 +1158,7 @@ async def _external_upstream(
     disconnect_event: asyncio.Event,
     *,
     elegoo_sdcp_ip: str | None = None,
+    headers: dict[str, str] | None = None,
 ):
     """The one upstream of an external camera, run by its fan-out broadcaster.
 
@@ -1219,6 +1220,8 @@ async def _external_upstream(
                 on_process=_register_external_process,
                 on_frame=_publish_external_frame,
                 stop_event=disconnect_event,
+                # Only when set: provider auth (Prusa Connect Local bearer token).
+                **({"headers": headers} if headers else {}),
             )
         ) as frames:
             async for frame in frames:
@@ -1298,6 +1301,7 @@ async def camera_stream(
     if effective_camera.enabled and effective_camera.url:
         camera_url = effective_camera.url
         camera_type = effective_camera.camera_type or "mjpeg"
+        camera_headers = effective_camera.headers
         # NB: no `import time` / `import uuid` here, and don't reintroduce them.
         # A local import anywhere in this function makes the name function-local
         # for the WHOLE function, so the RTSP/chamber path below — which never
@@ -1339,6 +1343,7 @@ async def camera_stream(
                 fps,
                 disconnect_event,
                 elegoo_sdcp_ip=elegoo_ip,
+                headers=camera_headers,
             )
 
         async def _is_client_gone() -> bool:
@@ -1713,6 +1718,7 @@ async def _snapshot_response(printer_id: int, printer: Printer) -> Response:
                 effective_camera.camera_type or "mjpeg",
                 timeout=15,
                 snapshot_url=effective_camera.snapshot_url,
+                headers=effective_camera.headers,
             )
         if not frame_data:
             raise HTTPException(
@@ -1784,7 +1790,12 @@ async def test_camera(
     if effective_camera.enabled and effective_camera.url:
         from backend.app.services.external_camera import test_connection
 
-        return await test_connection(effective_camera.url, effective_camera.camera_type or "mjpeg")
+        return await test_connection(
+            effective_camera.url,
+            effective_camera.camera_type or "mjpeg",
+            snapshot_url=effective_camera.snapshot_url,
+            headers=effective_camera.headers,
+        )
 
     result = await test_camera_connection(
         ip_address=printer.ip_address,
@@ -1821,6 +1832,7 @@ async def diagnose_camera_route(
             camera_type=effective_camera.camera_type,
             printer_id=printer_id,
             snapshot_url=effective_camera.snapshot_url,
+            headers=effective_camera.headers,
         )
         return result.to_dict()
 
@@ -1970,7 +1982,11 @@ async def test_external_camera(
                 "live_view": True,
             }
 
-    return await test_connection(target_url, target_type)
+    from backend.app.services.elegoo_camera import prusa_connect_local_camera_headers
+
+    return await test_connection(
+        target_url, target_type, headers=prusa_connect_local_camera_headers(printer, target_url)
+    )
 
 
 @router.get("/{printer_id}/camera/check-plate")

@@ -60,7 +60,8 @@ class _FakeMjpegSession:
     def __init__(self, response):
         self._response = response
 
-    def get(self, _url, **_kwargs):
+    def get(self, _url, headers=None, **_kwargs):
+        self.headers = headers
         return self._response
 
     async def __aenter__(self):

@@ -17,7 +17,7 @@ import shutil
 import socket
 import time
 import zlib
-from collections.abc import AsyncGenerator, Callable
+from collections.abc import AsyncGenerator, Callable, Mapping
 from pathlib import Path
 from urllib.parse import urljoin, urlparse
 
@@ -324,6 +324,7 @@ async def capture_frame(
     camera_type: str,
     timeout: int = 15,
     snapshot_url: str | None = None,
+    headers: Mapping[str, str] | None = None,
 ) -> bytes | None:
     """Capture single frame from external camera.
 
@@ -339,6 +340,9 @@ async def capture_frame(
             handling on sources that expose a dedicated frame endpoint (e.g. go2rtc's
             `/api/frame.jpeg` reliably returns a clean image while the MJPEG stream's
             first frame is often the encoder's stale keyframe). #1177.
+        headers: Extra HTTP request headers for HTTP sources, e.g. the bearer token a
+            Prusa Connect Local camera needs. Kept out of the URL so it never reaches
+            the browser, and dropped on a redirect to another host.
 
     Returns:
         JPEG bytes or None on failure
@@ -391,7 +395,7 @@ async def capture_frame(
     else:
         return None
 
-    task = asyncio.create_task(_capture_frame_uncoalesced(url, camera_type, timeout, snapshot_url))
+    task = asyncio.create_task(_capture_frame_uncoalesced(url, camera_type, timeout, snapshot_url, headers))
     _inflight_captures[key] = task
     task.add_done_callback(functools.partial(_discard_inflight_capture, key))
     # No wait_for here: this caller IS the capture, and each dispatched
@@ -409,6 +413,7 @@ async def _capture_frame_uncoalesced(
     camera_type: str,
     timeout: int,
     snapshot_url: str | None,
+    headers: Mapping[str, str] | None = None,
 ) -> bytes | None:
     """Open a connection and capture one frame. See capture_frame().
 
@@ -432,18 +437,18 @@ async def _capture_frame_uncoalesced(
             # Redact before truncating — slicing first can cut the URL short of the
             # ``@`` the pattern anchors on and leave the password in the log.
             logger.debug("capture_frame using snapshot override url=%s...", redact_url_credentials(snapshot_url)[:50])
-            return await _capture_snapshot(snapshot_url, timeout)
+            return await _capture_snapshot(snapshot_url, timeout, headers=headers)
         logger.debug(
             "capture_frame called: type=%s, url=%s...",
             camera_type,
             redact_url_credentials(url)[:50] if url else "None",
         )
         if camera_type == "mjpeg":
-            return await _capture_mjpeg_frame(url, timeout)
+            return await _capture_mjpeg_frame(url, timeout, headers=headers)
         elif camera_type == "rtsp":
             return await _capture_rtsp_frame(url, timeout)
         elif camera_type == "snapshot":
-            return await _capture_snapshot(url, timeout)
+            return await _capture_snapshot(url, timeout, headers=headers)
         elif camera_type == "usb":
             return await _capture_usb_frame(url, timeout)
         else:
@@ -577,14 +582,26 @@ def _with_same_camera_login(current: str, target: str) -> str:
 
 
 @contextlib.asynccontextmanager
-async def _get_camera_url(session: aiohttp.ClientSession, url: str, schemes: tuple[str, ...]):
+async def _get_camera_url(
+    session: aiohttp.ClientSession,
+    url: str,
+    schemes: tuple[str, ...],
+    headers: Mapping[str, str] | None = None,
+):
     """GET a sanitized camera URL, following redirects only where the camera
     guard allows: each destination is checked as the URL itself was. Yields
     the response, or None when a redirect goes somewhere refused or never ends.
+
+    *headers* (e.g. a bearer token) go only to the origin they were given for:
+    a redirect to another scheme, host or port drops them.
     """
     current = url
+    origin = urlparse(url)
     for _ in range(_MAX_CAMERA_REDIRECTS + 1):
-        async with session.get(current, allow_redirects=False) as response:
+        here = urlparse(current)
+        same_origin = (here.scheme, here.hostname, here.port) == (origin.scheme, origin.hostname, origin.port)
+        request_headers = dict(headers) if headers and same_origin else None
+        async with session.get(current, allow_redirects=False, headers=request_headers) as response:
             location = response.headers.get("Location") if response.status in _REDIRECT_STATUSES else None
             if location is None:
                 yield response
@@ -605,7 +622,7 @@ async def _get_camera_url(session: aiohttp.ClientSession, url: str, schemes: tup
     yield None
 
 
-async def _capture_mjpeg_frame(url: str, timeout: int) -> bytes | None:
+async def _capture_mjpeg_frame(url: str, timeout: int, *, headers: Mapping[str, str] | None = None) -> bytes | None:
     """Extract a single representative frame from an MJPEG stream.
 
     Many MJPEG sources — go2rtc most notably (#1177), and several IP cameras —
@@ -636,7 +653,7 @@ async def _capture_mjpeg_frame(url: str, timeout: int) -> bytes | None:
         async with (
             asyncio.timeout(timeout),
             aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=timeout)) as session,
-            _get_camera_url(session, safe_url, ("http", "https")) as response,
+            _get_camera_url(session, safe_url, ("http", "https"), headers) as response,
         ):
             if response is None:
                 return None
@@ -837,7 +854,7 @@ def _transcode_to_jpeg(data: bytes) -> bytes | None:
         return None
 
 
-async def _capture_snapshot(url: str, timeout: int) -> bytes | None:
+async def _capture_snapshot(url: str, timeout: int, *, headers: Mapping[str, str] | None = None) -> bytes | None:
     """Fetch snapshot from HTTP URL.
 
     Note: This function intentionally makes requests to user-configured URLs.
@@ -856,7 +873,7 @@ async def _capture_snapshot(url: str, timeout: int) -> bytes | None:
         async with (
             asyncio.timeout(timeout),
             aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=timeout)) as session,
-            _get_camera_url(session, safe_url, ("http", "https")) as response,
+            _get_camera_url(session, safe_url, ("http", "https"), headers) as response,
         ):
             if response is None:
                 return None
@@ -915,7 +932,13 @@ def jpeg_resolution(frame: bytes) -> str | None:
     return None
 
 
-async def test_connection(url: str, camera_type: str) -> dict:
+async def test_connection(
+    url: str,
+    camera_type: str,
+    *,
+    snapshot_url: str | None = None,
+    headers: Mapping[str, str] | None = None,
+) -> dict:
     """Test camera connection.
 
     Returns:
@@ -935,9 +958,9 @@ async def test_connection(url: str, camera_type: str) -> dict:
     logger.info("Testing camera connection: type=%s, url=%s...", camera_type, redact_url_credentials(url)[:50])
     # Sampled before the call, while it can still distinguish "someone else is
     # mid-capture" from "I am the one capturing".
-    coalesced = capture_in_flight(url, camera_type)
+    coalesced = capture_in_flight(url, camera_type, snapshot_url)
     try:
-        frame = await capture_frame(url, camera_type, timeout=10)
+        frame = await capture_frame(url, camera_type, timeout=10, snapshot_url=snapshot_url, headers=headers)
         logger.info("Capture result: %s bytes%s", len(frame) if frame else 0, " (coalesced)" if coalesced else "")
 
         if frame:
@@ -960,6 +983,7 @@ async def generate_mjpeg_stream(
     on_process: Callable[[asyncio.subprocess.Process], None] | None = None,
     on_frame: Callable[[bytes], None] | None = None,
     stop_event: asyncio.Event | None = None,
+    headers: Mapping[str, str] | None = None,
 ) -> AsyncGenerator[bytes, None]:
     """Generator yielding MJPEG frames for streaming.
 
@@ -987,6 +1011,8 @@ async def generate_mjpeg_stream(
         stop_event: When set, the reconnect loops stop retrying — so an explicit
             stop (which kills the current ffmpeg) doesn't immediately respawn a
             new process and reacquire the device.
+        headers: Extra HTTP request headers for the ``mjpeg`` and ``snapshot``
+            paths (e.g. a Prusa Connect Local bearer token).
 
     Yields:
         MJPEG frame data with HTTP multipart boundaries
@@ -1038,7 +1064,7 @@ async def generate_mjpeg_stream(
 
     if camera_type == "mjpeg":
         # Proxy MJPEG stream directly, reconnecting after routine drops.
-        async with contextlib.aclosing(_reconnecting(lambda: _stream_mjpeg(url), "MJPEG")) as frames:
+        async with contextlib.aclosing(_reconnecting(lambda: _stream_mjpeg(url, headers=headers), "MJPEG")) as frames:
             async for frame in frames:
                 current_time = asyncio.get_event_loop().time()
                 if current_time - last_frame_time >= frame_interval:
@@ -1065,7 +1091,7 @@ async def generate_mjpeg_stream(
         # Poll snapshot URL at interval
         while True:
             try:
-                frame = await _capture_snapshot(url, timeout=10)
+                frame = await _capture_snapshot(url, timeout=10, headers=headers)
                 if frame:
                     yield _publish(frame)
                 await asyncio.sleep(frame_interval)
@@ -1086,7 +1112,7 @@ def _format_mjpeg_frame(frame: bytes) -> bytes:
     )
 
 
-async def _stream_mjpeg(url: str) -> AsyncGenerator[bytes, None]:
+async def _stream_mjpeg(url: str, *, headers: Mapping[str, str] | None = None) -> AsyncGenerator[bytes, None]:
     """Stream frames from MJPEG URL.
 
     Note: This function intentionally makes requests to user-configured URLs.
@@ -1110,7 +1136,7 @@ async def _stream_mjpeg(url: str) -> AsyncGenerator[bytes, None]:
         timeout = aiohttp.ClientTimeout(total=None, sock_connect=10, sock_read=None)
         async with (
             aiohttp.ClientSession(timeout=timeout) as session,
-            _get_camera_url(session, safe_url, ("http", "https")) as response,
+            _get_camera_url(session, safe_url, ("http", "https"), headers) as response,
         ):
             if response is None:
                 return

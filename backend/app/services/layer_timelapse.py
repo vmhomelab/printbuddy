@@ -77,6 +77,7 @@ class TimelapseSession:
     camera_type: str
     snapshot_url: str | None = None  # Optional single-frame override; #1177
     rotation: int = 0  # Printer's configured camera_rotation, degrees clockwise
+    headers: dict[str, str] | None = None  # e.g. Prusa Connect Local bearer token
     last_layer: int = -1
     frame_count: int = 0
     session_id: str = field(default_factory=lambda: datetime.now().strftime("%Y%m%d_%H%M%S"))
@@ -126,7 +127,9 @@ class TimelapseSession:
                     return False
                 frame_data = buffered
             else:
-                frame_data = await capture_frame(self.camera_url, self.camera_type, snapshot_url=self.snapshot_url)
+                frame_data = await capture_frame(
+                    self.camera_url, self.camera_type, snapshot_url=self.snapshot_url, headers=self.headers
+                )
             if frame_data:
                 if self.rotation:
                     frame_data = await asyncio.to_thread(apply_camera_rotation, frame_data, self.rotation, logger)
@@ -300,6 +303,7 @@ def start_session(
     cam_type: str,
     snapshot_url: str | None = None,
     rotation: int = 0,
+    headers: dict[str, str] | None = None,
 ) -> TimelapseSession:
     """Start new timelapse session for a printer.
 
@@ -326,6 +330,7 @@ def start_session(
         camera_type=cam_type,
         snapshot_url=snapshot_url,
         rotation=rotation,
+        headers=headers,
     )
     _active_sessions[printer_id] = session
     logger.info("Started timelapse session for printer %s", printer_id)
