@@ -109,7 +109,7 @@ Printbuddy now speaks **Русский** (Russian, contributed by @DeNeMiX83 in 
 
 ### 🛷 Upstream 1.3.0 sync
 
-Printbuddy is now up to date with the upstream **1.3.0** release: five monthly merges plus the 1.3.0 release. Thanks to @rsantamaria01 for the huge sync work (#50, merged via #75). Printbuddy's own features, branding and providers stay; Bambu behaviour, fixes, printer models and security come from upstream.
+Printbuddy is now up to date with upstream **1.3.0**: five monthly merges plus the 1.3.0 release. Thanks to @rsantamaria01 for the huge sync work (#50, merged via #75). Printbuddy's own features, branding and providers stay; Bambu behaviour, fixes, printer models and security come from upstream.
 
 A selection of what came down the chimney:
 
