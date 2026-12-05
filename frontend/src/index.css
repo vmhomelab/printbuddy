@@ -26,11 +26,50 @@
 /* Enable class-based dark mode for Tailwind v4 */
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* Hover-capable pointer only (#2865).  Tailwind v4 compiles `hover:` AND
+   `group-hover:` inside `@media (hover: hover)`, so on a touch-only device the
+   reveal rule is never applied at all — a control written as
+   `opacity-0 group-hover:opacity-100` stays invisible forever, which is how the
+   project card's action menu became unreachable on a phone.  Gating the HIDING
+   half on this variant is what fixes it: with no hover-capable pointer the
+   element simply keeps its natural opacity.  Same query the history thumbnail
+   preview already uses further down. */
+@custom-variant can-hover (@media (hover: hover) and (pointer: fine));
+
+/* Restore the pointer cursor on interactive controls (#2791).  Tailwind v3's
+   Preflight set `button { cursor: pointer }`; v4 dropped it to match the
+   browser default of `cursor: default`, so every button in the app looked
+   unclickable unless someone remembered to add `cursor-pointer` by hand.
+   Only a handful of the ~930 buttons did, which is why the UI felt
+   inconsistent rather than uniformly wrong.
+
+   This lives in `base`, the lowest of Tailwind's cascade layers, so the
+   `cursor-not-allowed` / `disabled:cursor-*` utilities dotted around the
+   codebase still win.  The `:not(:disabled)` guard covers the elements that
+   are disabled without also carrying such a utility. */
+@layer base {
+  button:not(:disabled),
+  select:not(:disabled),
+  summary,
+  input[type="checkbox"]:not(:disabled),
+  input[type="radio"]:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+}
+
 @theme {
   /* Accent colors - use CSS variables for theming */
   --color-bambu-green: var(--accent);
   --color-bambu-green-light: var(--accent-light);
   --color-bambu-green-dark: var(--accent-dark);
+
+  /* Farm dashboards (Command Center): blue by default, re-tinted by themes */
+  --color-fcc-200: var(--fcc-200);
+  --color-fcc-300: var(--fcc-300);
+  --color-fcc-400: var(--fcc-400);
+  --color-fcc-500: var(--fcc-500);
+  --color-fcc-cta: var(--fcc-cta);
 
   /* Semantic status colors - fixed, don't change with accent */
   --color-status-ok: var(--status-ok);
@@ -65,6 +104,13 @@ html {
   --status-error: #ef4444;   /* red-500 - always red for error/offline/failed */
   --status-warning: #f59e0b; /* amber-500 - always amber for warnings */
 
+  /* Farm dashboard accent (Tailwind blue-200..500) */
+  --fcc-200: oklch(88.2% 0.059 254.128);
+  --fcc-300: oklch(80.9% 0.105 251.813);
+  --fcc-400: oklch(70.7% 0.165 254.624);
+  --fcc-500: oklch(62.3% 0.214 259.815);
+  --fcc-cta: oklch(62.3% 0.214 259.815);
+
   /* Default light mode background (neutral) */
   --bg-primary: #f5f5f5;
   --bg-secondary: #ffffff;
@@ -79,6 +125,17 @@ html {
   --card-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
   --glow-color: transparent;
 
+  /* Tell the browser which appearance the page is in, so the parts of a form
+     control it draws itself follow the theme.  Printbuddy themes by
+     swapping CSS variables under a `.dark` class, which the browser cannot
+     see: without this declaration it assumes light and paints every native
+     widget internal that way -- number-input steppers, the date picker's
+     calendar button and its popup, `<select>` dropdowns, scrollbars, the
+     autofill highlight.  That is why the quantity steppers in the print
+     dialog were pale grey chips inside a dark field.  Only the widget
+     internals are affected; anything we set ourselves still wins. */
+  color-scheme: light;
+
   font-family: 'Inter', system-ui, sans-serif;
   line-height: 1.5;
   font-weight: 400;
@@ -90,6 +147,11 @@ html {
 
 /* Dark mode base */
 .dark {
+  /* Pairs with `color-scheme: light` on :root -- see the note there.  This
+     sits on `.dark` rather than on each `.dark.bg-*` palette because every
+     palette is a dark one regardless of which background it picks. */
+  color-scheme: dark;
+
   --bg-primary: #1a1a1a;
   --bg-secondary: #2d2d2d;
   --bg-tertiary: #3d3d3d;
@@ -130,6 +192,18 @@ html {
   --text-muted: #6b7a8a;
   --text-tertiary: #8a9aaa;
   --border-color: #c8d4e0;
+}
+
+/* Christmas - fresh snow with warm candlelight undertones */
+.bg-christmas {
+  --bg-primary: #f7f4ee;
+  --bg-secondary: #fffdf8;
+  --bg-tertiary: #e9e2d4;
+  --text-primary: #1f2a22;
+  --text-secondary: #4d5a50;
+  --text-muted: #6e786e;
+  --text-tertiary: #949c92;
+  --border-color: #dcd3c2;
 }
 
 /* Dark mode backgrounds */
@@ -199,6 +273,18 @@ html {
   --border-color: #2a3d30;
 }
 
+/* Christmas - deep fir green at midnight, snow-white text */
+.dark.bg-christmas {
+  --bg-primary: #0d1512;
+  --bg-secondary: #16241d;
+  --bg-tertiary: #223a2e;
+  --text-primary: #f6f1e7;
+  --text-secondary: #b9b39c;
+  --text-muted: #8f9a8c;
+  --text-tertiary: #4f6656;
+  --border-color: #2a4536;
+}
+
 /* Printer card control buttons: stack only when they clip */
 .printer-control-buttons-container {
   container-type: inline-size;
@@ -242,6 +328,389 @@ html {
   --card-shadow: 0 10px 40px rgba(0, 0, 0, 0.6), 0 4px 12px rgba(0, 0, 0, 0.4);
 }
 
+/* Christmas - candlelight glow on cards, falling snow and a string of fairy lights */
+.style-christmas {
+  --card-shadow: 0 4px 14px rgba(0, 0, 0, 0.1), 0 0 24px rgba(212, 42, 60, 0.1), 0 0 2px rgba(234, 179, 8, 0.35);
+  --snow-color: rgba(148, 163, 184, 0.55);
+}
+
+.dark.style-christmas {
+  --card-shadow: 0 8px 30px rgba(0, 0, 0, 0.55), 0 0 36px rgba(212, 42, 60, 0.14), 0 0 2px rgba(234, 179, 8, 0.45);
+  --snow-color: rgba(255, 255, 255, 0.8);
+}
+
+/* Snowfall: two sizes of radial-gradient flakes on a fixed overlay with
+   pointer-events disabled so it never blocks interaction.  The flakes are
+   painted once; the layer (one tile taller than the viewport) only moves by
+   transform, which the compositor handles without repainting.  The tile sizes
+   divide 360px, so shifting by 360px loops seamlessly. */
+.style-christmas body::before {
+  content: '';
+  position: fixed;
+  top: -360px;
+  left: 0;
+  right: 0;
+  height: calc(100% + 360px);
+  z-index: 30;
+  pointer-events: none;
+  background-image:
+    radial-gradient(3px 3px at 20px 30px, var(--snow-color), transparent 60%),
+    radial-gradient(4px 4px at 250px 120px, var(--snow-color), transparent 60%),
+    radial-gradient(3.5px 3.5px at 130px 290px, var(--snow-color), transparent 60%),
+    radial-gradient(2px 2px at 140px 90px, var(--snow-color), transparent 60%),
+    radial-gradient(2.5px 2.5px at 60px 150px, var(--snow-color), transparent 60%),
+    radial-gradient(2px 2px at 160px 40px, var(--snow-color), transparent 60%);
+  background-size: 360px 360px, 360px 360px, 360px 360px, 180px 180px, 180px 180px, 180px 180px;
+  opacity: 0.85;
+  will-change: transform;
+  animation: christmas-snow 28s linear infinite;
+}
+
+/* Fairy lights along the top edge; the glow is static, only opacity pulses */
+.style-christmas body::after {
+  content: '';
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 6px;
+  z-index: 31;
+  pointer-events: none;
+  background-image:
+    radial-gradient(circle at 12px 3px, #ef4444 2.5px, transparent 3.5px),
+    radial-gradient(circle at 36px 3px, #facc15 2.5px, transparent 3.5px),
+    radial-gradient(circle at 60px 3px, #22c55e 2.5px, transparent 3.5px),
+    radial-gradient(circle at 84px 3px, #60a5fa 2.5px, transparent 3.5px);
+  background-size: 96px 6px;
+  filter: drop-shadow(0 0 4px rgba(250, 204, 21, 0.7));
+  will-change: opacity;
+  animation: christmas-lights 2.4s ease-in-out infinite alternate;
+}
+
+@keyframes christmas-snow {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(0, 360px, 0);
+  }
+}
+
+@keyframes christmas-lights {
+  from {
+    opacity: 0.6;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* Winter scene (ChristmasScene component): village along the bottom edge
+   behind the content, sleigh flying across the sky above it. */
+.style-christmas {
+  --scene-hill: #e4ded2;
+  --scene-ground: #ffffff;
+  --scene-snow: #ffffff;
+  --scene-roof: #4a3426;
+  --scene-far-tree: #9fb5a5;
+  --scene-window: #fbbf24;
+  --scene-wall-filter: none;
+}
+
+.dark.style-christmas {
+  --scene-hill: #1c2e25;
+  --scene-ground: #cfd9e2;
+  --scene-snow: #e2e8f0;
+  --scene-roof: #2b1d14;
+  --scene-far-tree: #183026;
+  --scene-window: #fcd34d;
+  --scene-wall-filter: brightness(0.75);
+}
+
+.christmas-scene {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.christmas-moon {
+  display: none;
+  position: absolute;
+  bottom: calc(clamp(180px, 36vh, 360px) + 2vh);
+  right: 9vw;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: #fef9c3;
+  box-shadow: 0 0 40px 14px rgba(254, 243, 199, 0.35);
+}
+
+.dark .christmas-moon {
+  display: block;
+}
+
+.christmas-village {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  height: clamp(180px, 36vh, 360px);
+}
+
+.christmas-village .scene-hill { fill: var(--scene-hill); }
+.christmas-village .scene-ground { fill: var(--scene-ground); }
+.christmas-village .scene-snow { fill: var(--scene-snow); }
+.christmas-village .scene-roof { fill: var(--scene-roof); }
+.christmas-village .scene-far-tree { fill: var(--scene-far-tree); }
+.christmas-village .scene-wall { filter: var(--scene-wall-filter); }
+.christmas-village .scene-tree { filter: var(--scene-wall-filter); }
+
+.christmas-village .scene-window {
+  fill: var(--scene-window);
+  filter: drop-shadow(0 0 6px rgba(251, 191, 36, 0.8));
+}
+
+/* Twinkling lights sit inside SVGs, which repaint whenever one of them
+   changes; switching in steps keeps that to a few repaints per second
+   instead of one every frame. */
+.christmas-scene .scene-light {
+  animation: christmas-twinkle 1.6s steps(1, end) infinite alternate;
+}
+
+.christmas-village .scene-star {
+  filter: drop-shadow(0 0 8px rgba(250, 204, 21, 0.9));
+}
+
+/* Farm dashboards (Farm Command Center, TV mode) in the Christmas style:
+   green progress, red actions, gold-tinted frames, a fir garland on top and
+   Santa's workshop along the bottom (ChristmasWorkshop component). */
+.style-christmas {
+  --fcc-200: #bbf7d0;
+  --fcc-300: #86efac;
+  --fcc-400: #4ade80;
+  --fcc-500: #22c55e;
+  --fcc-cta: #d42a3c;
+  --fcc-frame: color-mix(in srgb, #eab308 28%, var(--border-color));
+}
+
+/* Light backgrounds need darker greens for readable text */
+.style-christmas:not(.dark) {
+  --fcc-200: #15803d;
+  --fcc-300: #16a34a;
+  --fcc-400: #16a34a;
+}
+
+.fcc-festive {
+  position: relative;
+  /* Progress and "printing" read green on the dashboards, as in a workshop;
+     red stays for actions and gifts */
+  --accent: #22c55e;
+  --accent-light: #4ade80;
+  --accent-dark: #16a34a;
+  /* The Tailwind colours resolve --accent on :root, so re-point them here too */
+  --color-bambu-green: var(--accent);
+  --color-bambu-green-light: var(--accent-light);
+  --color-bambu-green-dark: var(--accent-dark);
+}
+
+.fcc-festive .border-bambu-dark-tertiary {
+  border-color: var(--fcc-frame);
+}
+
+.fcc-festive .fcc-frame {
+  border-color: var(--fcc-frame);
+  box-shadow: var(--card-shadow), inset 0 0 0 1px color-mix(in srgb, #eab308 10%, transparent);
+}
+
+.christmas-garland {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 64px;
+  pointer-events: none;
+  z-index: 1;
+  filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.35));
+}
+
+.christmas-workshop {
+  position: relative;
+  pointer-events: none;
+  margin-top: 1.5rem;
+}
+
+.christmas-workshop svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* Realistic variant: painted artwork instead of the drawings */
+.christmas-garland-realistic {
+  height: 58px;
+  background-repeat: repeat-x;
+  background-size: auto 58px;
+  filter: none;
+}
+
+.christmas-workshop-realistic img {
+  display: block;
+  width: 100%;
+  height: auto;
+  /* The painting has its own night sky; let it fade into the page */
+  mask-image: linear-gradient(to bottom, transparent, #000 35%);
+}
+
+/* On light backgrounds the night scene sits in its own rounded panel */
+.style-christmas:not(.dark) .christmas-workshop-realistic img {
+  mask-image: none;
+  border-radius: 0.75rem;
+}
+
+/* Realistic style across the app: the painted garland replaces the string
+   of lights along the top (the farm dashboards hang their own), green for
+   navigation and progress as in a workshop, gold-tinted frames, and a tree
+   with gifts at the bottom of the sidebar. */
+.style-christmas-realistic body::after {
+  height: 36px;
+  z-index: 29; /* below the sidebar, above the page */
+  background-image: url('/img/christmas/garland.webp');
+  background-size: auto 36px;
+  background-repeat: repeat-x;
+  filter: none;
+  animation: none;
+}
+
+.style-christmas-realistic body:has(.fcc-festive)::after {
+  display: none;
+}
+
+.style-christmas-realistic main {
+  padding-top: 1.25rem;
+}
+
+.style-christmas-realistic.accent-christmas {
+  --accent: #22c55e;
+  --accent-light: #4ade80;
+  --accent-dark: #16a34a;
+}
+
+.style-christmas-realistic .border-bambu-dark-tertiary {
+  border-color: var(--fcc-frame);
+}
+
+.christmas-sidebar-decor {
+  display: block;
+  flex: none;
+  width: calc(100% - 1.5rem);
+  max-width: 170px;
+  margin: auto auto 0;
+  padding-top: 0.75rem;
+  pointer-events: none;
+}
+
+.christmas-login-backdrop {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+
+.christmas-login-backdrop .christmas-workshop {
+  margin-top: 0;
+}
+
+/* Puffs rise from the chimney top (x 961, y 40 of the 1600x260 drawing) */
+.christmas-workshop-smoke {
+  position: absolute;
+  left: 59.6%;
+  bottom: 84.6%;
+  width: 1px;
+  height: 1px;
+}
+
+.christmas-workshop-smoke span {
+  position: absolute;
+  bottom: 0;
+  left: -8px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in srgb, #e5e7eb 45%, transparent) 0%, transparent 70%);
+  will-change: transform, opacity;
+  animation: christmas-smoke 6s ease-out infinite;
+}
+
+.christmas-workshop-smoke span:nth-child(2) { animation-delay: 2s; }
+.christmas-workshop-smoke span:nth-child(3) { animation-delay: 4s; }
+
+@keyframes christmas-smoke {
+  from { transform: translate3d(0, 0, 0) scale(0.6); opacity: 0.8; }
+  to { transform: translate3d(14px, -40px, 0) scale(2.2); opacity: 0; }
+}
+
+/* The sleigh flies behind the content in a lane chosen by ChristmasScene so it
+   never covers text, cards or buttons (lowest free lane above the rooftops);
+   it crosses for ~18s, then waits off-screen. */
+.christmas-sleigh-track {
+  position: fixed;
+  top: 50vh;
+  left: 0;
+  width: clamp(190px, 20vw, 300px);
+  pointer-events: none;
+  z-index: -1;
+  transition: top 0.8s ease-in-out;
+  animation: christmas-sleigh-fly 40s linear infinite;
+}
+
+.christmas-sleigh {
+  display: block;
+  width: 100%;
+  height: auto;
+  animation: christmas-sleigh-bob 2.2s ease-in-out infinite alternate;
+  filter: drop-shadow(0 0 6px rgba(254, 243, 199, 0.35));
+}
+
+@keyframes christmas-sleigh-fly {
+  0% { transform: translateX(-320px); }
+  45% { transform: translateX(105vw); }
+  100% { transform: translateX(105vw); }
+}
+
+@keyframes christmas-sleigh-bob {
+  from { transform: translateY(-4px) rotate(-2deg); }
+  to { transform: translateY(4px) rotate(1deg); }
+}
+
+@keyframes christmas-twinkle {
+  from { opacity: 0.55; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .christmas-sleigh-track,
+  .christmas-sleigh,
+  .christmas-scene .scene-light,
+  .christmas-workshop-smoke span {
+    animation: none;
+  }
+
+  .christmas-sleigh-track {
+    transform: translateX(55vw);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .style-christmas body::before,
+  .style-christmas body::after {
+    animation: none;
+  }
+}
+
 /* ============================================
    LAYER 3: ACCENT COLORS
    ============================================ */
@@ -282,6 +751,12 @@ html {
   --accent-dark: #dc2626;
 }
 
+.accent-christmas {
+  --accent: #d42a3c;
+  --accent-light: #e85565;
+  --accent-dark: #b01e2f;
+}
+
 body {
   background-color: var(--bg-primary);
   color: var(--text-primary);
@@ -296,6 +771,16 @@ body {
 
 /* Override text-white to be theme-aware */
 .text-white {
+  color: var(--text-primary);
+}
+
+/* Same, for the hover variant (#1909).  Tailwind compiles `hover:text-white`
+   to `.hover\:text-white:hover`, a different selector the rule above never
+   matches -- so every one of the ~400 `text-bambu-gray hover:text-white`
+   controls turned literally white on hover and vanished against the light
+   theme's background.  Unlayered, like the rule above, so it outranks
+   Tailwind's `@layer utilities` output. */
+.hover\:text-white:hover {
   color: var(--text-primary);
 }
 
@@ -437,6 +922,32 @@ body {
 
 .calendar-scroll::-webkit-scrollbar-thumb:hover {
   background-color: color-mix(in srgb, var(--text-muted) 80%, transparent);
+}
+
+/* Per-slot filament colour swatch in the slice modal (#2977). A native
+   <input type="color"> paints its value inside a fixed inner padding and its
+   own border, so at 14px the colour reads as a dot inside a pale ring rather
+   than as the round swatch it replaced. These reset both so the element is
+   nothing but the colour. */
+.slice-colour-swatch {
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  appearance: none;
+  overflow: hidden;
+}
+
+.slice-colour-swatch::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+.slice-colour-swatch::-webkit-color-swatch {
+  border: none;
+  border-radius: 999px;
+}
+
+.slice-colour-swatch::-moz-color-swatch {
+  border: none;
+  border-radius: 999px;
 }
 
 /* ============================================

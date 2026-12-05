@@ -204,7 +204,8 @@ describe('FarmCommandCenterPage', () => {
     expect(screen.getByRole('heading', { name: 'Dispatch Suggestions' })).toBeInTheDocument();
     expect(screen.getByText('Review 1 active project with 3 queued jobs and 1 failed job.')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /review gridfinity organizer set dispatch/i })).toHaveAttribute('href', '/projects/42');
-    expect(screen.getByText('Printing now')).toBeInTheDocument();
+    // Printer statuses arrive through the batched bulk read, a beat after the page.
+    expect(await screen.findByText('Printing now')).toBeInTheDocument();
     expect(screen.getByText('PRA-01 - Gridfinity Tray - 68%')).toBeInTheDocument();
     expect(screen.getByText('Queued')).toBeInTheDocument();
     expect(screen.getByText('gridfinity-bin-plate-03.gcode.3mf')).toBeInTheDocument();
@@ -268,5 +269,32 @@ describe('FarmCommandCenterPage', () => {
     await waitFor(() => expect(screen.getAllByText('Prototype Lab').length).toBeGreaterThan(0));
     expect(localStorage.setItem).not.toHaveBeenCalledWith('printbuddy.commandCenterPrinterGroups', expect.any(String));
     expect(printerFleetGroups[0]).toMatchObject({ name: 'Prototype Lab', printer_ids: [1] });
+  });
+
+  it('dresses up as Santa\'s Factory only while the Christmas style is selected', async () => {
+    server.use(http.get('/api/v1/settings/', () => HttpResponse.json({ dark_style: 'christmas' })));
+    render(<FarmCommandCenterPage />);
+
+    expect(await screen.findByRole('heading', { name: /santa's factory/i })).toBeInTheDocument();
+    expect(screen.getByText(/^Farm Command Center ·/)).toBeInTheDocument();
+    expect(screen.getByText('Gifts today')).toBeInTheDocument();
+    expect(screen.queryByText('Parts today')).not.toBeInTheDocument();
+  });
+
+  it('keeps the regular look without the Christmas style', async () => {
+    render(<FarmCommandCenterPage />);
+
+    expect(await screen.findByRole('heading', { name: 'Farm Command Center' })).toBeInTheDocument();
+    expect(screen.getByText('Parts today')).toBeInTheDocument();
+    expect(screen.queryByText('Gifts today')).not.toBeInTheDocument();
+  });
+
+  it('uses the painted workshop artwork in the realistic Christmas style', async () => {
+    server.use(http.get('/api/v1/settings/', () => HttpResponse.json({ dark_style: 'christmas-realistic' })));
+    const { container } = render(<FarmCommandCenterPage />);
+
+    expect(await screen.findByRole('heading', { name: /santa's factory/i })).toBeInTheDocument();
+    expect(container.querySelector('.christmas-workshop-realistic img')).toHaveAttribute('src', '/img/christmas/workshop.webp');
+    expect(container.querySelector('.christmas-garland-realistic')).toBeInTheDocument();
   });
 });

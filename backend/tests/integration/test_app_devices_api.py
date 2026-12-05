@@ -70,3 +70,40 @@ class TestAppDevicesAPI:
         await db_session.commit()
         resp = await async_client.post(BASE, json={"push_token": TOKEN})
         assert resp.status_code == 401
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+class TestAppDeviceServerIdAndLiveActivities:
+    async def test_register_keeps_the_app_server_id(self, async_client: AsyncClient):
+        body = (await async_client.post(BASE, json={"push_token": TOKEN, "app_server_id": "srv_1a2b"})).json()
+        config = body["config"] if isinstance(body["config"], dict) else json.loads(body["config"])
+        assert config["app_server_id"] == "srv_1a2b"
+        bad = await async_client.post(BASE, json={"push_token": TOKEN, "app_server_id": "no spaces/allowed"})
+        assert bad.status_code == 422
+
+    async def test_live_activity_register_and_end(self, async_client: AsyncClient):
+        la = {
+            "push_token": TOKEN,
+            "printer_id": 3,
+            "printer_name": "P1S",
+            "activity_token": "cd" * 32,
+            "bundle_id": "tech.printbuddy.app",
+            "relay_url": "https://relay.example.com/la",
+            "labels": {"eta_prefix": "fertig", "states": {"paused": "Pausiert"}},
+        }
+        # the phone must be registered for push first
+        assert (await async_client.post(f"{BASE}/live-activity", json=la)).status_code == 404
+        await async_client.post(BASE, json={"push_token": TOKEN})
+        ok = await async_client.post(f"{BASE}/live-activity", json=la)
+        assert ok.status_code == 200 and ok.json() == {"registered": True, "relay": True}
+
+        # changing the toggles later keeps the activity
+        body = (await async_client.post(BASE, json={"push_token": TOKEN, "on_printer_error": False})).json()
+        config = body["config"] if isinstance(body["config"], dict) else json.loads(body["config"])
+        assert "3" in config["live_activities"]
+
+        bad = await async_client.post(f"{BASE}/live-activity", json={**la, "relay_url": "http://192.168.1.2/x"})
+        assert bad.status_code == 422
+        ended = await async_client.post(f"{BASE}/live-activity/end", json={"push_token": TOKEN, "printer_id": 3})
+        assert ended.json() == {"removed": True}

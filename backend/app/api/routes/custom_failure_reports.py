@@ -18,6 +18,7 @@ from backend.app.core.permissions import Permission
 from backend.app.models.archive import PrintArchive
 from backend.app.models.custom_failure_report import CustomFailureReport
 from backend.app.models.printer import Printer
+from backend.app.schemas.not_null import IgnoresNullForRequiredColumns
 from backend.app.services.custom_failure_reasons import get_reason_by_code
 from backend.app.services.custom_failure_reports import (
     apply_print_snapshot,
@@ -100,7 +101,9 @@ class CustomFailureReportCreate(BaseModel):
     reported_by: str | None = Field(default=None, max_length=100)
 
 
-class CustomFailureReportUpdate(BaseModel):
+class CustomFailureReportUpdate(IgnoresNullForRequiredColumns):
+    __orm_table__ = "custom_failure_reports"
+
     custom_failure_reason: str | None = None
     comment: str | None = Field(default=None, max_length=2000)
     reported_by: str | None = Field(default=None, max_length=100)
@@ -193,7 +196,7 @@ async def _suggestion(db: AsyncSession, printer_id: int) -> dict | None:
 async def get_report_target(
     printer_id: int,
     _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_READ),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Which print a report would flag: the running print, otherwise the most recent one."""
     printer = await _get_printer(db, printer_id)
@@ -223,7 +226,7 @@ async def get_report_target(
 async def create_report(
     data: CustomFailureReportCreate,
     _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Flag a print run with a reason. Reporting the same run again updates its report."""
     printer = await _get_printer(db, data.printer_id)
@@ -258,7 +261,7 @@ async def update_report(
     report_id: int,
     data: CustomFailureReportUpdate,
     _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Change the reason, comment or name of an existing report."""
     report = await _get_active_report(db, report_id)
@@ -283,7 +286,7 @@ async def update_report(
 async def delete_report(
     report_id: int,
     _=RequirePermissionIfAuthEnabled(Permission.ARCHIVES_DELETE_ALL),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Withdraw a report (e.g. flagged by mistake).
 
@@ -306,7 +309,7 @@ async def get_statistics(
     source: Literal["person", "automatic"] | None = Query(default=None),
     printer_id: int | None = Query(default=None),
     _=RequirePermissionIfAuthEnabled(Permission.ARCHIVES_READ),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Per-reason counts and shares with the latest prints for "Fail reason statistics"."""
     return await reason_statistics(db, date_from=date_from, date_to=date_to, source=source, printer_id=printer_id)
@@ -320,7 +323,7 @@ async def get_reports(
     source: Literal["person", "automatic"] | None = Query(default=None),
     printer_id: int | None = Query(default=None),
     _=RequirePermissionIfAuthEnabled(Permission.ARCHIVES_READ),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """All reports (optionally for one reason), newest print first — used by "show all"."""
     return await list_reports(

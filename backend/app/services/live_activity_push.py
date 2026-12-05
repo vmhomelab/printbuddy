@@ -1,0 +1,302 @@
+"""Live Activity updates for the Printbuddy iOS app while it is closed.
+
+The app registers the push token of a running Live Activity (one per printer)
+with ``POST /notifications/app-devices/live-activity``. On every printer status
+change this service decides whether the lock screen needs news (state change,
+finish time moved, progress without a finish time) and sends the new content to
+the app publisher's relay, which holds the APNs key and forwards to Apple.
+Self-hosted servers never see Apple credentials, like with Expo push.
+
+The content mirrors the app (src/lib/liveActivityPlan.ts, toActivityState):
+``title``, ``subtitle``, ``timerEndDateInMilliseconds`` (finish time) and
+``progress`` (0–1, or the estimated start in epoch ms when a finish time is
+known, so the widget's bar moves by itself).
+"""
+
+from __future__ import annotations
+
+import ipaddress
+import json
+import logging
+import os
+import re
+import time
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any
+from urllib.parse import urlparse
+from zoneinfo import ZoneInfo
+
+import httpx
+from sqlalchemy import select
+
+logger = logging.getLogger(__name__)
+
+RELAY_ENV = "PRINTBUDDY_LIVE_ACTIVITY_RELAY_URL"
+ACTIVE = {"printing", "preparing", "paused"}
+# no more than one routine update per printer and phone in this time (state changes go at once)
+MIN_INTERVAL_S = 60
+# a finish time that moved by less than this is not worth a push
+ETA_SHIFT_S = 120
+# progress steps sent when the printer gives no finish time
+PROGRESS_STEP = 5
+_EXT = re.compile(r"(\.gcode)?\.(gcode|3mf|bgcode|stl|step|stp|obj)$", re.IGNORECASE)
+
+
+def state_key(state: Any) -> str:
+    """The app's StateKey (src/lib/format.ts stateKey)."""
+    if not getattr(state, "connected", False):
+        return "offline"
+    raw = (getattr(state, "state", "") or "").upper()
+    if raw in ("IDLE", ""):
+        return "idle"
+    if raw in ("PREPARE", "SLICING"):
+        return "preparing"
+    if raw in ("RUNNING", "PRINTING"):
+        return "printing"
+    if raw in ("PAUSE", "PAUSED"):
+        return "paused"
+    if raw in ("FINISH", "FINISHED", "COMPLETE"):
+        return "finished"
+    if raw in ("FAILED", "ERROR", "CANCELLED"):
+        return "failed"
+    return "unknown"
+
+
+def job_name(state: Any) -> str | None:
+    name = (
+        getattr(state, "subtask_name", None)
+        or getattr(state, "current_print", None)
+        or getattr(state, "gcode_file", None)
+    )
+    if not name:
+        return None
+    return _EXT.sub("", str(name).rsplit("/", 1)[-1]) or None
+
+
+def _clock(epoch_ms: int, time_zone: str | None, hour12: bool | None) -> str:
+    try:
+        tz = ZoneInfo(time_zone) if time_zone else None
+    except Exception:
+        tz = None
+    dt = datetime.fromtimestamp(epoch_ms / 1000, tz)
+    if hour12:
+        return dt.strftime("%I:%M %p").lstrip("0")
+    return dt.strftime("%H:%M")
+
+
+def estimated_start(now_ms: int, eta_ms: int, progress: float) -> int:
+    """Same as the app: back-date the start so start…eta sits at the current progress now."""
+    p = min(max(progress, 0.0), 0.99)
+    remaining = max(0, eta_ms - now_ms)
+    return round(now_ms - (remaining * p) / (1 - p))
+
+
+def build_content(reg: dict, state: Any, now_ms: int) -> tuple[dict, int | None]:
+    """Content state for the widget, and the finish time (epoch ms) if known."""
+    key = state_key(state)
+    pct = round(min(max(float(getattr(state, "progress", 0) or 0), 0.0), 100.0))
+    labels = reg.get("labels") or {}
+    states = labels.get("states") or {}
+    name = reg.get("printer_name") or f"#{reg.get('printer_id')}"
+    minutes = getattr(state, "remaining_time", 0) or 0
+    eta_ms = now_ms + int(minutes) * 60_000 if key == "printing" and minutes > 0 else None
+    parts = [job_name(state)]
+    if key == "printing":
+        if eta_ms:
+            parts.append(
+                f"{labels.get('eta_prefix') or 'done'} {_clock(eta_ms, reg.get('time_zone'), reg.get('hour12'))}"
+            )
+    else:
+        parts.append(states.get(key) or key)
+    content: dict[str, Any] = {
+        "title": name if eta_ms else f"{name} · {pct} %",
+        "subtitle": " · ".join(p for p in parts if p),
+    }
+    if eta_ms:
+        content["timerEndDateInMilliseconds"] = eta_ms
+        content["progress"] = estimated_start(now_ms, eta_ms, pct / 100)
+    else:
+        content["progress"] = pct / 100
+    return content, eta_ms
+
+
+def valid_relay_url(url: str | None) -> bool:
+    """https to a public host name only (no IP literals, no local names)."""
+    if not url:
+        return False
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        return False
+    host = (parsed.hostname or "").lower()
+    if (
+        parsed.scheme != "https"
+        or not host
+        or "." not in host
+        or host.endswith((".local", ".lan", ".internal", ".localhost"))
+    ):
+        return False
+    try:
+        ipaddress.ip_address(host)
+        return False
+    except ValueError:
+        pass
+    # The shared public-tier SSRF guard also catches numeric-encoded IPs
+    # (``0x7f.0.0.1``), cloud metadata host names and non-ASCII hosts, which
+    # the host-name checks above let through.
+    from backend.app.api.routes._oidc_helpers import assert_safe_public_https_url
+
+    try:
+        assert_safe_public_https_url(url)
+    except ValueError:
+        return False
+    return True
+
+
+def relay_url_for(reg: dict) -> str | None:
+    """The server's own setting wins; otherwise the relay the app was built with."""
+    configured = os.environ.get(RELAY_ENV, "").strip()
+    if configured:
+        return configured
+    url = reg.get("relay_url")
+    return url if valid_relay_url(url) else None
+
+
+@dataclass
+class _Sent:
+    key: str
+    eta_ms: int | None
+    pct: int
+    at: float
+
+
+@dataclass
+class LiveActivityPush:
+    """Registrations cached per printer; reloaded from the DB after every change."""
+
+    _by_printer: dict[int, list[tuple[int, dict]]] | None = None
+    _sent: dict[tuple[int, int], _Sent] = field(default_factory=dict)
+    _client: httpx.AsyncClient | None = None
+
+    def invalidate(self) -> None:
+        self._by_printer = None
+
+    async def _registrations(self, printer_id: int) -> list[tuple[int, dict]]:
+        if self._by_printer is None:
+            self._by_printer = await self._load()
+        return self._by_printer.get(printer_id, [])
+
+    async def _load(self) -> dict[int, list[tuple[int, dict]]]:
+        from backend.app.core.database import async_session
+        from backend.app.models.notification import NotificationProvider
+
+        out: dict[int, list[tuple[int, dict]]] = {}
+        async with async_session() as db:
+            result = await db.execute(
+                select(NotificationProvider).where(NotificationProvider.provider_type == "printbuddy_app")
+            )
+            for provider in result.scalars():
+                try:
+                    config = (
+                        json.loads(provider.config) if isinstance(provider.config, str) else (provider.config or {})
+                    )
+                except (TypeError, ValueError):
+                    continue
+                for pid, reg in (config.get("live_activities") or {}).items():
+                    if isinstance(reg, dict) and str(pid).isdigit():
+                        out.setdefault(int(pid), []).append((provider.id, {**reg, "printer_id": int(pid)}))
+        return out
+
+    def should_send(
+        self, provider_id: int, printer_id: int, key: str, eta_ms: int | None, pct: int, now: float
+    ) -> bool:
+        last = self._sent.get((provider_id, printer_id))
+        if last is None or last.key != key:
+            return True
+        if now - last.at < MIN_INTERVAL_S:
+            return False
+        if eta_ms and last.eta_ms:
+            return abs(eta_ms - last.eta_ms) >= ETA_SHIFT_S * 1000
+        if eta_ms or last.eta_ms:
+            return True
+        return abs(pct - last.pct) >= PROGRESS_STEP
+
+    async def observe(self, printer_id: int, state: Any) -> None:
+        """Called on every status change of a printer (main.on_printer_status_change)."""
+        regs = await self._registrations(printer_id)
+        if not regs:
+            return
+        key = state_key(state)
+        if key in ("offline", "unknown"):
+            return  # no news while the printer can't be reached; the stale date covers it
+        now = time.time()
+        now_ms = int(now * 1000)
+        pct = round(float(getattr(state, "progress", 0) or 0))
+        for provider_id, reg in regs:
+            content, eta_ms = build_content(reg, state, now_ms)
+            ending = key not in ACTIVE
+            if not ending and not self.should_send(provider_id, printer_id, key, eta_ms, pct, now):
+                continue
+            urgent = ending or self._state_changed(provider_id, printer_id, key)
+            self._sent[(provider_id, printer_id)] = _Sent(key, eta_ms, pct, now)
+            gone = await self._send(reg, "end" if ending else "update", content, eta_ms, now, urgent=urgent)
+            if ending or gone:
+                await self.remove(provider_id, printer_id)
+
+    def _state_changed(self, provider_id: int, printer_id: int, key: str) -> bool:
+        last = self._sent.get((provider_id, printer_id))
+        return last is None or last.key != key
+
+    async def _send(self, reg: dict, event: str, content: dict, eta_ms: int | None, now: float, urgent: bool) -> bool:
+        """POST to the relay. True when Apple says the token is gone (activity ended on the phone)."""
+        url = relay_url_for(reg)
+        if not url:
+            return False
+        payload: dict[str, Any] = {
+            "token": reg.get("activity_token"),
+            "environment": reg.get("environment", "production"),
+            "bundle_id": reg.get("bundle_id"),
+            "event": event,
+            "content_state": content,
+            "priority": 10 if urgent else 5,
+            "timestamp": int(now),
+        }
+        if eta_ms:
+            payload["stale_date"] = int(eta_ms / 1000) + 15 * 60
+        if event == "end":
+            # leave the final state on the lock screen for a while, like the app does
+            payload["dismissal_date"] = int(now) + 30 * 60
+        if self._client is None:
+            self._client = httpx.AsyncClient(timeout=15)
+        try:
+            response = await self._client.post(url, json=payload)
+        except httpx.HTTPError as exc:
+            logger.warning("Live Activity relay not reachable: %s", exc)
+            return False
+        if response.status_code == 410:
+            return True
+        if response.status_code >= 400:
+            logger.warning("Live Activity relay HTTP %s: %s", response.status_code, response.text[:200])
+        return False
+
+    async def remove(self, provider_id: int, printer_id: int) -> None:
+        from backend.app.core.database import async_session
+        from backend.app.models.notification import NotificationProvider
+
+        self._sent.pop((provider_id, printer_id), None)
+        async with async_session() as db:
+            provider = await db.get(NotificationProvider, provider_id)
+            if provider is None:
+                return
+            config = json.loads(provider.config) if isinstance(provider.config, str) else dict(provider.config or {})
+            activities = dict(config.get("live_activities") or {})
+            if activities.pop(str(printer_id), None) is None:
+                return
+            config["live_activities"] = activities
+            provider.config = json.dumps(config)
+            await db.commit()
+        self.invalidate()
+
+
+live_activity_push = LiveActivityPush()
