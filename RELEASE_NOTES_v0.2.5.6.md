@@ -11,7 +11,7 @@
 
 ---
 
-**v0.2.5.6 is our holiday gift to your print farm.** 🎁 It brings an opt-in **Christmas theme** in two variants, the full **Bambuddy 1.3.0 upstream sync** (hundreds of improvements under the tree), a **lockable location filter** for Printers, Archives and Maintenance, **seven new interface languages** (16 in total, now including Russian), a combined **Model Sources** page with **Manyfold**, file previews for PDF, spreadsheets and STEP, and a set of **Klipper fixes** that make prints started outside Printbuddy reprintable again.
+**v0.2.5.6 is our holiday gift to your print farm.** 🎁 It brings an opt-in **Christmas theme** in two variants, the full **upstream 1.3.0 sync** (hundreds of improvements under the tree), a **lockable location filter** for Printers, Archives and Maintenance, **seven new interface languages** (16 in total, now including Russian), a combined **Model Sources** page with **Manyfold**, file previews for PDF, spreadsheets and STEP, and a set of **Klipper fixes** that make prints started outside Printbuddy reprintable again.
 
 <!-- SCREENSHOT 1 (Hero): docs/screenshots/v0256-hero-christmas.png
      Printers page on desktop with "Christmas (realistic)" style active: fir garland on top, green navigation, tree with gifts in the sidebar.
@@ -25,7 +25,7 @@
 ## 🎁 Highlights
 
 - 🎄 **Christmas theme**: snowfall, fairy lights, a Santa hat on the logo and "Santa's Factory" in the Farm Command Center, as *simple* or *realistic* variant (opt-in)
-- 🛷 **Bambuddy 1.3.0 upstream sync**: five monthly upstream merges plus 1.3.0, with a new G-code viewer, file previews, Manyfold, scheduled drying, label templates and much more
+- 🛷 **Upstream 1.3.0 sync**: five monthly upstream merges plus 1.3.0, with a new G-code viewer, file previews, Manyfold, scheduled drying, label templates and much more
 - 📍 **Lockable location filter** shared by Printers, Archives and Maintenance (#70)
 - 🌍 **16 languages**: Russian, Dutch, Ukrainian, Swedish, Polish, Korean and Turkish join the list
 - 📦 **Model Sources**: MakerWorld, Manyfold and GyroidVault on one page
@@ -107,9 +107,9 @@ Requested by @FueSee. The location dropdown from the Printers page now also appe
 
 Printbuddy now speaks **Русский** (Russian, contributed by @DeNeMiX83 in #71), **Nederlands**, **Українська**, **Svenska**, **Polski**, **한국어** and **Türkçe**, next to English, German, Spanish, French, Italian, Japanese, Portuguese (Brazil) and Chinese (Simplified and Traditional). Russian plural forms are handled correctly, and all 16 locales are checked for completeness.
 
-### 🛷 Bambuddy 1.3.0 upstream sync
+### 🛷 Upstream 1.3.0 sync
 
-Printbuddy is now up to date with upstream **Bambuddy 1.3.0**: five monthly merges plus the 1.3.0 release. Thanks to @rsantamaria01 for the huge sync work (#50, merged via #75). Printbuddy's own features, branding and providers stay; Bambu behaviour, fixes, printer models and security come from upstream.
+Printbuddy is now up to date with upstream **1.3.0**: five monthly merges plus the 1.3.0 release. Thanks to @rsantamaria01 for the huge sync work (#50, merged via #75). Printbuddy's own features, branding and providers stay; Bambu behaviour, fixes, printer models and security come from upstream.
 
 A selection of what came down the chimney:
 
@@ -144,7 +144,7 @@ A selection of what came down the chimney:
 - **Gotify** as a new notification provider
 - Restore selected categories from a Git backup
 - Media tokens for library thumbnails, secret masking in API responses
-- New `PRINTBUDDY_*` environment variables (the old `BAMBUDDY_*` names keep working as aliases)
+- New `PRINTBUDDY_*` environment variables (the old upstream-named variables keep working as aliases)
 - **System** theme mode that follows your OS
 
 <!-- SCREENSHOT 7: docs/screenshots/v0256-model-sources.png
@@ -203,7 +203,7 @@ Database changes (new columns, renamed Spoolman fields) are applied automaticall
 
 ## 🙏 Thank you
 
-A big Christmas thank you 🎅 to everyone who contributed, tested and reported bugs this year, especially **@rsantamaria01** (Bambuddy 1.3.0 sync), **@DeNeMiX83** (Russian translation) and **@FueSee** (location filter idea and fail reason statistics), and to the upstream Bambuddy project.
+A big Christmas thank you 🎅 to everyone who contributed, tested and reported bugs this year, especially **@rsantamaria01** (upstream 1.3.0 sync), **@DeNeMiX83** (Russian translation) and **@FueSee** (location filter idea and fail reason statistics), and to the upstream project.
 
 Found something that isn't working? Open an [issue](https://github.com/vmhomelab/Printbuddy/issues) or drop by our [Discord](https://discord.gg/N89h92tdRn).
 
