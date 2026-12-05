@@ -395,7 +395,9 @@ async def capture_frame(
     else:
         return None
 
-    task = asyncio.create_task(_capture_frame_uncoalesced(url, camera_type, timeout, snapshot_url, headers))
+    # headers only when set, so the call keeps its plain shape for every other camera.
+    extra = {"headers": headers} if headers else {}
+    task = asyncio.create_task(_capture_frame_uncoalesced(url, camera_type, timeout, snapshot_url, **extra))
     _inflight_captures[key] = task
     task.add_done_callback(functools.partial(_discard_inflight_capture, key))
     # No wait_for here: this caller IS the capture, and each dispatched

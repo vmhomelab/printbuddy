@@ -18,6 +18,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.background import BackgroundTask
 
+from backend.app.api.routes._url_safety import assert_safe_lan_service_url
 from backend.app.core import database
 from backend.app.core.auth import (
     RequestPrinterScope,
@@ -582,6 +583,9 @@ async def discover_prusa_connect_local_printers(
         host = f"{host.split(':', 1)[0]}:{body.port}"
     try:
         base_url = build_prusa_connect_local_base_url(host, body.api_url)
+        # The server is on the LAN by design; the shared guard still refuses
+        # cloud metadata and other dangerous destinations.
+        assert_safe_lan_service_url(base_url, label="Prusa Connect Local URL")
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     try:

@@ -1,0 +1,1 @@
+import{b as e}from"./client-DWD4JAkm.js";var t=e(`cylinder`,[[`ellipse`,{cx:`12`,cy:`5`,rx:`9`,ry:`3`,key:`msslwz`}],[`path`,{d:`M3 5v14a9 3 0 0 0 18 0V5`,key:`aqi0yr`}]]);export{t};

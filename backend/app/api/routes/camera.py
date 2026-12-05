@@ -1984,9 +1984,11 @@ async def test_external_camera(
 
     from backend.app.services.elegoo_camera import prusa_connect_local_camera_headers
 
-    return await test_connection(
-        target_url, target_type, headers=prusa_connect_local_camera_headers(printer, target_url)
-    )
+    # Only a Prusa Connect Local camera needs the server's bearer token.
+    headers = prusa_connect_local_camera_headers(printer, target_url)
+    if headers:
+        return await test_connection(target_url, target_type, headers=headers)
+    return await test_connection(target_url, target_type)
 
 
 @router.get("/{printer_id}/camera/check-plate")
