@@ -7,7 +7,7 @@ from pydantic import Field
 from pydantic_settings import BaseSettings
 
 # Application version - single source of truth
-APP_VERSION = "0.2.5.5"
+APP_VERSION = "0.2.5.6"
 GITHUB_REPO = "vmhomelab/Printbuddy"
 
 # App directory - where the application is installed (for static files)
