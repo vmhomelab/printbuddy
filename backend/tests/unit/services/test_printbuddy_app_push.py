@@ -93,16 +93,25 @@ async def test_dispatch_routes_printbuddy_app_and_passes_printer_id():
         ok, _ = await service._send_to_provider(provider, "T", "M", event_type="printer_error", printer_id=7)
     assert ok
     send.assert_awaited_once()
-    assert send.call_args.kwargs == {"event_type": "printer_error", "printer_id": 7}
+    assert send.call_args.kwargs == {
+        "event_type": "printer_error",
+        "printer_id": 7,
+        "photo_name": None,
+        "photo_url": None,
+    }
 
 
 @pytest.mark.asyncio
 async def test_test_notification_supports_printbuddy_app():
     service = NotificationService()
-    with patch.object(service, "_send_printbuddy_app", new_callable=AsyncMock, return_value=(True, "ok")) as send:
+    with (
+        patch.object(service, "_send_printbuddy_app", new_callable=AsyncMock, return_value=(True, "ok")) as send,
+        patch("backend.app.services.notification_service.save_notification_photo", return_value="test_sample.jpg"),
+    ):
         ok, _ = await service.send_test_notification("printbuddy_app", {"push_token": TOKEN})
     assert ok
-    assert send.call_args.kwargs == {"event_type": "test"}
+    # the test notification carries the sample photo, so the app's picture handling can be checked
+    assert send.call_args.kwargs == {"event_type": "test", "photo_name": "test_sample.jpg", "photo_url": None}
 
 
 @pytest.mark.asyncio
@@ -140,3 +149,84 @@ async def test_no_server_id_without_registration_value():
     with patch.object(service, "_get_client", new_callable=AsyncMock, return_value=client):
         await service._send_printbuddy_app({"push_token": TOKEN}, "t", "m")
     assert "server_id" not in client.post.call_args.kwargs["json"]["data"]
+
+
+def _client(body=None, status=200):
+    client = AsyncMock()
+    client.post = AsyncMock(return_value=_response(status, body or {"data": {"status": "ok"}}))
+    return client
+
+
+@pytest.mark.asyncio
+async def test_photo_name_goes_into_data_and_turns_on_mutable_content():
+    service = NotificationService()
+    client = _client()
+    with patch.object(service, "_get_client", new_callable=AsyncMock, return_value=client):
+        ok, _ = await service._send_printbuddy_app(
+            {"push_token": TOKEN},
+            "t",
+            "m",
+            printer_id=2,
+            photo_name="print_complete_20261205_101500_" + "a" * 32 + ".jpg",
+        )
+    assert ok
+    payload = client.post.call_args.kwargs["json"]
+    assert payload["data"]["photo"].endswith(".jpg") and payload["mutableContent"] is True
+    assert "richContent" not in payload, "no absolute address without external_url"
+
+
+@pytest.mark.asyncio
+async def test_android_image_only_with_an_absolute_url_and_retry_without_it_on_400():
+    service = NotificationService()
+    client = AsyncMock()
+    client.post = AsyncMock(
+        side_effect=[_response(400, {"errors": [{"message": "bad"}]}), _response(200, {"data": {"status": "ok"}})]
+    )
+    with patch.object(service, "_get_client", new_callable=AsyncMock, return_value=client):
+        ok, _ = await service._send_printbuddy_app(
+            {"push_token": TOKEN},
+            "t",
+            "m",
+            photo_name="x.jpg",
+            photo_url="https://pb.example.com/api/v1/notifications/photos/x.jpg",
+        )
+    assert ok and client.post.call_count == 2
+    first, second = (c.kwargs["json"] for c in client.post.call_args_list)
+    assert first["richContent"] == {"image": "https://pb.example.com/api/v1/notifications/photos/x.jpg"}
+    assert "richContent" not in second and second["data"]["photo"] == "x.jpg"
+
+
+@pytest.mark.asyncio
+async def test_no_photo_no_extra_fields():
+    service = NotificationService()
+    client = _client()
+    with patch.object(service, "_get_client", new_callable=AsyncMock, return_value=client):
+        await service._send_printbuddy_app({"push_token": TOKEN}, "t", "m")
+    payload = client.post.call_args.kwargs["json"]
+    assert "mutableContent" not in payload and "photo" not in payload["data"]
+
+
+@pytest.mark.asyncio
+async def test_photo_is_saved_once_per_send_and_not_given_to_devices_with_photo_off():
+    service = NotificationService()
+    cache: dict = {}
+    with patch("backend.app.services.notification_service.save_notification_photo", return_value="one.jpg") as save:
+        first = await service._get_or_save_photo_name(b"jpeg", "print_complete", cache)
+        second = await service._get_or_save_photo_name(b"jpeg", "print_complete", cache)
+        off = await service._get_or_save_photo_name(None, "print_complete", cache)
+    assert first == second == "one.jpg" and save.call_count == 1
+    assert off is None, "a device with attach_photo off must not get the name an earlier device cached"
+
+
+@pytest.mark.asyncio
+async def test_photo_url_needs_external_url():
+    service = NotificationService()
+    db = AsyncMock()
+    with patch(
+        "backend.app.api.routes.settings.get_setting", new_callable=AsyncMock, return_value="https://pb.example.com/"
+    ):
+        assert await service._app_photo_url(db, "x.jpg") == "https://pb.example.com/api/v1/notifications/photos/x.jpg"
+    with patch("backend.app.api.routes.settings.get_setting", new_callable=AsyncMock, return_value=""):
+        assert await service._app_photo_url(db, "x.jpg") is None
+    assert await service._app_photo_url(None, "x.jpg") is None
+    assert await service._app_photo_url(db, None) is None

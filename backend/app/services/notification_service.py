@@ -423,7 +423,15 @@ class NotificationService:
                 photo_url = await self._get_or_build_photo_url(db, image_data, "test") if attach_photo else None
                 return await self._send_gotify(config, title, message, event_type="test", image_url=photo_url)
             elif provider_type == "printbuddy_app":
-                return await self._send_printbuddy_app(config, title, message, event_type="test")
+                photo_name = await self._get_or_save_photo_name(image_data, "test")
+                return await self._send_printbuddy_app(
+                    config,
+                    title,
+                    message,
+                    event_type="test",
+                    photo_name=photo_name,
+                    photo_url=await self._app_photo_url(db, photo_name),
+                )
             else:
                 return False, f"Unknown provider type: {provider_type}"
         except Exception as e:
@@ -1428,6 +1436,44 @@ class NotificationService:
             photo_cache["url"] = url
         return url
 
+    async def _app_photo_url(self, db: AsyncSession | None, photo_name: str | None) -> str | None:
+        """Absolute address of a saved photo for Android, only when ``external_url`` is set."""
+        if not photo_name or db is None:
+            return None
+        from backend.app.api.routes.settings import get_setting
+
+        external_url = (await get_setting(db, "external_url") or "").strip()
+        if not external_url:
+            return None
+        return f"{external_url.rstrip('/')}/api/v1/notifications/photos/{photo_name}"
+
+    async def _get_or_save_photo_name(
+        self,
+        image_data: bytes | None,
+        event_type: str | None,
+        photo_cache: dict | None = None,
+    ) -> str | None:
+        """Save the event's camera frame for the Printbuddy app and return its file name.
+
+        Unlike _get_or_build_photo_url this needs no ``external_url``: the app builds the
+        address from the server it knows. One write per send, shared by every device
+        (``photo_cache``); None without a photo or when saving fails.
+        """
+        # no bytes (no snapshot, or this device has "attach photo" off): never hand out the name
+        # an earlier device in the same send left in the cache
+        if not image_data:
+            return None
+        if photo_cache is not None and "app_photo" in photo_cache:
+            return photo_cache["app_photo"]
+        try:
+            name = await asyncio.to_thread(save_notification_photo, image_data, event_type or "event")
+        except Exception as e:
+            logger.warning("Failed to persist notification photo for the app: %s", e)
+            name = None
+        if photo_cache is not None:
+            photo_cache["app_photo"] = name
+        return name
+
     # Expo's push service relays to APNs/FCM with the app publisher's credentials,
     # so self-hosted servers never hold Apple/Google push keys.
     EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send"
@@ -1439,8 +1485,16 @@ class NotificationService:
         message: str,
         event_type: str | None = None,
         printer_id: int | None = None,
+        photo_name: str | None = None,
+        photo_url: str | None = None,
     ) -> tuple[bool, str]:
-        """Send a push notification to the Printbuddy mobile app via Expo's push service."""
+        """Send a push notification to the Printbuddy mobile app via Expo's push service.
+
+        *photo_name* is the saved snapshot's file name: it goes into ``data.photo`` and turns on
+        ``mutableContent``, so the iOS app extension can fetch it from this server and attach it.
+        *photo_url* (only when ``external_url`` is set) is the absolute address Android needs, since
+        it downloads the picture itself. The picture never travels through Expo or Apple.
+        """
         push_token = str(config.get("push_token", "")).strip()
         if not push_token:
             return False, "Push token is required"
@@ -1452,7 +1506,9 @@ class NotificationService:
         app_server_id = str(config.get("app_server_id", "")).strip()
         if app_server_id:
             data["server_id"] = app_server_id
-        payload = {
+        if photo_name:
+            data["photo"] = photo_name
+        payload: dict[str, Any] = {
             "to": push_token,
             "title": title,
             "body": message,
@@ -1461,6 +1517,10 @@ class NotificationService:
             "channelId": "print-events",
             "data": data,
         }
+        if photo_name:
+            payload["mutableContent"] = True
+            if photo_url:
+                payload["richContent"] = {"image": photo_url}
 
         client = await self._get_client()
         try:
@@ -1469,6 +1529,13 @@ class NotificationService:
                 json=payload,
                 headers={"Accept": "application/json", "Content-Type": "application/json"},
             )
+            if response.status_code == 400 and "richContent" in payload:
+                # a picture must never cost the notification: try again without the Android image
+                response = await client.post(
+                    self.EXPO_PUSH_URL,
+                    json={k: v for k, v in payload.items() if k != "richContent"},
+                    headers={"Accept": "application/json", "Content-Type": "application/json"},
+                )
         except httpx.HTTPError as exc:
             # Typical for self-hosted servers without internet access or behind a filtering proxy.
             return False, f"Could not reach Expo's push service (exp.host). Check that this server can reach it: {exc}"
@@ -1681,8 +1748,16 @@ class NotificationService:
                     config, title, message, event_type=event_type, url=gotify_url, image_url=photo_url
                 )
             elif provider.provider_type == "printbuddy_app":
+                # image_data is None when this device has "attach photo" off
+                photo_name = await self._get_or_save_photo_name(image_data, event_type, photo_cache)
                 return await self._send_printbuddy_app(
-                    config, title, message, event_type=event_type, printer_id=printer_id
+                    config,
+                    title,
+                    message,
+                    event_type=event_type,
+                    printer_id=printer_id,
+                    photo_name=photo_name,
+                    photo_url=await self._app_photo_url(db, photo_name),
                 )
             else:
                 return False, f"Unknown provider type: {provider.provider_type}"
