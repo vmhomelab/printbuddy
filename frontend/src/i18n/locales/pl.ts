@@ -6460,6 +6460,8 @@ export default {
       charCount: '({{count}}/8)',
       inheritedFromTarget: 'Odziedziczony z drukarki docelowej',
       derivedFromTargetHint: 'Używa kodu dostępu drukarki docelowej. Mostek przekazuje uwierzytelnianie slicera do prawdziwej drukarki, więc kody muszą być zgodne — aby zmienić tę wartość, edytuj kod dostępu drukarki.',
+      resyncedNotice: 'Po aktualizacji kod dostępu tej wirtualnej drukarki został ustawiony na kod drukarki docelowej. Jeśli slicer zgłasza błędne hasło, dodaj to urządzenie ponownie lub wpisz tam kod dostępu drukarki docelowej.',
+      resyncedDismiss: 'Rozumiem',
       reveal: 'Pokaż kod dostępu',
       hide: 'Ukryj kod dostępu',
     },

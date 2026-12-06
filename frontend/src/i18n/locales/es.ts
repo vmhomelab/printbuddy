@@ -6454,6 +6454,8 @@ export default {
       charCount: '({{count}}/8)',
       inheritedFromTarget: 'Heredado de la impresora de destino',
       derivedFromTargetHint: 'Usa el código de acceso de la impresora de destino. El puente reenvía la autenticación del laminador a la impresora real, por lo que los códigos deben coincidir — edita el código en los ajustes de la impresora para cambiarlo.',
+      resyncedNotice: 'Tras la actualización, el código de acceso de esta impresora virtual se ha igualado al de la impresora de destino. Si tu laminador indica una contraseña incorrecta, vuelve a añadir este dispositivo o introduce allí el código de acceso de la impresora de destino.',
+      resyncedDismiss: 'Entendido',
       reveal: 'Mostrar código de acceso',
       hide: 'Ocultar código de acceso',
     },

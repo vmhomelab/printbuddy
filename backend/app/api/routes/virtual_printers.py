@@ -69,6 +69,8 @@ class VirtualPrinterUpdate(IgnoresNullForRequiredColumns):
     default_project_id: int | None = None
     save_ams_mapping: bool | None = None
     gcode_injection: bool | None = None
+    # false dismisses the "access code was rewritten" notice on the card (#84).
+    access_code_resynced: bool | None = None
     bind_ip: str | None = None
     remote_interface_ip: str | None = None
     tailscale_disabled: bool | None = None
@@ -195,6 +197,7 @@ async def _vp_to_dict(vp, db: AsyncSession, status: dict | None = None) -> dict:
         "model": model_code,
         "model_name": VIRTUAL_PRINTER_MODELS.get(model_code, model_code),
         "access_code_set": bool(vp.access_code),
+        "access_code_resynced": bool(vp.access_code_resynced),
         "serial": serial,
         "target_printer_id": vp.target_printer_id,
         "auto_dispatch": vp.auto_dispatch,
@@ -614,6 +617,8 @@ async def update_virtual_printer(
         vp.save_ams_mapping = body.save_ams_mapping
     if body.gcode_injection is not None:
         vp.gcode_injection = body.gcode_injection
+    if body.access_code_resynced is not None:
+        vp.access_code_resynced = body.access_code_resynced
     if body.bind_ip is not None:
         vp.bind_ip = body.bind_ip
     if body.remote_interface_ip is not None:

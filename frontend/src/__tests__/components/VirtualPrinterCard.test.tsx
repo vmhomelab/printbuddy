@@ -56,6 +56,7 @@ const createMockPrinter = (overrides: Partial<VirtualPrinterConfig> = {}): Virtu
   model: 'BL-P001',
   model_name: 'X1C',
   access_code_set: false,
+  access_code_resynced: false,
   serial: '00M00A391800001',
   target_printer_id: null,
   auto_dispatch: true,
@@ -677,5 +678,45 @@ describe('VirtualPrinterCard - default project', () => {
     render(<VirtualPrinterCard printer={createMockPrinter({ mode: 'proxy' })} models={models} />);
     await waitFor(() => expect(screen.getByText('Test VP')).toBeInTheDocument());
     expect(screen.queryByText('Default project')).not.toBeInTheDocument();
+  });
+});
+
+describe('VirtualPrinterCard - access code rewritten notice (#84)', () => {
+  const NOTICE = /access code was set to the target printer/i;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(multiVirtualPrinterApi.update).mockResolvedValue(createMockPrinter());
+  });
+
+  it('shows the notice when the startup backfill rewrote the access code', async () => {
+    const printer = createMockPrinter({ mode: 'queue', access_code_set: true, access_code_resynced: true });
+    render(<VirtualPrinterCard printer={printer} models={models} />);
+
+    await waitFor(() => {
+      expect(screen.getByText(NOTICE)).toBeInTheDocument();
+    });
+  });
+
+  it('shows no notice for an untouched virtual printer', async () => {
+    const printer = createMockPrinter({ mode: 'queue', access_code_set: true });
+    render(<VirtualPrinterCard printer={printer} models={models} />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Test VP')).toBeInTheDocument();
+    });
+    expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
+  });
+
+  it('dismissing the notice clears the flag on the server', async () => {
+    const user = userEvent.setup();
+    const printer = createMockPrinter({ mode: 'queue', access_code_set: true, access_code_resynced: true });
+    render(<VirtualPrinterCard printer={printer} models={models} />);
+
+    await user.click(await screen.findByRole('button', { name: 'Got it' }));
+
+    await waitFor(() => {
+      expect(multiVirtualPrinterApi.update).toHaveBeenCalledWith(1, { access_code_resynced: false });
+    });
   });
 });

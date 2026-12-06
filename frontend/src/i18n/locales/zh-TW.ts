@@ -6433,6 +6433,8 @@ export default {
       charCount: '({{count}}/8)',
       inheritedFromTarget: '繼承自目標印表機',
       derivedFromTargetHint: '使用目標印表機的存取碼。橋接會將切片軟體的認證轉發到實際印表機，因此兩個存取碼必須相符 — 如需變更，請在印表機設定中編輯存取碼。',
+      resyncedNotice: '更新後，此虛擬印表機的存取碼已設為目標印表機的存取碼。若切片軟體提示密碼錯誤，請重新加入此裝置，或在其中輸入目標印表機的存取碼。',
+      resyncedDismiss: '知道了',
       reveal: '顯示存取碼',
       hide: '隱藏存取碼',
     },

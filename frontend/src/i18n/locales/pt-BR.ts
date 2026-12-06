@@ -6433,6 +6433,8 @@ export default {
       charCount: '({{count}}/8)',
       inheritedFromTarget: 'Herdado da impressora alvo',
       derivedFromTargetHint: 'Usa o código de acesso da impressora alvo. A ponte encaminha a autenticação do slicer para a impressora real, então os códigos precisam corresponder — edite o código nas configurações da impressora para alterá-lo.',
+      resyncedNotice: 'Após a atualização, o código de acesso desta impressora virtual foi igualado ao da impressora alvo. Se o seu slicer informar senha incorreta, adicione este dispositivo novamente ou insira lá o código de acesso da impressora alvo.',
+      resyncedDismiss: 'Entendi',
       reveal: 'Mostrar código de acesso',
       hide: 'Ocultar código de acesso',
     },

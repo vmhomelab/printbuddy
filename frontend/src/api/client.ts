@@ -10380,6 +10380,8 @@ export interface VirtualPrinterConfig {
   model: string | null;
   model_name: string | null;
   access_code_set: boolean;
+  /** The startup backfill replaced this VP's access code with the target printer's (#84); the slicer may still hold the old one. */
+  access_code_resynced: boolean;
   serial: string;
   target_printer_id: number | null;
   auto_dispatch: boolean;
@@ -10442,6 +10444,8 @@ export const multiVirtualPrinterApi = {
     default_project_id?: number | null;
     save_ams_mapping?: boolean;
     gcode_injection?: boolean;
+    /** false dismisses the access-code-rewritten notice. */
+    access_code_resynced?: boolean;
     tailscale_disabled?: boolean;
     bind_ip?: string;
     remote_interface_ip?: string;

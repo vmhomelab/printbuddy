@@ -6501,6 +6501,8 @@ export default {
       charCount: '({{count}}/8)',
       inheritedFromTarget: 'Inherited from target',
       derivedFromTargetHint: 'Uses the target printer\'s access code. The bridge forwards slicer auth to the real printer, so the codes must match — edit the printer\'s access code to change this value.',
+      resyncedNotice: 'After the update, this virtual printer\'s access code was set to the target printer\'s code. If your slicer reports a wrong password, re-add this device or enter the target printer\'s access code there.',
+      resyncedDismiss: 'Got it',
       reveal: 'Show access code',
       hide: 'Hide access code',
     },

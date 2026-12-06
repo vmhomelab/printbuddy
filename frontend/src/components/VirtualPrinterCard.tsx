@@ -768,6 +768,23 @@ export function VirtualPrinterCard({ printer, models }: VirtualPrinterCardProps)
                     </span>
                   )}
                 </div>
+                {printer.access_code_resynced && (
+                  <div className="flex items-start gap-2 p-2 mb-2 rounded bg-yellow-50 border border-yellow-300 dark:bg-yellow-500/10 dark:border-yellow-500/30">
+                    <AlertTriangle className="w-4 h-4 text-yellow-700 dark:text-yellow-400 flex-shrink-0 mt-0.5" />
+                    <p className="text-xs text-bambu-gray flex-1">{t('virtualPrinter.accessCode.resyncedNotice')}</p>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => {
+                        setPendingAction('dismissResynced');
+                        updateMutation.mutate({ access_code_resynced: false });
+                      }}
+                      disabled={pendingAction === 'dismissResynced'}
+                    >
+                      {t('virtualPrinter.accessCode.resyncedDismiss')}
+                    </Button>
+                  </div>
+                )}
                 {inheritsAccessCodeFromTarget ? (
                   <>
                     <div className="relative">

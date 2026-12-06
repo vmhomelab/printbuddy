@@ -6447,6 +6447,8 @@ export default {
       charCount: '({{count}}/8)',
       inheritedFromTarget: 'Vom Zieldrucker übernommen',
       derivedFromTargetHint: 'Verwendet den Zugangscode des Zieldruckers. Die Brücke leitet die Slicer-Authentifizierung an den echten Drucker weiter, daher müssen die Codes übereinstimmen — den Druckercode in dessen Einstellungen ändern.',
+      resyncedNotice: 'Der Zugangscode dieses virtuellen Druckers wurde nach dem Update auf den Code des Zieldruckers gesetzt. Meldet der Slicer ein falsches Passwort, das Gerät dort neu hinzufügen oder den Zugangscode des Zieldruckers eintragen.',
+      resyncedDismiss: 'Verstanden',
       reveal: 'Zugangscode anzeigen',
       hide: 'Zugangscode verbergen',
     },

@@ -6433,6 +6433,8 @@ export default {
       charCount: '({{count}}/8)',
       inheritedFromTarget: '继承自目标打印机',
       derivedFromTargetHint: '使用目标打印机的访问码。桥接会将切片软件的认证转发到实际打印机，因此两个访问码必须匹配 — 如需更改，请在打印机设置中编辑访问码。',
+      resyncedNotice: '更新后，此虚拟打印机的访问码已设置为目标打印机的访问码。如果切片软件提示密码错误，请重新添加此设备，或在其中输入目标打印机的访问码。',
+      resyncedDismiss: '知道了',
       reveal: '显示访问码',
       hide: '隐藏访问码',
     },

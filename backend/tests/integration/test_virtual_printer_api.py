@@ -665,3 +665,40 @@ class TestVirtualPrinterSerialSurface:
         body = get_resp.json()
         assert body["serial"]  # non-empty
         assert len(body["serial"]) >= 8
+
+
+class TestVirtualPrinterAccessCodeResyncNotice:
+    """The card shows a one-time notice after the startup backfill rewrote a VP's access code (#84)."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_notice_is_reported_and_can_be_dismissed(
+        self, async_client: AsyncClient, printer_factory, db_session
+    ):
+        from sqlalchemy import select
+
+        from backend.app.models.virtual_printer import VirtualPrinter
+
+        target = await printer_factory(name="A1", access_code="REALCODE")
+        created = await async_client.post(
+            "/api/v1/virtual-printers",
+            json={"name": "QueueVP", "mode": "queue", "target_printer_id": target.id},
+        )
+        assert created.status_code == 200
+        vp_id = created.json()["id"]
+        assert created.json()["access_code_resynced"] is False
+
+        vp = (await db_session.execute(select(VirtualPrinter).where(VirtualPrinter.id == vp_id))).scalar_one()
+        vp.access_code_resynced = True
+        await db_session.commit()
+
+        listed = await async_client.get("/api/v1/virtual-printers")
+        assert [p["access_code_resynced"] for p in listed.json()["printers"]] == [True]
+
+        dismissed = await async_client.put(f"/api/v1/virtual-printers/{vp_id}", json={"access_code_resynced": False})
+        assert dismissed.status_code == 200
+        assert dismissed.json()["access_code_resynced"] is False
+
+        await db_session.refresh(vp)
+        assert vp.access_code_resynced is False
+        assert vp.access_code == "REALCODE"

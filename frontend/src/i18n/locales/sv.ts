@@ -6456,6 +6456,8 @@ export default {
       charCount: '({{count}}/8)',
       inheritedFromTarget: 'Ärvd från mål',
       derivedFromTargetHint: 'Använder målskrivarens åtkomstkod. Bryggan vidarebefordrar slicer-autentisering till den riktiga skrivaren, så koderna måste matcha — redigera målskrivarens åtkomstkod för att ändra detta värde.',
+      resyncedNotice: 'Efter uppdateringen har den här virtuella skrivarens åtkomstkod ställts in till målskrivarens kod. Om din slicer rapporterar fel lösenord, lägg till enheten igen eller ange målskrivarens åtkomstkod där.',
+      resyncedDismiss: 'Uppfattat',
       reveal: 'Visa åtkomstkod',
       hide: 'Dölj åtkomstkod',
     },

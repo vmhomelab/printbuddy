@@ -3034,6 +3034,14 @@ async def _run_migrations(conn):
     else:
         await _safe_execute(conn, "ALTER TABLE virtual_printers ADD COLUMN gcode_injection BOOLEAN DEFAULT FALSE")
 
+    # Migration: access_code_resynced on virtual_printers (#84). Set by the access-code
+    # backfill below when it replaces an existing code (a slicer may hold the old one),
+    # cleared by the user from the VP card.
+    if is_sqlite():
+        await _safe_execute(conn, "ALTER TABLE virtual_printers ADD COLUMN access_code_resynced BOOLEAN DEFAULT 0")
+    else:
+        await _safe_execute(conn, "ALTER TABLE virtual_printers ADD COLUMN access_code_resynced BOOLEAN DEFAULT FALSE")
+
     # Migration: nozzle_mapping + nozzles_info on print_queue for H2C rack-swap
     # slicer-pick preservation (#1780). Opaque JSON-string column carrying
     # BambuStudio's per-filament physical nozzle position IDs, forwarded
@@ -4156,7 +4164,7 @@ async def _run_migrations(conn):
             "UPDATE virtual_printers "
             "SET access_code = ("
             "    SELECT access_code FROM printers WHERE printers.id = virtual_printers.target_printer_id"
-            ") "
+            "), access_code_resynced = (virtual_printers.access_code IS NOT NULL) "
             "WHERE virtual_printers.target_printer_id IS NOT NULL "
             "  AND virtual_printers.mode != 'proxy' "
             "  AND (virtual_printers.access_code IS NULL OR virtual_printers.access_code != ("
@@ -6458,6 +6466,7 @@ _PG_COLUMNS_SET_FROM_MODEL = (
     ("smart_plugs", "off_delay_after_drying_minutes"),
     ("smart_plugs", "rest_energy_total_multiplier"),
     ("spool", "weight_used_baseline"),
+    ("virtual_printers", "access_code_resynced"),
     ("virtual_printers", "gcode_injection"),
     ("virtual_printers", "queue_force_color_match"),
     ("virtual_printers", "save_ams_mapping"),

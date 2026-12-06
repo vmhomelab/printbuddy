@@ -6432,6 +6432,8 @@ export default {
       charCount: '({{count}}/8)',
       inheritedFromTarget: 'Hedef yazıcıdan devralındı',
       derivedFromTargetHint: 'Hedef yazıcının erişim kodunu kullanır. Köprü, dilimleyicinin kimlik doğrulamasını gerçek yazıcıya iletir, bu nedenle kodlar eşleşmelidir — değiştirmek için yazıcının ayarlarında erişim kodunu düzenleyin.',
+      resyncedNotice: 'Güncellemeden sonra bu sanal yazıcının erişim kodu hedef yazıcının koduna ayarlandı. Dilimleyiciniz yanlış parola bildirirse bu cihazı yeniden ekleyin veya hedef yazıcının erişim kodunu orada girin.',
+      resyncedDismiss: 'Anladım',
       reveal: 'Erişim kodunu göster',
       hide: 'Erişim kodunu gizle',
     },

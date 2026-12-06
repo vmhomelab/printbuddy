@@ -6434,6 +6434,8 @@ export default {
       charCount: '({{count}}/8)',
       inheritedFromTarget: 'Hérité de l\'imprimante cible',
       derivedFromTargetHint: 'Utilise le code d\'accès de l\'imprimante cible. Le pont transmet l\'authentification du slicer à l\'imprimante réelle, donc les codes doivent correspondre — modifiez le code dans les paramètres de l\'imprimante.',
+      resyncedNotice: 'Après la mise à jour, le code d\'accès de cette imprimante virtuelle a été aligné sur celui de l\'imprimante cible. Si votre slicer signale un mauvais mot de passe, réajoutez cet appareil ou saisissez-y le code d\'accès de l\'imprimante cible.',
+      resyncedDismiss: 'Compris',
       reveal: 'Afficher le code d\'accès',
       hide: 'Masquer le code d\'accès',
     },

@@ -6458,6 +6458,8 @@ export default {
       charCount: '({{count}}/8)',
       inheritedFromTarget: 'Overgenomen van doelprinter',
       derivedFromTargetHint: 'Gebruikt de toegangscode van de doelprinter. De bridge stuurt de slicerauthenticatie door naar de echte printer, dus de codes moeten overeenkomen — bewerk de toegangscode van de printer om deze waarde te wijzigen.',
+      resyncedNotice: 'Na de update is de toegangscode van deze virtuele printer gelijkgezet met die van de doelprinter. Meldt je slicer een onjuist wachtwoord, voeg dit apparaat dan opnieuw toe of voer daar de toegangscode van de doelprinter in.',
+      resyncedDismiss: 'Begrepen',
       reveal: 'Toegangscode tonen',
       hide: 'Toegangscode verbergen',
     },

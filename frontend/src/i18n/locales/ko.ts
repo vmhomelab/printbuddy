@@ -6408,6 +6408,8 @@ export default {
       charCount: '({{count}}/8)',
       inheritedFromTarget: '대상 프린터에서 상속됨',
       derivedFromTargetHint: '대상 프린터의 액세스 코드를 사용합니다. 브리지는 슬라이서 인증을 실제 프린터로 전달하므로 코드가 일치해야 합니다 — 변경하려면 프린터 설정에서 액세스 코드를 편집하세요.',
+      resyncedNotice: '업데이트 후 이 가상 프린터의 액세스 코드가 대상 프린터의 코드로 설정되었습니다. 슬라이서에서 비밀번호가 틀렸다고 표시되면 이 장치를 다시 추가하거나 대상 프린터의 액세스 코드를 입력하세요.',
+      resyncedDismiss: '확인',
       reveal: '액세스 코드 표시',
       hide: '액세스 코드 숨기기',
     },

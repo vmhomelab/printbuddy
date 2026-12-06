@@ -6433,6 +6433,8 @@ export default {
       charCount: '({{count}}/8)',
       inheritedFromTarget: 'Ereditato dalla stampante target',
       derivedFromTargetHint: 'Usa il codice di accesso della stampante target. Il bridge inoltra l\'autenticazione dello slicer alla stampante reale, quindi i codici devono corrispondere — modifica il codice nelle impostazioni della stampante per cambiarlo.',
+      resyncedNotice: 'Dopo l\'aggiornamento, il codice di accesso di questa stampante virtuale è stato impostato su quello della stampante target. Se lo slicer segnala una password errata, riaggiungi questo dispositivo o inserisci lì il codice di accesso della stampante target.',
+      resyncedDismiss: 'Ho capito',
       reveal: 'Mostra codice accesso',
       hide: 'Nascondi codice accesso',
     },
