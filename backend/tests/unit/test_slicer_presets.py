@@ -758,6 +758,30 @@ class TestFetchCloudPresets:
         assert [p.stock for p in slots["printer"]] == [False, True]
 
     @pytest.mark.asyncio
+    async def test_null_categories_from_cloud_do_not_crash(self):
+        """Bambu Cloud sends explicit ``null`` for empty categories/lists; that
+        used to raise AttributeError and turn the whole listing into a 500."""
+        sp._cloud_cache.clear()
+        cloud_mock = MagicMock()
+        cloud_mock.set_token = MagicMock()
+        cloud_mock.get_slicer_settings = AsyncMock(
+            return_value={
+                "printer": None,
+                "print": {"private": None, "public": [{"setting_id": "P1", "name": "Stock"}]},
+                "filament": {"private": [], "public": None},
+            }
+        )
+        cloud_mock.close = AsyncMock()
+        with (
+            patch.object(sp, "get_stored_token", AsyncMock(return_value=("tok", None, None))),
+            patch.object(sp, "BambuCloudService", return_value=cloud_mock),
+        ):
+            slots, status = await sp._fetch_cloud_presets(MagicMock(), _user_with_cloud_auth())
+        assert status == "ok"
+        assert slots["printer"] == []
+        assert [p.name for p in slots["process"]] == ["Stock"]
+
+    @pytest.mark.asyncio
     async def test_cache_hit_skips_cloud_call(self):
         """A second call within TTL must reuse the cached slots and NOT
         hit Bambu Cloud again."""

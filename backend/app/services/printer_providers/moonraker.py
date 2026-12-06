@@ -1349,12 +1349,23 @@ class MoonrakerPrinterClient:
                     return unit_index * 4 + active
         return None
 
+    # Homing plus CFS heat-and-load can outlast the HTTP window of send_gcode(),
+    # so the slot only becomes active some time after the command "returned".
+    _CFS_VERIFY_TIMEOUT_S = 90.0
+    _CFS_VERIFY_INTERVAL_S = 3.0
+
     def _refresh_and_verify_cfs_slot(self, tray_id: int) -> bool:
-        try:
-            self.request_status_update()
-        except Exception:
-            return False
-        return self._current_cfs_tray_id() == tray_id
+        deadline = time.monotonic() + self._CFS_VERIFY_TIMEOUT_S
+        while True:
+            try:
+                self.request_status_update()
+            except Exception:
+                return False
+            if self._current_cfs_tray_id() == tray_id:
+                return True
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(self._CFS_VERIFY_INTERVAL_S)
 
     # ------------------------------------------------------------------
     # K2-OpenHost (Kalico) CFS control: BOX_* commands, see the firmware's
@@ -2688,7 +2699,27 @@ class MoonrakerPrinterClient:
             return self._qidi_box_load(tray_id)
         if _creality_cfs_slot_name(tray_id) is None:
             return False
-        return self.send_gcode(f"M8200 P\nM8200 L I={int(tray_id)}\nM8200 O")
+        # Klipper's legacy M-code parser has no ``KEY=VALUE`` form: ``I=6`` is
+        # ignored and the macro falls back to slot 0 (T1A). Use ``I6``.
+        script = f"M8200 P\nM8200 L I{int(tray_id)}\nM8200 O"
+        if not self._toolhead_fully_homed():
+            # M8200 aborts with "Must home axis first" on an idle, unhomed printer.
+            script = f"G28\n{script}"
+        return self.send_gcode(script)
+
+    def _toolhead_fully_homed(self) -> bool:
+        """True unless Klipper reports X/Y/Z as not all homed.
+
+        If the state cannot be read we assume homed and keep the previous
+        behaviour rather than homing a printer on a guess.
+        """
+        try:
+            toolhead = self._query_objects(["toolhead"]).get("toolhead")
+        except Exception:  # noqa: BLE001 - best effort, never block a load on it
+            return True
+        if not isinstance(toolhead, dict) or "homed_axes" not in toolhead:
+            return True
+        return set("xyz") <= set(str(toolhead.get("homed_axes") or "").lower())
 
     def ams_unload_filament(self, tray_id: int | None = None) -> bool:
         """Unload the currently loaded Creality CFS filament using M8200."""

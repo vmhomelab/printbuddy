@@ -116,6 +116,7 @@ from backend.app.services.process_overrides import apply_process_overrides
 from backend.app.services.queue_announcements import announce_queue_jobs_added
 from backend.app.services.slice_dispatch import http_exception_to_job_error, slice_dispatch
 from backend.app.services.slice_output_check import (
+    is_bambu_printer_preset,
     missing_start_gcode_message,
     start_gcode_is_missing,
     unresolved_filament_message,
@@ -5312,6 +5313,7 @@ async def _run_slicer_with_fallback(
         not used_embedded_settings
         and request.printer_preset is not None
         and request.printer_preset.source == "standard"
+        and is_bambu_printer_preset(request.printer_preset.id)
         and start_gcode_is_missing(result.content, export_3mf=bool(request.export_3mf))
     ):
         logger.error(

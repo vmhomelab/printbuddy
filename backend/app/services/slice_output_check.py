@@ -55,6 +55,19 @@ def _as_text(value: object) -> str:
     return "" if value is None else str(value)
 
 
+def is_bambu_printer_preset(preset_name: str | None) -> bool:
+    """Whether a printer preset name belongs to a Bambu Lab machine.
+
+    The start G-code marker is a Bambu firmware convention. Klipper machines
+    (Creality, Elegoo, Snapmaker, ...) call ``START_PRINT`` or similar and can
+    never contain it, so the check must not run for them.
+    """
+    cleaned = (preset_name or "").strip()
+    if cleaned.startswith("# "):  # Studio's user-clone prefix
+        cleaned = cleaned[2:].strip()
+    return cleaned.lower().startswith("bambu")
+
+
 def start_gcode_is_missing(content: bytes, *, export_3mf: bool) -> bool:
     """Whether ``content`` was sliced without the printer's start G-code.
 
