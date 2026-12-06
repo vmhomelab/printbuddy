@@ -72,3 +72,61 @@ async def test_synced_row_logs_nothing(engine, caplog):
         with caplog.at_level(logging.INFO, logger="backend.app.core.database"):
             await run_migrations(conn)
     assert not [r for r in caplog.records if "access code synced" in r.getMessage()]
+
+
+@pytest.mark.asyncio
+async def test_rewrite_marks_vp_for_ui_notice(engine):
+    async with engine.begin() as conn:
+        await _seed(conn, "OLDCODE1", "REALCODE")
+        await run_migrations(conn)
+        flag = (await conn.execute(text("SELECT access_code_resynced FROM virtual_printers"))).scalar_one()
+    assert bool(flag) is True
+
+
+@pytest.mark.asyncio
+async def test_synced_row_is_not_marked(engine):
+    async with engine.begin() as conn:
+        await _seed(conn, "REALCODE", "REALCODE")
+        await run_migrations(conn)
+        flag = (await conn.execute(text("SELECT access_code_resynced FROM virtual_printers"))).scalar_one()
+    assert bool(flag) is False
+
+
+@pytest.mark.asyncio
+async def test_notice_survives_a_second_start(engine):
+    """The flag is durable: a restart must not clear it (only the user does)."""
+    async with engine.begin() as conn:
+        await _seed(conn, "OLDCODE1", "REALCODE")
+        await run_migrations(conn)
+        await run_migrations(conn)
+        flag = (await conn.execute(text("SELECT access_code_resynced FROM virtual_printers"))).scalar_one()
+    assert bool(flag) is True
+
+
+@pytest.mark.asyncio
+async def test_first_fill_of_an_empty_code_is_not_marked(engine):
+    """No previous code means no slicer can hold a stale one: nothing to warn about."""
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from backend.app.models.printer import Printer
+    from backend.app.models.virtual_printer import VirtualPrinter
+
+    async with engine.begin() as conn:
+        async with AsyncSession(bind=conn, expire_on_commit=False) as session:
+            session.add(Printer(id=1, name="A1", serial_number="S1", ip_address="10.0.0.1", access_code="REALCODE"))
+            session.add(
+                VirtualPrinter(
+                    id=1,
+                    name="NewVP",
+                    mode="queue",
+                    protocol="bambu",
+                    target_printer_id=1,
+                    access_code=None,
+                    serial_suffix="391800001",
+                )
+            )
+            await session.flush()
+        await run_migrations(conn)
+        row = (await conn.execute(text("SELECT access_code, access_code_resynced FROM virtual_printers"))).one()
+    assert row.access_code == "REALCODE"
+    assert bool(row.access_code_resynced) is False
