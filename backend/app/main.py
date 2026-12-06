@@ -5283,6 +5283,10 @@ def _load_pauses_from_3mf(threemf_path, printer_id: int, *, warned_layers=(), pa
     if not client:
         return
     state = client.state
+    if not hasattr(state, "pause_points"):
+        # Slicer pauses are tracked for Bambu printers only; the other
+        # providers' state has no such field (Moonraker, OctoPrint, ...).
+        return
     read_for = state.pause_points
     try:
         plate_id = resolve_plate_id(state)
@@ -5349,7 +5353,7 @@ async def _restore_printable_objects(printer_id: int, state, db, logger) -> None
     reload path on ``GET /print/objects`` covers that case on demand.
     """
     client = printer_manager.get_client(printer_id)
-    if client is None or (client.state.printable_objects and client.state.pause_points):
+    if client is None or (client.state.printable_objects and getattr(client.state, "pause_points", True)):
         return
 
     archive = await running_print_archive(db, printer_id, state, printing_only=True, by_name=False)
@@ -5357,7 +5361,7 @@ async def _restore_printable_objects(printer_id: int, state, db, logger) -> None
         if not client.state.printable_objects:
             _load_objects_from_archive(archive, printer_id, logger)
         # The slicer's pauses are in-memory only as well (#2984).
-        if not client.state.pause_points:
+        if hasattr(client.state, "pause_points") and not client.state.pause_points:
             _load_pauses_from_3mf(
                 app_settings.base_dir / archive.file_path,
                 printer_id,

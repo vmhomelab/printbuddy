@@ -402,6 +402,26 @@ class TestLoadFromArchive:
 
         asyncio.run(go())
 
+    def test_a_provider_without_pause_tracking_is_skipped(self, tmp_path):
+        """Moonraker & co. have no ``pause_points`` on their state; the
+        print-start handler must not raise AttributeError for them (#82)."""
+        from backend.app.services.printer_providers.moonraker import MoonrakerPrinterState
+
+        path = tmp_path / "p.gcode.3mf"
+        path.write_bytes(_three_mf({"Metadata/plate_1.gcode": GCODE}))
+        client = SimpleNamespace(state=MoonrakerPrinterState())
+
+        from backend.app import main
+
+        with (
+            patch.object(main.printer_manager, "get_client", return_value=client),
+            patch.object(main, "spawn_background_task") as spawn,
+        ):
+            main._load_pauses_from_3mf(path, 1)
+
+        spawn.assert_not_called()
+        assert not hasattr(client.state, "pause_points")
+
     def test_loads_the_pauses(self, tmp_path):
         path = tmp_path / "p.gcode.3mf"
         path.write_bytes(_three_mf({"Metadata/plate_1.gcode": GCODE}))
