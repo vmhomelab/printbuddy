@@ -4142,8 +4142,11 @@ async def _run_migrations(conn):
         )
     )
     for row in mismatch_result.fetchall():
-        logger.info(
-            "VP %r (id=%d) access code synced from target printer %r",
+        # WARNING, not INFO (#84): the slicer still holds the previous code and
+        # reports "wrong password" until it is re-entered. Never log the codes.
+        logger.warning(
+            "VP %r (id=%d) access code synced from target printer %r; "
+            "re-enter the target printer's access code in the slicer if it reports a wrong password",
             row.vp_name,
             row.vp_id,
             row.target_name,
