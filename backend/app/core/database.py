@@ -4132,12 +4132,19 @@ async def _run_migrations(conn):
     # that pre-date that change. Idempotent (re-running on synced rows is a
     # no-op because the WHERE clause excludes them). SQLite and Postgres both
     # accept correlated subqueries in UPDATE — no driver-specific syntax.
+    # Only Bambu VPs bridging a Bambu target take part (#83): a Moonraker/
+    # OctoPrint-compatible VP targets a non-Bambu printer whose credential is
+    # not a Bambu access code and may exceed the column's VARCHAR(8) (PostgreSQL
+    # aborted startup with 22001; SQLite silently stored the wrong secret).
     mismatch_result = await conn.execute(
         text(
             "SELECT vp.id AS vp_id, vp.name AS vp_name, p.name AS target_name "
             "FROM virtual_printers vp "
             "JOIN printers p ON vp.target_printer_id = p.id "
             "WHERE vp.mode != 'proxy' "
+            "  AND vp.protocol = 'bambu' "
+            "  AND p.provider = 'bambu' "
+            "  AND LENGTH(p.access_code) <= 8 "
             "  AND (vp.access_code IS NULL OR vp.access_code != p.access_code)"
         )
     )
@@ -4156,6 +4163,9 @@ async def _run_migrations(conn):
             ") "
             "WHERE virtual_printers.target_printer_id IS NOT NULL "
             "  AND virtual_printers.mode != 'proxy' "
+            "  AND virtual_printers.protocol = 'bambu' "
+            "  AND EXISTS (SELECT 1 FROM printers WHERE printers.id = virtual_printers.target_printer_id "
+            "      AND printers.provider = 'bambu' AND LENGTH(printers.access_code) <= 8) "
             "  AND (virtual_printers.access_code IS NULL OR virtual_printers.access_code != ("
             "      SELECT access_code FROM printers WHERE printers.id = virtual_printers.target_printer_id"
             "  ))"
