@@ -481,3 +481,16 @@ class TestSendEmailInlineImage:
 
         assert msg.get_content_type() == "multipart/alternative"
         assert [part.get_content_type() for part in msg.get_payload()] == ["text/plain"]
+
+
+class TestPhotoDroppedWithoutExternalUrl:
+    @pytest.mark.asyncio
+    async def test_missing_external_url_is_logged(self, service, caplog):
+        with (
+            patch("backend.app.api.routes.settings.get_setting", AsyncMock(return_value=None)),
+            caplog.at_level("WARNING"),
+        ):
+            url = await service._get_or_build_photo_url(AsyncMock(), b"jpeg", "print_complete")
+
+        assert url is None
+        assert "External URL is not set" in caplog.text

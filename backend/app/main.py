@@ -4943,6 +4943,8 @@ async def _finish_photo_for_notification(
             photo_bytes = await asyncio.to_thread(photo_path.read_bytes)
     except Exception as e:
         log.warning("[NOTIFY-BG] Failed to read finish photo bytes: %s", e)
+    if photo_bytes is None:
+        log.warning("[NOTIFY-BG] Finish photo %s of archive %s not found; sending without photo", filename, archive_id)
 
     try:
         auth_on = await is_auth_enabled(db)
@@ -4992,6 +4994,7 @@ async def _capture_snapshot_frame(printer_id: int, printer, logger) -> bytes | N
             capture_enabled = await get_setting(db, "capture_finish_photo")
 
         if capture_enabled is not None and capture_enabled.lower() != "true":
+            logger.info("[SNAPSHOT] No snapshot for printer %s: capture_finish_photo setting is off", printer_id)
             return None
 
         from backend.app.services.elegoo_camera import get_effective_camera_source, is_elegoo_sdcp_camera_source
@@ -5042,6 +5045,12 @@ async def _capture_snapshot_frame(printer_id: int, printer, logger) -> bytes | N
             if frame_data and len(frame_data) <= 2_500_000:
                 logger.info("[SNAPSHOT] External camera frame: %s bytes", len(frame_data))
                 return _apply_camera_rotation(frame_data, printer, logger)
+            if frame_data:
+                logger.warning(
+                    "[SNAPSHOT] External camera frame for printer %s too large to attach: %s bytes",
+                    printer_id,
+                    len(frame_data),
+                )
             if should_activate_elegoo:
                 logger.warning(
                     "[SNAPSHOT] Elegoo SDCP camera failed for printer %s; not falling back to built-in camera path",
@@ -5081,6 +5090,11 @@ async def _capture_snapshot_frame(printer_id: int, printer, logger) -> bytes | N
         if frame_data and len(frame_data) <= 2_500_000:
             logger.info("[SNAPSHOT] Fresh camera frame: %s bytes", len(frame_data))
             return _apply_camera_rotation(frame_data, printer, logger)
+        logger.warning(
+            "[SNAPSHOT] No usable fresh frame for printer %s (%s)",
+            printer_id,
+            f"{len(frame_data)} bytes, too large to attach" if frame_data else "camera returned nothing",
+        )
 
     except Exception as e:
         logger.warning("[SNAPSHOT] Failed to capture snapshot for printer %s: %s", printer_id, e)

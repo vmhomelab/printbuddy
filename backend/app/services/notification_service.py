@@ -1423,6 +1423,10 @@ class NotificationService:
 
         external_url = (await get_setting(db, "external_url") or "").strip()
         if not external_url:
+            logger.warning(
+                "Notification photo for %s dropped: External URL is not set, which this provider needs to fetch it",
+                event_type or "event",
+            )
             return None
 
         try:
