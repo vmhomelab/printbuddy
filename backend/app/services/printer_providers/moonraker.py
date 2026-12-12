@@ -822,6 +822,7 @@ class MoonrakerPrinterClient:
         on_print_start: Any | None = None,
         on_print_complete: Any | None = None,
         on_bed_temp_update: Any | None = None,
+        on_layer_change: Any | None = None,
     ) -> None:
         if not base_url:
             raise ValueError("Moonraker base URL is required for Klipper/Mainsail printers")
@@ -837,6 +838,9 @@ class MoonrakerPrinterClient:
         self.on_print_start = on_print_start
         self.on_print_complete = on_print_complete
         self.on_bed_temp_update = on_bed_temp_update
+        self.on_layer_change = on_layer_change
+        # Highest layer already announced for the current print (#89).
+        self._last_emitted_layer = 0
         self._last_state: str | None = None
         self._has_status_sample = False
         self._last_bed_temp: float | None = None
@@ -2376,6 +2380,37 @@ class MoonrakerPrinterClient:
                 payload["actual_filament_used_mm"] = round(used_mm, 2)
         return payload
 
+    def _timelapse_layer(self) -> int:
+        """Layer index that drives layer-timelapse frame captures (#89).
+
+        Klipper firmwares that fill ``print_stats.info.current_layer`` (via
+        SET_PRINT_STATS_INFO) report real layers. Others -- the Snapmaker U1
+        among them -- leave it at 0, so the timelapse never got a trigger.
+        For those, derive a stand-in from print progress: the slicer's layer
+        count when Moonraker's file metadata has one, else 1 % steps. This is
+        only a capture trigger; ``state.layer_num`` stays what the printer said.
+        """
+        if self.state.layer_num > 0:
+            return self.state.layer_num
+        progress = self.state.progress
+        if not isinstance(progress, (int, float)) or progress <= 0:
+            return 0
+        total = self.state.total_layers
+        if total <= 0:
+            metadata_total = self._current_file_metadata.get("total_layers")
+            total = metadata_total if isinstance(metadata_total, int) and metadata_total > 0 else 0
+        if total > 0:
+            return min(total, int(progress / 100.0 * total) + 1)
+        return int(progress) + 1
+
+    def _emit_layer_change(self) -> None:
+        if not self.on_layer_change or self.state.state != "RUNNING":
+            return
+        layer = self._timelapse_layer()
+        if layer > self._last_emitted_layer:
+            self._last_emitted_layer = layer
+            self.on_layer_change(layer)
+
     def _emit_status_callbacks(self, previous_state: str | None) -> None:
         if self.on_state_change:
             self.on_state_change(self.state)
@@ -2399,6 +2434,7 @@ class MoonrakerPrinterClient:
             # A re-uploaded file may reuse the old name; fetch fresh metadata per print.
             self._current_file_metadata = {}
             self._current_file_metadata_name = None
+            self._last_emitted_layer = 0
             if self.on_print_start:
                 self.on_print_start(self._build_lifecycle_payload())
         elif previous_running and not current_running:
@@ -2416,6 +2452,9 @@ class MoonrakerPrinterClient:
                 payload["status"] = "stopped"
             if self.on_print_complete:
                 self.on_print_complete(payload)
+
+        if current_running:
+            self._emit_layer_change()
 
     def _last_history_job_status(self, filename: str | None) -> str | None:
         """Return Moonraker's recorded end status for the most recent job.
@@ -2836,4 +2875,5 @@ def create_moonraker_client(printer: Any, **callbacks: Any) -> MoonrakerPrinterC
         on_print_start=callbacks.get("on_print_start"),
         on_print_complete=callbacks.get("on_print_complete"),
         on_bed_temp_update=callbacks.get("on_bed_temp_update"),
+        on_layer_change=callbacks.get("on_layer_change"),
     )
