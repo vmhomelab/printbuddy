@@ -4758,6 +4758,30 @@ class TestStartPrintAmsMapping:
         cmd = self._get_published_command(mqtt_client)
         assert cmd["nozzle_offset_cali"] == 0
 
+    @pytest.mark.parametrize("model", ["H3C", "N10", "P3C", "N11"])
+    def test_nozzle_offset_cali_sent_to_rack_printers(self, mqtt_client, model):
+        """H3C / P3C: one extruder, hotends from a rack. Bambu Studio offers the
+        calibration and sends auto (2); a multi-hotend job sent with 0 was
+        refused with 0502-4014 (upstream #3886, Printbuddy #90)."""
+        mqtt_client.model = model
+        mqtt_client.start_print("test.3mf")
+
+        assert self._get_published_command(mqtt_client)["nozzle_offset_cali"] == 2
+
+    @pytest.mark.parametrize("state,wire", [("off", 0), ("on", 1), ("auto", 2)])
+    def test_nozzle_offset_cali_choice_reaches_a_rack_printer(self, mqtt_client, state, wire):
+        mqtt_client.model = "P3C"
+        mqtt_client.start_print("test.3mf", nozzle_offset_cali=state)
+
+        assert self._get_published_command(mqtt_client)["nozzle_offset_cali"] == wire
+
+    @pytest.mark.parametrize("model", ["P1S", "X1C", "H2S", "P2S", "A1"])
+    def test_nozzle_offset_cali_stays_off_on_other_printers(self, mqtt_client, model):
+        mqtt_client.model = model
+        mqtt_client.start_print("test.3mf", nozzle_offset_cali="on")
+
+        assert self._get_published_command(mqtt_client)["nozzle_offset_cali"] == 0
+
     def test_nozzle_offset_cali_honored_on_dual_nozzle(self, mqtt_client):
         """Dual-nozzle printer (H2D): `nozzle_offset_cali="on"` → wire value `1`.
 
@@ -8930,3 +8954,36 @@ class TestDryingCycleEndReport:
         assert report.target_temp == 65
         assert report.target_hours == 2
         assert report.peak_minutes == 120
+
+
+class TestNozzleOffsetCaliModelListsAgree:
+    """NOZZLE_OFFSET_CALI_MODELS is kept in the backend and in frontend utils/printerModel.ts (#90)."""
+
+    def test_frontend_and_backend_lists_match(self):
+        import re
+        from pathlib import Path
+
+        from backend.app.utils.printer_models import NOZZLE_OFFSET_CALI_MODELS
+
+        relative = Path("frontend") / "src" / "utils" / "printerModel.ts"
+        source = next(
+            (c for parent in Path(__file__).resolve().parents if (c := parent / relative).is_file()),
+            None,
+        )
+        if source is None:
+            pytest.skip("frontend sources not present in this checkout")
+        match = re.search(
+            r"const NOZZLE_OFFSET_CALI_MODELS: ReadonlySet<string> = new Set\(\[(.*?)\]\)",
+            source.read_text(encoding="utf-8"),
+            re.DOTALL,
+        )
+        assert match, "NOZZLE_OFFSET_CALI_MODELS not found in printerModel.ts"
+        assert set(re.findall(r"'([^']+)'", match.group(1))) == set(NOZZLE_OFFSET_CALI_MODELS)
+
+    def test_the_helper_follows_the_set(self):
+        from backend.app.utils.printer_models import supports_nozzle_offset_cali
+
+        for model in ("H2D", "H2D Pro", "H2C", "X2D", "H3C", "N10", "P3C", "n11", "p3c"):
+            assert supports_nozzle_offset_cali(model), model
+        for model in ("P1S", "X1C", "H2S", "P2S", "A1 Mini", "", None):
+            assert not supports_nozzle_offset_cali(model), model

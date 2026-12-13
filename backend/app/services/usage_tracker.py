@@ -23,12 +23,11 @@ from backend.app.models.spool_usage_history import SpoolUsageHistory
 from backend.app.services import spool_swaps
 from backend.app.utils.printer_models import has_ams3h
 from backend.app.utils.tray_ids import (
-    AMS3H_UNIT_ID,
-    RACK_SLOT_COUNT,
-    AmsType,
+    RACK_UNIT_ID_SET,
     external_slot_index,
     h3c_global_tray,
     h3c_slot_key,
+    is_rack_ams,
     unit_ams_type,
 )
 
@@ -103,9 +102,10 @@ def _decode_mqtt_mapping(mapping_raw: list | None) -> list[int] | None:
         elif ams_hw_id in (254, 255):
             # External spool
             result.append(254 if slot != 255 else 255)
-        elif ams_hw_id == AMS3H_UNIT_ID and slot < RACK_SLOT_COUNT:
-            # H3C's AMS 3H (unit 32): Studio's 28 + slot
-            result.append(h3c_global_tray(ams_hw_id, slot))
+        elif ams_hw_id in RACK_UNIT_ID_SET:
+            # Rack AMS: the AMS 3H (unit 32) is Studio's 28 + slot, the AMS 3P (unit 33) 37 + slot
+            rack_tray = h3c_global_tray(ams_hw_id, slot)
+            result.append(-1 if rack_tray is None else rack_tray)
         elif 247 <= ams_hw_id <= 253:
             # H3C's per-hotend external input: its own id
             result.append(ams_hw_id)
@@ -255,8 +255,8 @@ def _match_slots_by_color(
             norm = tray_color[:6].lower() if len(tray_color) >= 6 else tray_color.lower()
             if ams_id >= 128:
                 global_id = ams_id  # AMS-HT
-            elif unit_ams_type(ams_id, ams_unit.get("info")) == AmsType.ZMULTI_A:
-                global_id = h3c_global_tray(ams_id, tray_id) or ams_id * 4 + tray_id  # H3C's AMS 3H
+            elif is_rack_ams(unit_ams_type(ams_id, ams_unit.get("info"))):
+                global_id = h3c_global_tray(ams_id, tray_id) or ams_id * 4 + tray_id  # AMS 3H / AMS 3P
             else:
                 global_id = ams_id * 4 + tray_id
             color_to_trays.setdefault(norm, []).append(global_id)

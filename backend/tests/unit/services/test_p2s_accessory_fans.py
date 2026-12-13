@@ -378,8 +378,8 @@ class TestExhaustLabelModelListsAgree:
     def test_every_backend_display_name_is_handled_by_the_frontend(self):
         from backend.app.utils.printer_models import EXHAUST_FAN_LABEL_MODELS
 
-        # N7/N6 are internal codes that never reach the card, so exclude them.
-        internal_codes = {"N7", "N6"}
+        # N7/N6/N11 are internal codes that never reach the card, so exclude them.
+        internal_codes = {"N7", "N6", "N11"}
         backend_display = set(EXHAUST_FAN_LABEL_MODELS) - internal_codes
         missing = backend_display - self._frontend_models()
         assert not missing, (

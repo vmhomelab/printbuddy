@@ -135,12 +135,17 @@ from backend.app.utils.filament_types import is_material_name, printer_filament_
 from backend.app.utils.fts_routing import slot_extruder
 from backend.app.utils.http import build_content_disposition, download_error_response, safe_download_filename
 from backend.app.utils.kprofile_lookup import build_slot_k_resolver
-from backend.app.utils.printer_models import MAX_CHAMBER_TEMP_C, aux_fan_sides, has_ams3h, uses_exhaust_fan_label
+from backend.app.utils.printer_models import MAX_CHAMBER_TEMP_C, aux_fan_sides, model_rack_ams, uses_exhaust_fan_label
 from backend.app.utils.tray_ids import (
-    AMS3H_UNIT_ID,
+    RACK_UNIT_ID_SET,
+    RACK_UNIT_IDS,
+    AmsType,
     external_tray_id,
     h3c_global_tray,
     h3c_slot_key,
+    is_rack_tray_id,
+    unit_ams_type,
+    unit_label,
 )
 
 logger = logging.getLogger(__name__)
@@ -3473,8 +3478,8 @@ def _slot_preset_key(ams_id: int, tray_id: int) -> int:
     # the unit itself. Regular AMS and external (255) use ams_id*4+tray_id.
     if 128 <= ams_id <= 135:
         return ams_id
-    # The H3C's AMS 3H (unit 32) is keyed by Studio's 28 + slot.
-    if ams_id == AMS3H_UNIT_ID:
+    # A rack AMS (the H3C's AMS 3H 32, the P3C's AMS 3P 33) is keyed by Studio's 28 / 37 + slot.
+    if ams_id in RACK_UNIT_ID_SET:
         return h3c_global_tray(ams_id, tray_id) or ams_id * 4 + tray_id
     return ams_id * 4 + tray_id
 
@@ -5791,8 +5796,8 @@ async def _apply_pa_after_refresh(printer_id: int, ams_id: int, slot_id: int):
 # a2l-am-unit-16. An AMS-HT holds one tray, numbered by its unit id 128-135, as
 # the printer's tray_now reports it. All are valid alongside the regular 0-15.
 _LOAD_TRAY_ID_ERROR = (
-    "tray_id must be 0..15 (AMS slot), 24..27 (A2L AMS-Lite), 28..36 (H3C AMS 3H), 128..135 (AMS-HT), "
-    "254 (external / Ext-L), or 255 (Ext-R)"
+    "tray_id must be 0..15 (AMS slot), 24..27 (A2L AMS-Lite), 28..36 (H3C AMS 3H), 37..43 (P3C AMS 3P), "
+    "128..135 (AMS-HT), 254 (external / Ext-L), or 255 (Ext-R)"
 )
 
 
@@ -5801,10 +5806,30 @@ def _is_valid_load_tray_id(tray_id: int) -> bool:
     return (
         tray_id in range(16)
         or tray_id in range(24, 28)
-        or tray_id in range(28, 37)  # H3C AMS 3H
+        or is_rack_tray_id(tray_id)  # H3C AMS 3H 28-36, P3C AMS 3P 37-43
         or tray_id in range(128, 136)
         or tray_id in (254, 255)
     )
+
+
+_RACK_PRINTER_NAMES = {AmsType.ZMULTI_A: "H3C", AmsType.ZMULTI_B: "P3C"}
+
+
+def _rack_slot_of_printer(tray_id: int | None, model: str | None) -> tuple[int, int] | None:
+    """``(ams_id, slot)`` of a rack AMS slot id on a printer that has that unit, else None.
+
+    A rack AMS slot id (the AMS 3H's 28-36, the AMS 3P's 37-43) names nothing on
+    any other printer, which is refused rather than sent as a command.
+    """
+    if tray_id is None or not is_rack_tray_id(tray_id):
+        return None
+    key = h3c_slot_key(tray_id)
+    own_ams = model_rack_ams(model)
+    if key is None or own_ams is None or RACK_UNIT_IDS[own_ams] != key[0]:
+        unit = unit_label(key[0]) if key is not None else "rack AMS"
+        owner = _RACK_PRINTER_NAMES.get(unit_ams_type(key[0])) if key is not None else None
+        raise HTTPException(400, f"tray_id {tray_id} names an {unit} slot, which only an {owner or 'H3C / P3C'} has")
+    return key
 
 
 @router.post("/{printer_id}/ams/load")
@@ -5846,23 +5871,24 @@ async def ams_load(
     if not printer:
         raise HTTPException(404, "Printer not found")
 
-    # 28-36 are AMS 3H slots, and only an H3C has one.
-    ams3h_slot = h3c_slot_key(tray_id) if has_ams3h(printer.model) and tray_id in range(28, 37) else None
-    if tray_id in range(28, 37) and ams3h_slot is None:
-        raise HTTPException(400, "tray_id 28..36 names an AMS 3H slot, which only an H3C has")
+    # 28-36 are AMS 3H slots (an H3C), 37-43 AMS 3P slots (a P3C).
+    rack_slot = _rack_slot_of_printer(tray_id, printer.model)
+    rack_name = unit_label(rack_slot[0]) if rack_slot is not None else ""
 
     client = printer_manager.get_client(printer_id)
     if not client:
         raise HTTPException(400, "Printer not connected")
 
-    # An AMS 3H slot has nothing to feed until the AMS has pulled its filament
-    # in at the inlet; Studio offers no Load before that.
-    if ams3h_slot is not None and not client.rack_tray_has_filament(tray_id):
-        raise HTTPException(
-            409,
-            f"AMS 3H slot {ams3h_slot[1] + 1} has no filament. Push the filament into the slot's inlet "
-            "until the AMS pulls it in, then load it.",
+    # A rack AMS slot has nothing to feed until it reports a filament: the AMS
+    # 3H once it has pulled the filament in at the inlet, the AMS 3P once a
+    # spool is set for the slot. Studio offers no Load before that.
+    if rack_slot is not None and not client.rack_tray_has_filament(tray_id):
+        hint = (
+            "Push the filament into the slot's inlet until the AMS pulls it in, then load it."
+            if rack_name == "AMS 3H"
+            else "Put a spool in the slot and set its filament, then load it."
         )
+        raise HTTPException(409, f"{rack_name} slot {rack_slot[1] + 1} has no filament. {hint}")
 
     success = await run_client_call(client, client.ams_load_filament, tray_id, extruder_id=extruder_id)
     if not success:
@@ -5881,8 +5907,8 @@ async def ams_load(
 
     if getattr(client, "is_qidi_box", lambda: False)() is True and tray_id in range(16):
         target = f"QIDI Box slot {tray_id // 4 + 1}{'ABCD'[tray_id % 4]}"
-    elif ams3h_slot is not None:
-        target = f"AMS 3H slot {ams3h_slot[1] + 1}"
+    elif rack_slot is not None:
+        target = f"{rack_name} slot {rack_slot[1] + 1}"
     elif tray_id == 254:
         target = "external spool"
     elif tray_id == 255:
@@ -5921,6 +5947,9 @@ async def ams_unload(
     if not printer:
         raise HTTPException(404, "Printer not found")
 
+    # A rack AMS slot id (AMS 3H 28-36, AMS 3P 37-43) names nothing on another printer.
+    _rack_slot_of_printer(tray_id, printer.model)
+
     client = printer_manager.get_client(printer_id)
     if not client:
         raise HTTPException(400, "Printer not connected")
@@ -5955,11 +5984,13 @@ async def ams_unload(
     if tray_id is not None and provider in {"klipper", "mainsail", "fluidd"}:
         target = f"CFS T{tray_id // 4 + 1} slot {tray_id % 4 + 1}"
         return {"success": True, "message": f"Unloading filament from {target}"}
-    if has_ams3h(printer.model):
-        # The AMS 3H can't rewind: the printer retracts, the rest is pulled by hand.
+    rack_ams = model_rack_ams(printer.model)
+    if rack_ams is not None:
+        # Neither rack AMS can rewind: the printer retracts, the rest is pulled by hand.
+        rack_name = unit_label(RACK_UNIT_IDS[rack_ams], rack_ams)
         return {
             "success": True,
-            "message": "Unloading filament. The AMS 3H can't rewind: pull the filament out of the slot by hand.",
+            "message": f"Unloading filament. The {rack_name} can't rewind: pull the filament out of the slot by hand.",
         }
     return {"success": True, "message": "Unloading filament"}
 

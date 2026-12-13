@@ -96,7 +96,7 @@ from backend.app.utils.threemf_tools import (
     plate_bed_temperature,
     select_plate_gcode_name,
 )
-from backend.app.utils.tray_ids import AmsType, h3c_global_tray, unit_ams_type
+from backend.app.utils.tray_ids import h3c_global_tray, is_rack_ams, unit_ams_type
 
 logger = logging.getLogger(__name__)
 
@@ -4721,8 +4721,8 @@ class PrintScheduler:
                     # Calculate global tray ID
                     # AMS-HT units have IDs starting at 128 with a single tray
                     global_tray_id = ams_id if ams_id >= 128 else ams_id * 4 + tray_id
-                    # The H3C's AMS 3H (unit 32, nine trays): Studio's 28 + slot
-                    if unit_ams_type(ams_id, ams_unit.get("info")) == AmsType.ZMULTI_A:
+                    # A rack AMS (the H3C's AMS 3H, unit 32; the P3C's AMS 3P, unit 33): Studio's 28 / 37 + slot
+                    if is_rack_ams(unit_ams_type(ams_id, ams_unit.get("info"))):
                         global_tray_id = h3c_global_tray(ams_id, tray_id) or global_tray_id
 
                     filaments.append(
