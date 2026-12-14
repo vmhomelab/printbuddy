@@ -552,8 +552,8 @@ export interface AMSUnit {
   dry_sf_reason: number[]; // Cannot-dry reasons (1=InsufficientPower, 8=NeedPluginPower)
   dry_target_temp: number | null; // Active-cycle target °C (Bambu does not echo)
   dry_filament: string | null;    // Active-cycle filament name we sent
-  module_type: string;    // "ams", "ams_f1", "n3f", "n3s", "n10a" (the H3C's AMS 3H)
-  ams_type?: number | null;  // Bambu Studio's AMS type; 6 = AMS 3H (H3C, nine slots)
+  module_type: string;    // "ams", "ams_f1", "n3f", "n3s", "n10a" (the H3C's AMS 3H), "n11a" (the P3C's AMS 3P)
+  ams_type?: number | null;  // Bambu Studio's AMS type; 6 = AMS 3H (H3C, nine slots), 7 = AMS 3P (P3C, seven slots)
   dry_zone_slots?: number[]; // AMS 3H: the slots (0-8) of the zone that can dry
 }
 

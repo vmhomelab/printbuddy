@@ -4,6 +4,8 @@ Converts 3MF printer model names (e.g., "Bambu Lab X1 Carbon") to
 normalized short names (e.g., "X1C") that match database storage.
 """
 
+from backend.app.utils.tray_ids import AmsType
+
 # Map from 3MF printer_model strings to normalized short names
 PRINTER_MODEL_MAP = {
     "Bambu Lab X1 Carbon": "X1C",
@@ -25,6 +27,7 @@ PRINTER_MODEL_MAP = {
     "Bambu Lab H2S": "H2S",
     "Bambu Lab X2D": "X2D",
     "Bambu Lab H3C": "H3C",
+    "Bambu Lab P3C": "P3C",
     "Snapmaker U1": "Snapmaker U1",
 }
 
@@ -66,12 +69,15 @@ PRINTER_MODEL_ID_MAP = {
     # H3 series ("Bambu Lab H3C.json" model_id). One extruder with nine
     # hotends on a SwapTek rack, so it is not in DUAL_NOZZLE_MODELS.
     "N10": "H3C",
+    # P3 series ("Bambu Lab P3C.json" model_id N11, sn_prefix 331): Studio's
+    # N11 is a copy of the H3C's N10 with a seven-dock rack (#3737).
+    "N11": "P3C",
 }
 
 
 # Rod/rail type classification for maintenance tasks.
 # Carbon rods: X1, P1 series (CoreXY with carbon fiber rods)
-# Steel rods: P2S, X2D series (hardened steel linear shafts)
+# Steel rods: P2S, X2D, P3C (hardened steel linear shafts)
 # Linear rails: A1, A2, H2 series (linear rail motion system)
 # Values must be uppercase with spaces stripped for normalized comparison.
 CARBON_ROD_MODELS = frozenset(
@@ -96,9 +102,11 @@ STEEL_ROD_MODELS = frozenset(
         # Display names (uppercase, no spaces)
         "P2S",
         "X2D",
+        "P3C",
         # Internal codes
         "N7",  # P2S
         "N6",  # X2D
+        "N11",  # P3C
     ]
 )
 
@@ -288,9 +296,11 @@ EXHAUST_FAN_LABEL_MODELS = frozenset(
         # Display names (uppercase, no spaces)
         "P2S",
         "X2D",
+        "P3C",  # Studio's P3C file (N11) names part 3 "Exhaust" too (#3737)
         # Internal codes
         "N7",  # P2S
         "N6",  # X2D
+        "N11",  # P3C
     ]
 )
 
@@ -381,6 +391,19 @@ def is_dual_nozzle_model(model: str | None) -> bool:
     return normalized in DUAL_NOZZLE_MODELS
 
 
+# Printers Bambu Studio offers nozzle offset calibration for (its printer
+# files' support_nozzle_offset_calibration): the two-nozzle printers and the
+# H3C / P3C, whose hotends come from a rack. Sent as 0 ("never") to an H3C, a
+# multi-hotend job was refused with 0502-4014 (upstream #3886). Must match
+# NOZZLE_OFFSET_CALI_MODELS in frontend utils/printerModel.ts (a test checks).
+NOZZLE_OFFSET_CALI_MODELS = DUAL_NOZZLE_MODELS | frozenset(["H3C", "N10", "P3C", "N11"])
+
+
+def supports_nozzle_offset_cali(model: str | None) -> bool:
+    """Whether a print command to ``model`` carries the nozzle offset calibration choice."""
+    return _model_key(model) in NOZZLE_OFFSET_CALI_MODELS
+
+
 def is_nozzle_rack_model(model: str | None) -> bool:
     """Return True if the model mounts its nozzles from a swappable rack (H2C).
 
@@ -443,13 +466,20 @@ def uses_legacy_rfid_refresh(model: str | None) -> bool:
 # the H3C acks M141 and stays off; the H2 series heats in either).
 CHAMBER_HEATER_NEEDS_HEATING_MODE_MODELS = frozenset(["H3C", "N10"])
 
-# `mc_percent` counts the start sequence (an H3C is at ~20% on layer 0), so a
-# stopped print is charged by layers instead (usage_progress).
-PROGRESS_INCLUDES_START_SEQUENCE_MODELS = frozenset(["H3C", "N10"])
+# `mc_percent` counts the start sequence (an H3C is at ~20% on layer 0, a P3C
+# at 43% on layer 73 of 240, #3737), so a stopped print is charged by layers
+# instead (usage_progress).
+PROGRESS_INCLUDES_START_SEQUENCE_MODELS = frozenset(["H3C", "N10", "P3C", "N11"])
 
-# Models that come with an AMS 3H: one nine-slot unit, each slot feeding its
-# own hotend of the rack, plus one external input per hotend.
-AMS3H_MODELS = frozenset(["H3C", "N10"])
+# The rack AMS each rack printer comes with: the H3C's AMS 3H (nine slots,
+# unit 32), the P3C's AMS 3P (seven slots, unit 33). Each slot feeds its own
+# hotend of the rack, and there is one external input per hotend.
+_RACK_AMS_BY_MODEL = {
+    "H3C": AmsType.ZMULTI_A,
+    "N10": AmsType.ZMULTI_A,
+    "P3C": AmsType.ZMULTI_B,
+    "N11": AmsType.ZMULTI_B,
+}
 
 
 def _model_key(model: str | None) -> str:
@@ -461,9 +491,18 @@ def progress_includes_start_sequence(model: str | None) -> bool:
     return _model_key(model) in PROGRESS_INCLUDES_START_SEQUENCE_MODELS
 
 
+def model_rack_ams(model: str | None) -> AmsType | None:
+    """The rack AMS a model comes with (H3C: AMS 3H, P3C: AMS 3P), else None."""
+    return _RACK_AMS_BY_MODEL.get(_model_key(model))
+
+
 def has_ams3h(model: str | None) -> bool:
-    """True for a model that comes with an AMS 3H (H3C)."""
-    return _model_key(model) in AMS3H_MODELS
+    """True for a model that comes with a rack AMS (the H3C's AMS 3H, the P3C's AMS 3P).
+
+    Printbuddy's callers gate their rack slot conversions (``tray_ids.h3c_*``)
+    on this; the name predates the P3C.
+    """
+    return model_rack_ams(model) is not None
 
 
 def usage_progress(
