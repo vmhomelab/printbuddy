@@ -81,9 +81,15 @@ from backend.app.services.bambu_ftp import (
     list_files_result_async,
     upload_file_async,
 )
+from backend.app.services.bambu_tunnel import download_internal_3mf_async
 from backend.app.services.hms_actions import HMSAction
 from backend.app.services.pause_eta import next_pause
-from backend.app.services.print_storage import ftp_probe_paths, print_file_reachable_over_ftp
+from backend.app.services.print_storage import (
+    ftp_probe_paths,
+    internal_download_candidates,
+    print_file_reachable_over_ftp,
+    probe_filename_from_url,
+)
 from backend.app.services.printer_diagnostic import run_connection_diagnostic
 from backend.app.services.printer_file_cache import printer_file_cache
 from backend.app.services.printer_manager import (
@@ -1876,7 +1882,10 @@ async def _produce_cover_image(
     temp_path = settings.archive_dir / "temp" / f"cover_{printer_id}_{temp_filename}"
     temp_path.parent.mkdir(parents=True, exist_ok=True)
 
-    storage = print_file_reachable_over_ftp(printer_manager.get_status(printer_id))
+    state = printer_manager.get_status(printer_id)
+    current_project_url = getattr(state, "current_project_url", None)
+    storage = print_file_reachable_over_ftp(state)
+    url_filename = probe_filename_from_url(current_project_url)
 
     # Cache check (#972): the archive-metadata flow in main.py may have already
     # downloaded this 3MF during the print-start handler. Reusing that file
@@ -1884,14 +1893,14 @@ async def _produce_cover_image(
     # socket (which produces the 425 errors that feed the retry storm).
     #
     # The dispatch's own filename is a candidate too: it is what the archive
-    # flow's probe cached the file under, and it does not always survive the
-    # trip through subtask_name (#2856).
+    # flow's probe (or TCP 6000 internal-storage download) cached the file
+    # under, and it does not always survive the trip through subtask_name (#2856).
     downloaded = False
     using_cached = False
 
     def _cached_source() -> Path | None:
         """The 3MF another flow has already published for this print, if any."""
-        for candidate_name in (*possible_filenames, storage.probe_filename):
+        for candidate_name in (*possible_filenames, storage.probe_filename, url_filename):
             if not candidate_name:
                 continue
             cached = get_cached_3mf(printer_id, candidate_name)
@@ -1932,14 +1941,12 @@ async def _produce_cover_image(
         # single connection, and it is the only way this endpoint ever recovers
         # a cover for a print the archive flow did not see start.
         max_retries = 2
-        if not storage.reachable:
-            if not storage.probe_filename:
-                _cover_404_cache.setdefault(printer_id, set()).add(cache_key)
-                raise HTTPException(
-                    404,
-                    f"The print file for '{subtask_name}' is not on storage Printbuddy can read over FTPS "
-                    f"({storage.reason}), so it has no cover to extract.",
-                )
+        # Retry logic for transient FTP failures
+        last_error = None
+        ftps_blocked = False
+        run_ftps = storage.reachable or bool(storage.probe_filename)
+
+        if not storage.reachable and storage.probe_filename:
             remote_paths = ftp_probe_paths(storage.probe_filename)
             # The dispatch's name is the authoritative one — a print whose
             # subtask_name has been normalized or truncated would otherwise be
@@ -1950,61 +1957,96 @@ async def _produce_cover_image(
             # here, so a retry storm on top of a hunch is exactly what #2780 was.
             max_retries = 0
 
-        logger.info(
-            f"Trying to download cover for '{subtask_name}' from {printer.ip_address} (trying {len(remote_paths)} paths)"
-        )
+        if run_ftps:
+            logger.info(
+                f"Trying to download cover for '{subtask_name}' from {printer.ip_address} (trying {len(remote_paths)} paths)"
+            )
 
-        # Retry logic for transient FTP failures
-        last_error = None
-
-        for attempt in range(max_retries + 1):
-            if attempt:
-                # Look again before spending another transfer. The entry check
-                # above only settles the race when the two flows do not
-                # overlap, and on a P1S at print start they overlap for
-                # minutes: a reported run had the archive flow publish the file
-                # 42 seconds into this endpoint's 2.5-minute retry sequence,
-                # and the third attempt still pulled its own 5 MB copy of it
-                # over the same socket the printer was serving the print from
-                # (#2957).
-                cached = _cached_source()
-                if cached:
-                    logger.info(
-                        "Cover picked up the 3MF another flow finished downloading (%s) — skipping retry %s",
-                        cached,
-                        attempt + 1,
+            for attempt in range(max_retries + 1):
+                if attempt:
+                    # Look again before spending another transfer. The entry check
+                    # above only settles the race when the two flows do not
+                    # overlap, and on a P1S at print start they overlap for
+                    # minutes: a reported run had the archive flow publish the file
+                    # 42 seconds into this endpoint's 2.5-minute retry sequence,
+                    # and the third attempt still pulled its own 5 MB copy of it
+                    # over the same socket the printer was serving the print from
+                    # (#2957).
+                    cached = _cached_source()
+                    if cached:
+                        logger.info(
+                            "Cover picked up the 3MF another flow finished downloading (%s) — skipping retry %s",
+                            cached,
+                            attempt + 1,
+                        )
+                        temp_path = cached
+                        downloaded = True
+                        using_cached = True
+                        break
+                if ftps_handshake_blocked(printer.ip_address):
+                    # Nothing to retry over FTPS: the printer is not completing a
+                    # TLS handshake on port 990, so no path and no attempt reaches
+                    # it (#2780). Record it and let any eligible TCP 6000 fallback
+                    # run first; if that also misses (or is ineligible, as on
+                    # explicit ftp:// jobs), preserve the 503 response below.
+                    ftps_blocked = True
+                    break
+                try:
+                    downloaded = bool(
+                        await download_file_try_paths_async(
+                            printer.ip_address,
+                            printer.access_code,
+                            remote_paths,
+                            temp_path,
+                            printer_model=printer.model,
+                        )
                     )
-                    temp_path = cached
+                    if downloaded:
+                        break
+                except Exception as e:
+                    last_error = e
+                    if attempt < max_retries:
+                        logger.warning("FTP download attempt %s failed: %s, retrying...", attempt + 1, e)
+                        await asyncio.sleep(0.5 * (attempt + 1))  # Brief backoff
+                    else:
+                        logger.error("FTP download failed after %s attempts: %s", max_retries + 1, e)
+
+        # Fallback to Bambu's local TCP port 6000 tunnel when the print file is
+        # on internal eMMC (or unknown destination after FTPS missed/failed).
+        # Explicit ftp:// jobs return empty candidates and still report FTPS errors.
+        if not downloaded:
+            tunnel_names, tunnel_paths = internal_download_candidates(current_project_url, possible_filenames)
+            if tunnel_names or tunnel_paths:
+                tunnel_temp_filename = tunnel_names[0] if tunnel_names else Path(tunnel_paths[0]).name
+                # Short generated local name so concurrent cover views own separate
+                # staging files and long remote basenames never hit 255-byte FS limits.
+                tunnel_temp_path = settings.archive_dir / "temp" / f"cover_{printer_id}_{secrets.token_hex(8)}.3mf"
+                try:
+                    tunnel_hit = await download_internal_3mf_async(
+                        printer.ip_address,
+                        printer.access_code,
+                        tunnel_names,
+                        tunnel_temp_path,
+                        remote_paths=tunnel_paths,
+                        printer_model=printer.model,
+                        raise_on_transient=True,
+                    )
+                except Exception as e:
+                    logger.debug("Cover TCP 6000 internal 3MF lookup failed for %s: %s", tunnel_temp_filename, e)
+                    last_error = last_error or e
+                    tunnel_hit = None
+                if tunnel_hit:
+                    temp_filename = Path(tunnel_hit).name or tunnel_temp_filename
+                    temp_path = tunnel_temp_path
                     downloaded = True
-                    using_cached = True
-                    break
-            if ftps_handshake_blocked(printer.ip_address):
-                # Nothing to retry: the printer is not completing a TLS
-                # handshake on port 990, so no path and no attempt reaches it
-                # (#2780). Report the real cause instead of the 404 below,
-                # which would read as "this print has no cover".
-                raise HTTPException(
-                    503,
-                    f"Printer {printer.ip_address} is not answering its file service over TLS. "
-                    "Printbuddy will try again shortly.",
-                )
-            try:
-                downloaded = await download_file_try_paths_async(
-                    printer.ip_address,
-                    printer.access_code,
-                    remote_paths,
-                    temp_path,
-                    printer_model=printer.model,
-                )
-                if downloaded:
-                    break
-            except Exception as e:
-                last_error = e
-                if attempt < max_retries:
-                    logger.warning("FTP download attempt %s failed: %s, retrying...", attempt + 1, e)
-                    await asyncio.sleep(0.5 * (attempt + 1))  # Brief backoff
-                else:
-                    logger.error("FTP download failed after %s attempts: %s", max_retries + 1, e)
+                    logger.info("Cover downloaded 3MF from internal storage over TCP 6000 (%s)", tunnel_hit)
+
+        if ftps_blocked and not downloaded:
+            raise HTTPException(
+                503,
+                f"Printer {printer.ip_address} is not answering its file service over TLS. "
+                "Printbuddy will try again shortly.",
+            )
 
         if last_error and not downloaded:
             raise HTTPException(503, f"FTP download temporarily unavailable: {last_error}")

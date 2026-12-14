@@ -24,6 +24,7 @@ from backend.app.models.printer import Printer
 from backend.app.schemas.printer import DiagnosticCheck, PrinterDiagnosticResult
 from backend.app.services.bambu_ftp import find_remote_file_async
 from backend.app.services.bambu_mqtt import CONNECT_ERROR_AUTH_REJECTED
+from backend.app.services.bambu_tunnel import find_internal_3mf_async
 from backend.app.services.camera import get_camera_port
 from backend.app.services.discovery import OCI_RUNTIMES, detect_container_runtime
 from backend.app.services.ftp_profiles import get_ftp_profile
@@ -32,6 +33,7 @@ from backend.app.services.print_storage import (
     REASON_INTERNAL_STORAGE,
     StorageVerdict,
     ftp_probe_paths,
+    internal_download_candidates,
     last_print_storage_verdict,
 )
 from backend.app.services.printer_manager import printer_manager
@@ -139,15 +141,18 @@ async def _last_print_file_is_reachable(
     verdict: StorageVerdict,
     *,
     ftps_ok: bool,
+    project_url: str | None = None,
 ) -> bool:
-    """Did the last print's file turn up on external storage after all? (#2856)
+    """Did the last print's file turn up over FTPS or TCP 6000 after all? (#2856)
 
     ``verdict`` is read off the dispatch URL, which says where the printer
-    *put* the file, not whether port 990 can serve it: an H2D with a card in
+    *put* the file, not whether Printbuddy can read it: an H2D with a card in
     the slot reports ``brtc://emmc/<name>`` and then hands the same file over
-    from ``/cache`` without complaint. Warning that the file is out of reach
-    while that user's archives are quietly complete would send them chasing a
-    setting that is already right.
+    from ``/cache`` without complaint, and firmware that advertises
+    ``allow_internal_model_download: true`` over TCP port 6000 (such as H3C)
+    serves internal eMMC files directly. Warning that the file is out of reach
+    while that user's archives and covers are quietly complete would send them
+    chasing a setting that is already right.
 
     So check before saying it -- one connection, one listing per candidate
     directory, no transfer, and only for the check that is about to warn.
@@ -160,9 +165,12 @@ async def _last_print_file_is_reachable(
     # bundle, where the row may outlive its session, and a detached-instance
     # error there is "could not check", not a broken diagnostic.
     ip_address = None
+    access_code = None
+    printer_model = None
     try:
         ip_address = getattr(printer, "ip_address", None)
         access_code = getattr(printer, "access_code", None)
+        printer_model = getattr(printer, "model", None)
         if not ip_address or not access_code:
             return False
         found = await find_remote_file_async(
@@ -171,14 +179,38 @@ async def _last_print_file_is_reachable(
             ftp_probe_paths(verdict.probe_filename),
             timeout=_STORAGE_PROBE_TIMEOUT,
             socket_timeout=_STORAGE_PROBE_TIMEOUT,
-            printer_model=getattr(printer, "model", None),
+            printer_model=printer_model,
         )
     except Exception as e:
         logger.debug("Could not probe %s for %s: %s", ip_address, verdict.probe_filename, e)
-        return False
+        found = None
     if found:
         logger.debug("Last print file is on external storage at %s despite %s", found, verdict.reason)
-    return found is not None
+        return True
+
+    if ip_address and access_code:
+        tunnel_names, tunnel_paths = internal_download_candidates(project_url, [verdict.probe_filename])
+        if tunnel_names or tunnel_paths:
+            try:
+                internal_found = await find_internal_3mf_async(
+                    ip_address,
+                    access_code,
+                    tunnel_names,
+                    remote_paths=tunnel_paths,
+                    printer_model=printer_model,
+                    timeout=_STORAGE_PROBE_TIMEOUT,
+                )
+            except Exception as e:
+                logger.debug("Could not probe %s over TCP 6000 for %s: %s", ip_address, verdict.probe_filename, e)
+                internal_found = None
+            if internal_found:
+                logger.debug(
+                    "Last print file is readable from internal storage at %s over TCP 6000 despite %s",
+                    internal_found,
+                    verdict.reason,
+                )
+                return True
+    return False
 
 
 def _auth_reason_params(reason: str | None) -> dict:
@@ -679,7 +711,10 @@ async def run_connection_diagnostic(
             )
         )
     elif not (last_verdict := last_print_storage_verdict(state)).reachable and not await _last_print_file_is_reachable(
-        printer, last_verdict, ftps_ok=ftps_state == "ok"
+        printer,
+        last_verdict,
+        ftps_ok=ftps_state == "ok",
+        project_url=getattr(state, "last_project_url", None),
     ):
         # The toggle is on, a card is in, the printer said the last print's file
         # is on internal storage — and a probe confirmed it really is out of
