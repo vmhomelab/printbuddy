@@ -107,3 +107,18 @@ class TestAppDeviceServerIdAndLiveActivities:
         assert bad.status_code == 422
         ended = await async_client.post(f"{BASE}/live-activity/end", json={"push_token": TOKEN, "printer_id": 3})
         assert ended.json() == {"removed": True}
+
+    async def test_register_keeps_sounds_and_rejects_bad_ids(self, async_client: AsyncClient):
+        body = (
+            await async_client.post(
+                BASE, json={"push_token": TOKEN, "sounds": {"print_failed": "error"}, "printer_sounds": {"3": "bell"}}
+            )
+        ).json()
+        config = body["config"] if isinstance(body["config"], dict) else json.loads(body["config"])
+        assert config["sounds"] == {"print_failed": "error"}
+        assert config["printer_sounds"] == {"3": "bell"}
+        bad = await async_client.post(BASE, json={"push_token": TOKEN, "sounds": {"print_failed": "../etc"}})
+        assert bad.status_code == 422
+        cleared = (await async_client.post(BASE, json={"push_token": TOKEN})).json()
+        config = cleared["config"] if isinstance(cleared["config"], dict) else json.loads(cleared["config"])
+        assert "sounds" not in config

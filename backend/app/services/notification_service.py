@@ -1482,6 +1482,21 @@ class NotificationService:
     # so self-hosted servers never hold Apple/Google push keys.
     EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send"
 
+    @staticmethod
+    def _app_sound(config: dict, event_type: str | None, printer_id: int | None) -> str:
+        """The sound the phone chose for this event / printer (the printer's wins), else "default"."""
+        candidates = []
+        printer_sounds = config.get("printer_sounds")
+        if printer_id is not None and isinstance(printer_sounds, dict):
+            candidates.append(printer_sounds.get(str(printer_id)))
+        sounds = config.get("sounds")
+        if event_type and isinstance(sounds, dict):
+            candidates.append(sounds.get(event_type))
+        for candidate in candidates:
+            if isinstance(candidate, str) and re.fullmatch(r"[a-z0-9_]{1,24}", candidate):
+                return candidate
+        return "default"
+
     async def _send_printbuddy_app(
         self,
         config: dict,
@@ -1512,13 +1527,15 @@ class NotificationService:
             data["server_id"] = app_server_id
         if photo_name:
             data["photo"] = photo_name
+        sound = self._app_sound(config, event_type, printer_id)
         payload: dict[str, Any] = {
             "to": push_token,
             "title": title,
             "body": message,
-            "sound": "default",
+            # sounds are bundled in the app; Android needs one channel per sound
+            "sound": "default" if sound == "default" else f"{sound}.wav",
             "priority": "high" if event_type in ("print_failed", "printer_error") else "default",
-            "channelId": "print-events",
+            "channelId": "print-events" if sound == "default" else f"print-events-{sound}",
             "data": data,
         }
         if photo_name:

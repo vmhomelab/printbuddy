@@ -395,6 +395,10 @@ async def register_app_device(
     config = {"push_token": device.push_token, "device_name": device.device_name, "platform": device.platform}
     if device.app_server_id:
         config["app_server_id"] = device.app_server_id
+    if device.sounds:
+        config["sounds"] = device.sounds
+    if device.printer_sounds:
+        config["printer_sounds"] = device.printer_sounds
     name = f"Printbuddy App ({device.device_name})"
     provider = await _find_app_device(db, device.push_token)
     if provider is not None:

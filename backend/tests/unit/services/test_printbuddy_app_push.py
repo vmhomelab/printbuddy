@@ -230,3 +230,30 @@ async def test_photo_url_needs_external_url():
         assert await service._app_photo_url(db, "x.jpg") is None
     assert await service._app_photo_url(None, "x.jpg") is None
     assert await service._app_photo_url(db, None) is None
+
+
+@pytest.mark.asyncio
+async def test_sound_per_event_and_printer_wins():
+    config = {
+        "push_token": TOKEN,
+        "sounds": {"print_failed": "error"},
+        "printer_sounds": {"3": "bell"},
+    }
+    service = NotificationService()
+    client = AsyncMock()
+    client.post = AsyncMock(return_value=_response(200, {"data": {"status": "ok"}}))
+    with patch.object(service, "_get_client", new_callable=AsyncMock, return_value=client):
+        await service._send_printbuddy_app(config, "t", "m", event_type="print_failed", printer_id=4)
+        failed = client.post.call_args.kwargs["json"]
+        await service._send_printbuddy_app(config, "t", "m", event_type="print_failed", printer_id=3)
+        printer = client.post.call_args.kwargs["json"]
+        await service._send_printbuddy_app(config, "t", "m", event_type="print_complete", printer_id=4)
+        other = client.post.call_args.kwargs["json"]
+    assert (failed["sound"], failed["channelId"]) == ("error.wav", "print-events-error")
+    assert (printer["sound"], printer["channelId"]) == ("bell.wav", "print-events-bell")
+    assert (other["sound"], other["channelId"]) == ("default", "print-events")
+
+
+def test_unsafe_sound_ids_fall_back_to_default():
+    assert NotificationService._app_sound({"sounds": {"print_complete": "../x"}}, "print_complete", None) == "default"
+    assert NotificationService._app_sound({"sounds": "oops"}, "print_complete", None) == "default"
