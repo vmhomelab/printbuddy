@@ -167,6 +167,7 @@ from backend.app.services.printer_manager import (
     resolve_plate_id,
     run_client_call,
 )
+from backend.app.services.progress_milestone_store import progress_milestone_store, same_print
 from backend.app.services.slot_kprofile import find_slot_kprofile_for_extruder
 from backend.app.services.slot_nozzle import (
     nozzle_diameter_for_extruder,
@@ -553,6 +554,8 @@ _last_progress_milestone: dict[int, int] = {}
 _progress_job_key: dict[int, str] = {}
 _last_progress_value: dict[int, float] = {}
 _pending_progress_milestone: dict[int, int] = {}
+# Printers whose saved milestone was already looked up since this start (see progress_milestone_store).
+_progress_milestone_restored: set[int] = set()
 
 # Progress percentage that triggers the almost-done notification.
 PRINT_ALMOST_DONE_PROGRESS_THRESHOLD = 97
@@ -1504,6 +1507,7 @@ async def forget_printer(printer_id: int) -> None:
     for marked in (
         _unauthorized_print_kill_sent,
         _user_stopped_printers,
+        _progress_milestone_restored,
         _kill_switch_stopped,
         _printer_offline_published,
         _nozzle_count_updated,
@@ -3443,10 +3447,39 @@ async def on_printer_status_change(printer_id: int, state: PrinterState):
 
     if is_printing:
         job_key = _progress_tracking_job_key(state)
+
+        # After a restart the milestone this print already announced is gone from memory; take it
+        # from the saved one, or the next status update would announce 75% again (and 25/50 never).
+        if job_key and printer_id not in _progress_milestone_restored and printer_id not in _progress_job_key:
+            _progress_milestone_restored.add(printer_id)
+            try:
+                async with async_session() as db:
+                    restored = await progress_milestone_store.restore(db, printer_id, job_key, progress)
+                if restored:
+                    _last_progress_milestone[printer_id] = restored
+                    _progress_job_key[printer_id] = job_key
+                    logger.info(
+                        "[PROGRESS_NOTIFY] restored milestone after restart: printer=%s milestone=%s job=%s",
+                        printer_id,
+                        restored,
+                        job_key,
+                    )
+            except Exception:
+                logger.debug("Could not restore progress milestone", exc_info=True)
+
         previous_job_key = _progress_job_key.get(printer_id)
-        if job_key and job_key != previous_job_key:
+        if job_key and job_key != previous_job_key and previous_job_key and same_print(job_key, previous_job_key):
+            # the printer reported the job id / file name late or briefly not at all: same print
+            _progress_job_key[printer_id] = job_key
+        elif job_key and job_key != previous_job_key:
             _progress_job_key[printer_id] = job_key
             _reset_progress_notification_tracking(printer_id)
+            if progress_milestone_store.may_hold(printer_id):
+                try:
+                    async with async_session() as db:
+                        await progress_milestone_store.save(db, printer_id, None, 0)
+                except Exception:
+                    logger.debug("Could not clear progress milestone", exc_info=True)
             _print_almost_done_notified[printer_id] = False
             _first_layer_notified[printer_id] = False
             logger.info(
@@ -3519,6 +3552,14 @@ async def on_printer_status_change(printer_id: int, state: PrinterState):
                 logger=logger,
             ):
                 _last_progress_milestone[printer_id] = current_milestone
+                # saved before the (slow) snapshot and send: a restart in between must not repeat it
+                try:
+                    async with async_session() as db:
+                        await progress_milestone_store.save(
+                            db, printer_id, _progress_job_key.get(printer_id), current_milestone
+                        )
+                except Exception:
+                    logger.debug("Could not save progress milestone", exc_info=True)
                 logger.info(
                     "[PROGRESS_NOTIFY] sending progress milestone: printer=%s provider=%s progress=%.2f milestone=%s last=%s job=%s",
                     printer_id,
@@ -3605,6 +3646,18 @@ async def on_printer_status_change(printer_id: int, state: PrinterState):
         _reset_progress_notification_tracking(printer_id, clear_job_key=True)
         _print_almost_done_notified[printer_id] = False
         _first_layer_notified[printer_id] = False
+        # The saved milestone is dropped only when the print is really over. Right after a restart a
+        # printer is briefly not "printing" yet, and a pause must keep it too.
+        if (
+            state.connected
+            and state.state in ("IDLE", "FINISH", "FAILED")
+            and progress_milestone_store.may_hold(printer_id)
+        ):
+            try:
+                async with async_session() as db:
+                    await progress_milestone_store.save(db, printer_id, None, 0)
+            except Exception:
+                logger.debug("Could not clear progress milestone", exc_info=True)
 
     # HMS error codes that should not trigger notifications even though they
     # have known descriptions (e.g. user-initiated actions, not real errors).
