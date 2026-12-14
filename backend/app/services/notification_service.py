@@ -1419,9 +1419,9 @@ class NotificationService:
         if not image_data or db is None:
             return None
 
-        from backend.app.api.routes.settings import get_setting
+        from backend.app.api.routes.settings import get_configured_external_url
 
-        external_url = (await get_setting(db, "external_url") or "").strip()
+        external_url = await get_configured_external_url(db)
         if not external_url:
             logger.warning(
                 "Notification photo for %s dropped: External URL is not set, which this provider needs to fetch it",
@@ -1444,9 +1444,9 @@ class NotificationService:
         """Absolute address of a saved photo for Android, only when ``external_url`` is set."""
         if not photo_name or db is None:
             return None
-        from backend.app.api.routes.settings import get_setting
+        from backend.app.api.routes.settings import get_configured_external_url
 
-        external_url = (await get_setting(db, "external_url") or "").strip()
+        external_url = await get_configured_external_url(db)
         if not external_url:
             return None
         return f"{external_url.rstrip('/')}/api/v1/notifications/photos/{photo_name}"

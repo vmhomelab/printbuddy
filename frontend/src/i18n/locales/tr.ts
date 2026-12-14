@@ -2991,6 +2991,7 @@ export default {
     externalUrlDescription: 'Printbuddy\'nin erişilebildiği harici URL. Bildirim görüntüleri ve harici entegrasyonlar için kullanılır.',
     printbuddyUrl: 'Printbuddy URL',
     externalUrlHint: 'Protokol ve port dahil edin (örn., http://192.168.1.100:8000)',
+    externalUrlFromEnvReadOnly: 'Değer PRINTBUDDY_EXTERNAL_URL ortam değişkeniyle ayarlandı (salt okunur)',
     adminOnlySetting: 'Bunu yalnızca bir yönetici değiştirebilir.',
     ftpRetry: 'FTP Yeniden Dene',
     ftpRetryDescription: 'Yazıcı WiFi güvenilmez olduğunda FTP işlemlerini yeniden dene. 3MF indirmelerine, baskı yüklemelerine, zaman atlamalı video indirmelerine ve firmware güncellemelerine uygulanır.',

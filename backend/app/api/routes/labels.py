@@ -158,7 +158,9 @@ async def _resolve_deeplink_base(request: Request, db: AsyncSession) -> str:
     address; falls back to the request's own scheme+host when no setting is
     configured.
     """
-    external = (await get_setting(db, "external_url") or "").strip().rstrip("/")
+    from backend.app.api.routes.settings import get_configured_external_url
+
+    external = await get_configured_external_url(db)
     if external:
         return external
     return f"{request.url.scheme}://{request.url.netloc}"

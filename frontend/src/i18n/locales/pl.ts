@@ -2997,6 +2997,7 @@ export default {
     externalUrlDescription: 'Zewnętrzny URL, pod którym dostępny jest Printbuddy. Używany do obrazów w powiadomieniach i integracji zewnętrznych.',
     printbuddyUrl: 'Adres URL Printbuddy',
     externalUrlHint: 'Podaj protokół i port (np. http://192.168.1.100:8000)',
+    externalUrlFromEnvReadOnly: 'Wartość ustawiona zmienną środowiskową PRINTBUDDY_EXTERNAL_URL (tylko do odczytu)',
     adminOnlySetting: 'Tylko administrator może to zmienić.',
     ftpRetry: 'Ponawianie FTP',
     ftpRetryDescription: 'Ponawiaj operacje FTP, gdy WiFi drukarki jest niestabilne. Dotyczy pobierania 3MF, przesyłania wydruków, pobierania timelapse i aktualizacji firmware.',

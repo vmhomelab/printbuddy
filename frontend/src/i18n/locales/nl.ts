@@ -2995,6 +2995,7 @@ export default {
     externalUrlDescription: 'De externe URL waarop Printbuddy bereikbaar is. Wordt gebruikt voor afbeeldingen in meldingen en externe integraties.',
     printbuddyUrl: 'Printbuddy-URL',
     externalUrlHint: 'Inclusief protocol en poort (bijv. http://192.168.1.100:8000)',
+    externalUrlFromEnvReadOnly: 'Waarde ingesteld via de omgevingsvariabele PRINTBUDDY_EXTERNAL_URL (alleen-lezen)',
     adminOnlySetting: 'Alleen een beheerder kan dit wijzigen.',
     ftpRetry: 'FTP opnieuw proberen',
     ftpRetryDescription: 'FTP-bewerkingen opnieuw proberen wanneer de wifi van de printer onbetrouwbaar is. Geldt voor 3MF-downloads, afdrukuploads, timelapse-downloads en firmware-updates.',

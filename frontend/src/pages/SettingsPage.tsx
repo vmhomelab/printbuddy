@@ -1266,7 +1266,8 @@ export function SettingsPage() {
       // admin may change it, and the detected value is saved like an edit.
       const settingsWithExternalUrl = {
         ...settings,
-        external_url: settings.external_url || (isAdmin ? window.location.origin : settings.external_url),
+        external_url:
+          settings.external_url || (isAdmin && !settings.external_url_from_env ? window.location.origin : settings.external_url),
       };
       // The baseline is the raw server row, not this adjusted copy: a detected
       // external_url has to read as a local change so it still gets persisted.
@@ -3284,17 +3285,30 @@ export function SettingsPage() {
               <div>
                 <label className="block text-sm text-bambu-gray mb-1">
                   {t('settings.printbuddyUrl')}
+                  {localSettings.external_url_from_env && (
+                    <span className="ml-2 text-xs text-bambu-green">
+                      {t('settings.environmentManagedLabel')}
+                    </span>
+                  )}
                 </label>
-                <input
-                  type="text"
-                  value={localSettings.external_url ?? ''}
-                  onChange={(e) => updateSetting('external_url', e.target.value)}
-                  placeholder="http://192.168.1.100:8000"
-                  disabled={!isAdmin}
-                  title={!isAdmin ? t('settings.adminOnlySetting') : undefined}
-                  className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none disabled:opacity-50"
-                />
+                <div className="relative">
+                  <input
+                    type="text"
+                    value={localSettings.external_url ?? ''}
+                    onChange={(e) => updateSetting('external_url', e.target.value)}
+                    placeholder="http://192.168.1.100:8000"
+                    disabled={!isAdmin || localSettings.external_url_from_env}
+                    title={!isAdmin ? t('settings.adminOnlySetting') : undefined}
+                    className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none disabled:opacity-50"
+                  />
+                  {localSettings.external_url_from_env && (
+                    <Lock className="absolute right-3 top-2.5 w-4 h-4 text-bambu-gray" />
+                  )}
+                </div>
                 {!isAdmin && <p className="text-xs text-bambu-gray mt-1">{t('settings.adminOnlySetting')}</p>}
+                {localSettings.external_url_from_env && (
+                  <p className="text-xs text-bambu-gray mt-1">{t('settings.externalUrlFromEnvReadOnly')}</p>
+                )}
                 <p className="text-xs text-bambu-gray mt-1">
                   {t('settings.externalUrlHint')}
                 </p>

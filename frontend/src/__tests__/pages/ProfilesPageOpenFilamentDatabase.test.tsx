@@ -65,6 +65,7 @@ const settingsResponse = {
   ha_enabled: false,
   ha_url: '',
   ha_token: '',
+  external_url_from_env: false,
   ha_url_from_env: false,
   ha_token_from_env: false,
   ha_env_managed: false,

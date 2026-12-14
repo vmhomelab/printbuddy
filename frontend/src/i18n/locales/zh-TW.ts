@@ -2994,6 +2994,7 @@ export default {
     externalUrlDescription: 'Printbuddy可存取的外部URL。用於通知影像和外部整合。',
     printbuddyUrl: 'Printbuddy URL',
     externalUrlHint: '包含協定和連接埠（例如：http://192.168.1.100:8000）',
+    externalUrlFromEnvReadOnly: '此值由環境變數 PRINTBUDDY_EXTERNAL_URL 設定（唯讀）',
     adminOnlySetting: '只有管理員可以變更此項。',
     ftpRetry: 'FTP重試',
     ftpRetryDescription: '當印表機Wi-Fi 不穩定時重試FTP操作。適用於3MF下載、列印上傳、縮時攝影下載和韌體更新。',

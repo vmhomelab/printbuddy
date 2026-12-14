@@ -4980,13 +4980,13 @@ async def _finish_photo_for_notification(
     ``_FINISH_PHOTO_ATTACH_MAX_BYTES`` are linked but not attached. Returns
     ``(None, None)`` when the photo can't be found.
     """
-    from backend.app.api.routes.settings import get_setting
+    from backend.app.api.routes.settings import get_configured_external_url
     from backend.app.core.auth import is_auth_enabled
     from backend.app.utils.archive_paths import find_archive_photo
     from backend.app.utils.notification_photos import save_notification_photo
 
     log = logging.getLogger(__name__)
-    base = ((await get_setting(db, "external_url")) or "").strip().rstrip("/")
+    base = await get_configured_external_url(db)
     url: str | None = f"{base}/api/v1/archives/{archive_id}/photos/{filename}"
 
     photo_bytes: bytes | None = None
@@ -5983,10 +5983,10 @@ async def dispatch_outcome_confirmation(
         holder.confirm_token_used_at = None
         await db.commit()
 
-    from backend.app.api.routes.settings import get_external_base_url, get_setting
+    from backend.app.api.routes.settings import get_configured_external_url, get_external_base_url
 
     base = await get_external_base_url(db)
-    if not await get_setting(db, "external_url"):
+    if not await get_configured_external_url(db):
         # Both the Telegram inline keyboard and the ntfy action buttons need an
         # absolute URL, so an unconfigured install used to get a message body
         # with two unusable relative paths and no buttons at all. The shared
@@ -5994,7 +5994,7 @@ async def dispatch_outcome_confirmation(
         # them resolve from a phone.
         logger.warning(
             "[#1898] No external_url configured — the outcome prompt's Good/Reject links point at %s. "
-            "Set Settings → External URL so they resolve away from this host.",
+            "Set Settings → External URL (or PRINTBUDDY_EXTERNAL_URL) so they resolve away from this host.",
             base,
         )
     token = holder.confirm_token

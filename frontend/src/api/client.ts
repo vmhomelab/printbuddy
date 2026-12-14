@@ -1801,6 +1801,7 @@ export interface AppSettings {
   ha_enabled: boolean;
   ha_url: string;
   ha_token: string;
+  external_url_from_env: boolean;
   ha_url_from_env: boolean;
   ha_token_from_env: boolean;
   ha_env_managed: boolean;

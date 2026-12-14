@@ -3003,6 +3003,7 @@ export default {
     externalUrlDescription: 'Printbuddyがアクセス可能な外部URL。通知画像や外部連携に使用されます。',
     printbuddyUrl: 'PrintbuddyのURL',
     externalUrlHint: 'プロトコルとポートを含めてください（例: http://192.168.1.100:8000）',
+    externalUrlFromEnvReadOnly: '環境変数 PRINTBUDDY_EXTERNAL_URL で設定された値です（読み取り専用）',
     adminOnlySetting: 'これを変更できるのは管理者のみです。',
     ftpRetry: 'FTPリトライ',
     ftpRetryDescription: 'プリンターのWi-Fiが不安定な場合にFTP操作をリトライ。3MFダウンロード、印刷アップロード、タイムラプスダウンロード、ファームウェア更新に適用。',

@@ -2867,6 +2867,7 @@ export default {
     externalUrlDescription: "Внешний адрес, по которому доступен Printbuddy. Используется для изображений в уведомлениях и внешних интеграций.",
     printbuddyUrl: "URL Printbuddy",
     externalUrlHint: "Укажите протокол и порт, например http://192.168.1.100:8000",
+    externalUrlFromEnvReadOnly: "Значение задано переменной окружения PRINTBUDDY_EXTERNAL_URL (только чтение)",
     adminOnlySetting: "Изменить это может только администратор.",
     ftpRetry: "Повтор FTP-операций",
     ftpRetryDescription: "Повторять FTP-операции при нестабильном Wi‑Fi принтера. Применяется к скачиванию 3MF и таймлапсов, загрузке заданий и обновлению прошивки.",
