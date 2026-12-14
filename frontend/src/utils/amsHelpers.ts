@@ -6,7 +6,7 @@
 import type { AMSTray, AMSUnit, InventorySpool, Printer, PrinterStatus, SpoolAssignment } from '../api/client';
 import { parseUTCDate } from './date';
 import { settingIdToFilamentId } from './filamentIds';
-import { AMS3H_UNIT_ID, ams3hGlobalTrayId, externalSlotIndex, externalTrayId, rackExternalLabel } from './trayIds';
+import { AMS3H_UNIT_ID, AMS3P_UNIT_ID, ams3hGlobalTrayId, ams3pGlobalTrayId, externalSlotIndex, externalTrayId, rackExternalLabel } from './trayIds';
 
 /**
  * Normalize color format from various sources for CSS rendering.
@@ -87,6 +87,8 @@ export function getAmsLabel(amsId: number | string): string {
   if (safeId === 255) return 'External';
   // The H3C's AMS 3H (unit 32, nine slots)
   if (safeId === AMS3H_UNIT_ID) return 'AMS 3H';
+  // The P3C's AMS 3P (unit 33, seven slots)
+  if (safeId === AMS3P_UNIT_ID) return 'AMS 3P';
   // A2L "AMS Lite": the backend normalises its physical unit id 16 to 6 at
   // ingest (see a2l-am-unit-16). No regular AMS uses id 6, so this is a safe,
   // self-scoping label for the Lite's 4-slot unit.
@@ -368,9 +370,10 @@ export function formatSlotLabel(
   isHt: boolean,
   isExternal: boolean
 ): string {
-  // An H3C's per-hotend external inputs (stored as 255, 2-8) and its AMS 3H (unit 32)
+  // A rack printer's per-hotend external inputs (stored as 255, 2-8), the H3C's AMS 3H (unit 32) and the P3C's AMS 3P (unit 33)
   if (isExternal) return trayId >= 2 ? rackExternalLabel(externalTrayId(trayId)) : 'Ext';
   if (amsId === AMS3H_UNIT_ID) return `3H-${trayId + 1}`;
+  if (amsId === AMS3P_UNIT_ID) return `3P-${trayId + 1}`;
   // Convert AMS ID to letter (A, B, C, D)
   // AMS-HT uses IDs starting at 128
   const letter = String.fromCharCode(65 + (amsId >= 128 ? amsId - 128 : amsId));
@@ -395,6 +398,8 @@ export function getGlobalTrayId(
   if (isExternal) return externalTrayId(trayId);
   // The H3C's AMS 3H (unit 32): Studio's 28 + slot
   if (amsId === AMS3H_UNIT_ID) return ams3hGlobalTrayId(trayId);
+  // The P3C's AMS 3P (unit 33): Studio's 37 + slot
+  if (amsId === AMS3P_UNIT_ID) return ams3pGlobalTrayId(trayId);
   // AMS-HT units have IDs starting at 128 with a single tray — use ID directly
   if (amsId >= 128) return amsId;
   return amsId * 4 + trayId;

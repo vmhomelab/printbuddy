@@ -11,6 +11,8 @@ export function mapModelCode(ssdpModel: string | null): string {
     'O1S': 'H2S',
     // H3 Series (model_id in BambuStudio's "Bambu Lab H3C.json")
     'N10': 'H3C',
+    // P3 Series (model_id in BambuStudio's "Bambu Lab P3C.json", #90)
+    'N11': 'P3C',
     // X1 Series
     'BL-P001': 'X1C',
     'BL-P002': 'X1',
@@ -46,7 +48,21 @@ export function mapModelCode(ssdpModel: string | null): string {
     'H2D Pro': 'H2D Pro',
     'H2C': 'H2C',
     'H3C': 'H3C',
+    'P3C': 'P3C',
     'H2S': 'H2S',
   };
   return modelMap[ssdpModel] || ssdpModel;
+}
+
+// Printers Bambu Studio offers nozzle offset calibration for: the two-nozzle
+// printers and the H3C / P3C, whose hotends come from a rack (upstream #3886).
+// Must match NOZZLE_OFFSET_CALI_MODELS in backend utils/printer_models.py.
+export const NOZZLE_OFFSET_CALI_MODELS: ReadonlySet<string> = new Set([
+  'H2D', 'H2DPRO', 'O1D', 'O1E', 'O2D', 'H2C', 'O1C', 'O1C2', 'X2D', 'N6', 'H3C', 'N10', 'P3C', 'N11',
+]);
+
+/** Whether a print on `model` (or a printer reporting two nozzles) takes the nozzle offset calibration choice. */
+export function supportsNozzleOffsetCali(model: string | null | undefined, nozzleCount?: number | null): boolean {
+  if (nozzleCount === 2) return true;
+  return !!model && NOZZLE_OFFSET_CALI_MODELS.has(model.toUpperCase().replace(/[\s-]/g, ''));
 }

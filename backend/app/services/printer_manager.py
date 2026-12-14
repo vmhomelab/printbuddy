@@ -86,6 +86,7 @@ CHAMBER_TEMP_SUPPORTED_MODELS = frozenset(
         "H2DPRO",
         "H2S",  # H2 series
         "H3C",  # H3 series
+        "P3C",  # P3 series (support_chamber in Studio's N11.json, #3737)
         "CENTAURICARBON",  # Elegoo SDCP / CC1 ("Centauri Carbon", spaces dropped)
         "ELEGOOCENTAURICARBON",
         "CENTAURI-CARBON",
@@ -102,6 +103,7 @@ CHAMBER_TEMP_SUPPORTED_MODELS = frozenset(
         "O2D",  # H2D Pro (alternate code)
         "N7",  # P2S
         "N10",  # H3C
+        "N11",  # P3C
     ]
 )
 
@@ -212,9 +214,11 @@ CHAMBER_AIRDUCT_MODELS = frozenset(
         "H2D",
         "H2DPRO",
         "H2S",
+        "P3C",  # has the flap (device.airduct) but, like the P2S, no heater (#3737)
         # Internal codes (from MQTT/SSDP)
         "N7",  # P2S
         "N6",  # X2D
+        "N11",  # P3C
         "O1C",  # H2C
         "O1C2",  # H2C dual-nozzle variant
         "O1D",  # H2D

@@ -14,7 +14,7 @@ import {
   compareSortKeys,
 } from '../utils/amsHelpers';
 import type { PrinterStatus, SlotSpoolIdentity, SpoolAssignment } from '../api/client';
-import { RACK_EXTERNAL_MIN, externalSlotIndex, externalTrayId, isAms3hUnit, rackExternalLabel } from '../utils/trayIds';
+import { RACK_EXTERNAL_MIN, externalSlotIndex, externalTrayId, isRackAmsUnit, rackExternalLabel } from '../utils/trayIds';
 
 /** Global-tray-id → the identity of the spool Printbuddy has bound to that slot. */
 export type SlotSpoolIdentities = Map<number, SlotSpoolIdentity>;
@@ -63,10 +63,10 @@ export function buildLoadedFilaments(
   // dual-nozzle hardware exposes multiple external feeds) each independently
   // imply dual-nozzle — keep them as fallbacks for any firmware rev that
   // surfaces one signal but not the other. (#1257)
-  // An H3C lists one external input per hotend (247-255) on its one extruder:
+  // An H3C / P3C lists one external input per hotend (247-255) on its one extruder:
   // several vt_trays there do not mean two nozzles.
   const isRackPrinter =
-    (printerStatus?.ams ?? []).some((unit) => isAms3hUnit(unit))
+    (printerStatus?.ams ?? []).some((unit) => isRackAmsUnit(unit))
     || (printerStatus?.vt_tray ?? []).some((vt) => (vt.id ?? 254) >= RACK_EXTERNAL_MIN && (vt.id ?? 254) < 254);
   const hasDualNozzle =
     Boolean(printerStatus?.nozzles?.[1]?.nozzle_diameter)
