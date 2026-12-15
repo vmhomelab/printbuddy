@@ -46,6 +46,14 @@ Starts the Printbuddy Live Activity on an iPhone while the app is closed (iOS 17
   `'attributes-type'`, `attributes` and `alert` to `aps`
 - the `ALLOWED_BUNDLES` check stays as is
 
+## Which printer is it? (`{printer_id}` placeholder)
+
+The app registers one attribute set per phone. The server replaces `{printer_id}` in string values with the
+printer's id, so the app sends e.g. `"name": "printbuddy:{printer_id}"` and
+`"deepLinkUrl": "printbuddy://printers/{printer_id}"`. The activity's `name` comes back in the token event
+(`activityName`), which is how the app adopts a remotely started activity for the right printer instead of
+starting a second one.
+
 ## Notes
 
 - One start per print: only the observed idle→active transition triggers it. After a server restart in the middle

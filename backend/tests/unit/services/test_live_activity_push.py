@@ -258,3 +258,25 @@ async def test_start_without_a_relay_sends_nothing(monkeypatch):
     await push.observe(1, _state("IDLE", progress=0, remaining=0))
     await push.observe(1, _state("RUNNING", progress=1, remaining=90))
     client.post.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_printer_id_placeholder_is_filled_in_the_attributes(monkeypatch):
+    push, client = _push_with_starter(monkeypatch)
+    push._starters = [
+        (
+            7,
+            {
+                **START,
+                "attributes": {
+                    "name": "printbuddy:{printer_id}",
+                    "deepLinkUrl": "printbuddy://printers/{printer_id}",
+                    "padding": 4,
+                },
+            },
+        )
+    ]
+    await push.observe(1, _state("IDLE", progress=0, remaining=0))
+    await push.observe(1, _state("RUNNING", progress=1, remaining=90))
+    attrs = client.post.call_args.kwargs["json"]["attributes"]
+    assert attrs == {"name": "printbuddy:1", "deepLinkUrl": "printbuddy://printers/1", "padding": 4}

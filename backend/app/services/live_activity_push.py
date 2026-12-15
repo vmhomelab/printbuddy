@@ -154,6 +154,15 @@ def build_content(reg: dict, state: Any, now_ms: int) -> tuple[dict, int | None]
     return content, eta_ms
 
 
+def fill_attributes(attributes: dict, printer_id: int) -> dict:
+    """``{printer_id}`` in string values becomes the printer's id.
+
+    The app registers one attribute set per phone; with ``name`` = ``printbuddy:{printer_id}`` it can tell
+    later which printer a remotely started activity belongs to (the activity's name comes back in its events).
+    """
+    return {k: v.replace("{printer_id}", str(printer_id)) if isinstance(v, str) else v for k, v in attributes.items()}
+
+
 def valid_relay_url(url: str | None) -> bool:
     """https to a public host name only (no IP literals, no local names)."""
     if not url:
@@ -304,7 +313,7 @@ class LiveActivityPush:
                 "printer_name": (start.get("printer_names") or {}).get(str(printer_id)) or "",
             }
             content, eta_ms = build_content(reg, state, now_ms)
-            attributes = {**DEFAULT_ATTRIBUTES, **(start.get("attributes") or {})}
+            attributes = fill_attributes({**DEFAULT_ATTRIBUTES, **(start.get("attributes") or {})}, printer_id)
             alert = {"title": content["title"], "body": content["subtitle"] or content["title"]}
             gone = await self._send(
                 {**reg, "activity_token": start["push_to_start_token"]},
