@@ -5,6 +5,7 @@ import logging
 import time
 from collections import defaultdict, deque
 from datetime import datetime, timedelta, timezone
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse
@@ -392,7 +393,11 @@ async def register_app_device(
     Idempotent per push token: calling it again updates the device name and
     the event toggles instead of creating a duplicate provider.
     """
-    config = {"push_token": device.push_token, "device_name": device.device_name, "platform": device.platform}
+    config: dict[str, Any] = {
+        "push_token": device.push_token,
+        "device_name": device.device_name,
+        "platform": device.platform,
+    }
     if device.app_server_id:
         config["app_server_id"] = device.app_server_id
     if device.sounds:
