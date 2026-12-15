@@ -159,7 +159,7 @@ async def _last_print_file_is_reachable(
     "Could not check" returns False and leaves the warning standing, which is
     the safe direction: it is a warn, not a fail.
     """
-    if not ftps_ok or not verdict.probe_filename or printer is None:
+    if not verdict.probe_filename or printer is None:
         return False
     # Attribute reads inside the guard too: this also runs from the support
     # bundle, where the row may outlive its session, and a detached-instance
@@ -173,43 +173,48 @@ async def _last_print_file_is_reachable(
         printer_model = getattr(printer, "model", None)
         if not ip_address or not access_code:
             return False
-        found = await find_remote_file_async(
-            ip_address,
-            access_code,
-            ftp_probe_paths(verdict.probe_filename),
-            timeout=_STORAGE_PROBE_TIMEOUT,
-            socket_timeout=_STORAGE_PROBE_TIMEOUT,
-            printer_model=printer_model,
-        )
     except Exception as e:
-        logger.debug("Could not probe %s for %s: %s", ip_address, verdict.probe_filename, e)
-        found = None
-    if found:
-        logger.debug("Last print file is on external storage at %s despite %s", found, verdict.reason)
-        return True
+        logger.debug("Could not read printer credentials for storage probe: %s", e)
+        return False
 
-    if ip_address and access_code:
-        tunnel_names, tunnel_paths = internal_download_candidates(project_url, [verdict.probe_filename])
-        if tunnel_names or tunnel_paths:
-            try:
-                internal_found = await find_internal_3mf_async(
-                    ip_address,
-                    access_code,
-                    tunnel_names,
-                    remote_paths=tunnel_paths,
-                    printer_model=printer_model,
-                    timeout=_STORAGE_PROBE_TIMEOUT,
-                )
-            except Exception as e:
-                logger.debug("Could not probe %s over TCP 6000 for %s: %s", ip_address, verdict.probe_filename, e)
-                internal_found = None
-            if internal_found:
-                logger.debug(
-                    "Last print file is readable from internal storage at %s over TCP 6000 despite %s",
-                    internal_found,
-                    verdict.reason,
-                )
-                return True
+    if ftps_ok:
+        try:
+            found = await find_remote_file_async(
+                ip_address,
+                access_code,
+                ftp_probe_paths(verdict.probe_filename),
+                timeout=_STORAGE_PROBE_TIMEOUT,
+                socket_timeout=_STORAGE_PROBE_TIMEOUT,
+                printer_model=printer_model,
+            )
+        except Exception as e:
+            logger.debug("Could not probe %s for %s: %s", ip_address, verdict.probe_filename, e)
+            found = None
+        if found:
+            logger.debug("Last print file is on external storage at %s despite %s", found, verdict.reason)
+            return True
+
+    tunnel_names, tunnel_paths = internal_download_candidates(project_url, [verdict.probe_filename])
+    if tunnel_names or tunnel_paths:
+        try:
+            internal_found = await find_internal_3mf_async(
+                ip_address,
+                access_code,
+                tunnel_names,
+                remote_paths=tunnel_paths,
+                printer_model=printer_model,
+                timeout=_STORAGE_PROBE_TIMEOUT,
+            )
+        except Exception as e:
+            logger.debug("Could not probe %s over TCP 6000 for %s: %s", ip_address, verdict.probe_filename, e)
+            internal_found = None
+        if internal_found:
+            logger.debug(
+                "Last print file is readable from internal storage at %s over TCP 6000 despite %s",
+                internal_found,
+                verdict.reason,
+            )
+            return True
     return False
 
 

@@ -364,18 +364,23 @@ def _parse_ability_reply(reply_body: Any) -> TunnelCapability:
     )
 
 
+def _is_valid_literal_3mf_basename(name: str) -> bool:
+    """Validate an untrimmed literal ``.3mf`` basename for explicit printer paths."""
+    if not name or len(name) > MAX_FILENAME_LENGTH:
+        return False
+    if name.startswith(".") or "/" in name or "\\" in name:
+        return False
+    if any(ch < " " or ch == "\x7f" for ch in name):
+        return False
+    return name.lower().endswith(".3mf")
+
+
 def _sanitize_candidate_filename(name: str | None) -> str | None:
-    """Validate a bare ``.3mf`` filename before placing it on the wire."""
+    """Validate an inferred bare ``.3mf`` filename before placing it on the wire."""
     if not isinstance(name, str):
         return None
     cleaned = name.strip()
-    if not cleaned or len(cleaned) > MAX_FILENAME_LENGTH:
-        return None
-    if cleaned.startswith(".") or "/" in cleaned or "\\" in cleaned:
-        return None
-    if any(ch < " " or ch == "\x7f" for ch in cleaned):
-        return None
-    if not cleaned.lower().endswith(".3mf"):
+    if not _is_valid_literal_3mf_basename(cleaned):
         return None
     return cleaned
 
@@ -384,19 +389,18 @@ def _sanitize_internal_path(path: str | None) -> str | None:
     """Validate an internal printer ``.3mf`` path (e.g. ``/userdata/model/history/...``)."""
     if not isinstance(path, str) or "\\" in path:
         return None
-    normalized = path.strip()
-    if not normalized.startswith("/userdata/") or normalized.endswith("/"):
+    if any(ch < " " or ch == "\x7f" for ch in path):
         return None
-    if any(ch < " " or ch == "\x7f" for ch in normalized):
+    if not path.startswith("/userdata/") or path.endswith("/"):
         return None
-    raw_segments = normalized.split("/")
+    raw_segments = path.split("/")
     if not raw_segments[-1]:
         return None
     segments = [seg for seg in raw_segments if seg]
     if not segments or any(seg in (".", "..") for seg in segments):
         return None
     basename = segments[-1]
-    if not _sanitize_candidate_filename(basename):
+    if not _is_valid_literal_3mf_basename(basename):
         return None
     return "/" + "/".join(segments)
 
@@ -408,7 +412,7 @@ def _verify_zip_members_crc(
     deadline: float | None = None,
     chunk_size: int = 65536,
 ) -> None:
-    """Stream every ZIP member in bounded chunks to verify CRCs when file_md5 is omitted."""
+    """Stream every ZIP member in bounded chunks to verify CRCs before publication."""
     for info in zf.infolist():
         if info.is_dir():
             continue
@@ -729,15 +733,23 @@ class BambuTunnelClient:
                 continue
             return reply, binary
 
-    def query_media_ability(self, cancel_event: threading.Event | None = None) -> TunnelCapability:
+    def query_media_ability(
+        self,
+        cancel_event: threading.Event | None = None,
+        *,
+        deadline: float | None = None,
+    ) -> TunnelCapability:
         """Query ``cmdtype=7`` (REQUEST_MEDIA_ABILITY) to detect storage & download support."""
         sequence = self._send_ctrl_request(
             CMD_MEDIA_ABILITY, {"peer": "studio", "api_version": 2}, cancel_event=cancel_event
         )
+        phase_deadline = time.monotonic() + min(8.0, self.command_timeout)
+        if deadline is not None:
+            phase_deadline = min(phase_deadline, deadline)
         reply, _binary = self._read_matching_reply(
             CMD_MEDIA_ABILITY,
             sequence,
-            deadline=time.monotonic() + min(8.0, self.command_timeout),
+            deadline=phase_deadline,
             cancel_event=cancel_event,
         )
         if int(reply.get("result", -1)) != RESULT_OK:
@@ -748,6 +760,8 @@ class BambuTunnelClient:
         self,
         storages: Iterable[str] | None = None,
         cancel_event: threading.Event | None = None,
+        *,
+        deadline: float | None = None,
     ) -> list[TunnelRemoteFile]:
         """List ``.3mf`` models on internal storage via ``cmdtype=1`` (LIST_INFO)."""
         candidates: list[str] = ["emmc"]
@@ -759,26 +773,34 @@ class BambuTunnelClient:
         elif "internal" not in candidates:
             candidates.append("internal")
 
+        last_error: TunnelError | None = None
+        any_succeeded = False
         for storage in candidates:
             if cancel_event is not None and cancel_event.is_set():
                 raise TunnelCancelled("Tunnel operation cancelled")
+            if deadline is not None and time.monotonic() >= deadline:
+                raise TimeoutError("Tunnel listing timed out")
             req = {
                 "type": "model",
                 "api_version": 2,
                 "notify": "DETAIL",
                 "storage": storage,
             }
+            phase_deadline = time.monotonic() + min(15.0, self.command_timeout)
+            if deadline is not None:
+                phase_deadline = min(phase_deadline, deadline)
             try:
                 sequence = self._send_ctrl_request(CMD_LIST_INFO, req, cancel_event=cancel_event)
                 reply, _binary = self._read_matching_reply(
                     CMD_LIST_INFO,
                     sequence,
-                    deadline=time.monotonic() + min(15.0, self.command_timeout),
+                    deadline=phase_deadline,
                     cancel_event=cancel_event,
                 )
             except TunnelCancelled:
                 raise
-            except TunnelError:
+            except TunnelError as exc:
+                last_error = exc
                 continue
 
             if int(reply.get("result", -1)) != RESULT_OK:
@@ -786,6 +808,7 @@ class BambuTunnelClient:
             raw_files = (reply.get("reply") or {}).get("file_lists")
             if not isinstance(raw_files, list):
                 continue
+            any_succeeded = True
 
             results: list[TunnelRemoteFile] = []
             for item in raw_files:
@@ -813,6 +836,8 @@ class BambuTunnelClient:
                 )
             if results:
                 return results
+        if last_error is not None and not any_succeeded:
+            raise last_error
         return []
 
     def download_to_staging(
@@ -904,8 +929,7 @@ class BambuTunnelClient:
                 )
             try:
                 with zipfile.ZipFile(tmp_path, "r") as zf:
-                    if not expected_md5:
-                        _verify_zip_members_crc(zf, cancel_event=cancel_event, deadline=deadline)
+                    _verify_zip_members_crc(zf, cancel_event=cancel_event, deadline=deadline)
             except (TunnelCancelled, TimeoutError):
                 raise
             except (zipfile.BadZipFile, zlib.error, EOFError, RuntimeError, OSError) as exc:
@@ -1013,17 +1037,22 @@ async def download_internal_3mf_async(
     staging_dir = local_path.parent
     overall_deadline = time.monotonic() + timeout
 
-    def _run(worker_budget: float) -> tuple[str, Path] | None:
+    def _run(deadline: float) -> tuple[str, Path] | None:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            if raise_on_transient:
+                raise TunnelTransientError(f"TCP 6000 internal 3MF download timed out on {ip_address}")
+            return None
         client = BambuTunnelClient(
             ip_address,
             access_code,
-            connect_timeout=connect_timeout,
-            command_timeout=command_timeout,
+            connect_timeout=min(connect_timeout, remaining),
+            command_timeout=min(command_timeout, remaining),
         )
         try:
             try:
                 client.connect(cancel_event=cancel)
-                cap = client.query_media_ability(cancel_event=cancel)
+                live_cap = client.query_media_ability(cancel_event=cancel, deadline=deadline)
             except TunnelCancelled:
                 return None
             except Exception as exc:
@@ -1032,7 +1061,8 @@ async def download_internal_3mf_async(
                     raise TunnelTransientError(f"TCP 6000 probe failed on {ip_address}: {exc}") from exc
                 return None
 
-            cap = _merge_and_cache_capability(ip_address, cap)
+            live_allow = live_cap.allow_internal_model_download
+            cap = _merge_and_cache_capability(ip_address, live_cap)
             if not cap.can_download_internal_models:
                 logger.debug(
                     "TCP 6000 on %s does not allow internal model download (storages=%s, allow=%s)",
@@ -1046,15 +1076,20 @@ async def download_internal_3mf_async(
             for candidate_path in direct_paths:
                 if cancel.is_set():
                     return None
+                phase_budget = deadline - time.monotonic()
+                if phase_budget <= 0:
+                    if raise_on_transient:
+                        raise TunnelTransientError(f"TCP 6000 download timed out on {ip_address}")
+                    return None
                 tried.add(candidate_path)
                 try:
                     staged_path, nbytes = client.download_to_staging(
                         candidate_path,
                         staging_dir,
                         cancel_event=cancel,
-                        transfer_timeout=worker_budget,
+                        transfer_timeout=phase_budget,
                     )
-                    if cap.allow_internal_model_download is None:
+                    if live_allow is None:
                         set_cached_tunnel_capability(
                             ip_address,
                             TunnelCapability(
@@ -1103,7 +1138,7 @@ async def download_internal_3mf_async(
             # Direct path missed: list internal models on the same connection in
             # case the filename differs by case or space/underscore normalization.
             try:
-                listed = client.list_internal_models(cap.storages, cancel_event=cancel)
+                listed = client.list_internal_models(cap.storages, cancel_event=cancel, deadline=deadline)
             except TunnelCancelled:
                 return None
             except Exception as exc:
@@ -1117,14 +1152,19 @@ async def download_internal_3mf_async(
             if match is None or cancel.is_set():
                 return None
 
+            phase_budget = deadline - time.monotonic()
+            if phase_budget <= 0:
+                if raise_on_transient:
+                    raise TunnelTransientError(f"TCP 6000 download timed out on {ip_address}")
+                return None
             try:
                 staged_path, nbytes = client.download_to_staging(
                     match.path,
                     staging_dir,
                     cancel_event=cancel,
-                    transfer_timeout=worker_budget,
+                    transfer_timeout=phase_budget,
                 )
-                if cap.allow_internal_model_download is None:
+                if live_allow is None:
                     set_cached_tunnel_capability(
                         ip_address,
                         TunnelCapability(
@@ -1170,7 +1210,8 @@ async def download_internal_3mf_async(
             raise TunnelTransientError(f"TCP 6000 internal 3MF download timed out before lock on {ip_address}")
         return None
     try:
-        await asyncio.wait_for(lock.acquire(), timeout=lock_budget)
+        async with asyncio.timeout(lock_budget):
+            await lock.acquire()
     except TimeoutError as exc:
         logger.warning("TCP 6000 internal 3MF download timed out waiting for lock on %s", ip_address)
         if raise_on_transient:
@@ -1197,7 +1238,7 @@ async def download_internal_3mf_async(
         return None
 
     try:
-        worker = loop.run_in_executor(_tunnel_executor, _run, remaining_budget)
+        worker = loop.run_in_executor(_tunnel_executor, _run, overall_deadline)
     except BaseException:
         lock.release()
         raise
@@ -1207,7 +1248,8 @@ async def download_internal_3mf_async(
     worker.add_done_callback(lambda _fut: lock.release())
 
     try:
-        outcome = await asyncio.wait_for(asyncio.shield(worker), timeout=remaining_budget)
+        async with asyncio.timeout(remaining_budget):
+            outcome = await asyncio.shield(worker)
     except asyncio.CancelledError:
         cancel.set()
         worker.add_done_callback(_cleanup_abandoned_download)
@@ -1224,6 +1266,13 @@ async def download_internal_3mf_async(
         return None
 
     remote_path, staged_path = outcome
+    if time.monotonic() >= overall_deadline:
+        logger.warning("TCP 6000 internal 3MF download finished past deadline (%ss) for %s", timeout, ip_address)
+        with suppress(OSError):
+            staged_path.unlink(missing_ok=True)
+        if raise_on_transient:
+            raise TunnelTransientError(f"TCP 6000 download timed out after {timeout}s on {ip_address}")
+        return None
     try:
         os.replace(staged_path, local_path)
     except OSError as exc:
@@ -1266,10 +1315,10 @@ async def find_internal_3mf_async(
     if not direct_paths:
         return None
 
+    # Only skip on conclusive negatives so an omitted flag can be refreshed
+    # on subsequent diagnostic runs if firmware later advertises True.
     cached = get_cached_tunnel_capability(ip_address)
-    if cached is not None and not (
-        cached.supported and cached.has_internal_storage and cached.allow_internal_model_download is True
-    ):
+    if cached is not None and not cached.can_download_internal_models:
         return None
     if _in_transient_backoff(ip_address):
         return None
@@ -1279,17 +1328,20 @@ async def find_internal_3mf_async(
     cancel = threading.Event()
     overall_deadline = time.monotonic() + timeout
 
-    def _probe() -> str | None:
+    def _probe(deadline: float) -> str | None:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return None
         client = BambuTunnelClient(
             ip_address,
             access_code,
-            connect_timeout=connect_timeout,
-            command_timeout=command_timeout,
+            connect_timeout=min(connect_timeout, remaining),
+            command_timeout=min(command_timeout, remaining),
         )
         try:
             try:
                 client.connect(cancel_event=cancel)
-                cap = client.query_media_ability(cancel_event=cancel)
+                cap = client.query_media_ability(cancel_event=cancel, deadline=deadline)
             except TunnelCancelled:
                 return None
             except Exception as exc:
@@ -1300,7 +1352,7 @@ async def find_internal_3mf_async(
             if not (cap.supported and cap.has_internal_storage and cap.allow_internal_model_download is True):
                 return None
 
-            listed = client.list_internal_models(cap.storages, cancel_event=cancel)
+            listed = client.list_internal_models(cap.storages, cancel_event=cancel, deadline=deadline)
             listed_by_path = {item.path: item.path for item in listed}
             for candidate in direct_paths:
                 if candidate in listed_by_path:
@@ -1321,18 +1373,15 @@ async def find_internal_3mf_async(
     if lock_budget <= 0:
         return None
     try:
-        await asyncio.wait_for(lock.acquire(), timeout=lock_budget)
+        async with asyncio.timeout(lock_budget):
+            await lock.acquire()
     except TimeoutError:
         return None
 
     # Recheck cached capability and transient backoff under the lock so queued
     # diagnostic probes do not repeat a refusal or transient failure.
     cached_under_lock = get_cached_tunnel_capability(ip_address)
-    if cached_under_lock is not None and not (
-        cached_under_lock.supported
-        and cached_under_lock.has_internal_storage
-        and cached_under_lock.allow_internal_model_download is True
-    ):
+    if cached_under_lock is not None and not cached_under_lock.can_download_internal_models:
         lock.release()
         return None
     if _in_transient_backoff(ip_address):
@@ -1345,7 +1394,7 @@ async def find_internal_3mf_async(
         return None
 
     try:
-        worker = loop.run_in_executor(_tunnel_executor, _probe)
+        worker = loop.run_in_executor(_tunnel_executor, _probe, overall_deadline)
     except BaseException:
         lock.release()
         raise
@@ -1353,7 +1402,8 @@ async def find_internal_3mf_async(
     worker.add_done_callback(lambda _fut: lock.release())
 
     try:
-        return await asyncio.wait_for(asyncio.shield(worker), timeout=remaining_budget)
+        async with asyncio.timeout(remaining_budget):
+            hit = await asyncio.shield(worker)
     except asyncio.CancelledError:
         cancel.set()
         worker.add_done_callback(lambda fut: None if fut.cancelled() else fut.exception())
@@ -1362,3 +1412,7 @@ async def find_internal_3mf_async(
         cancel.set()
         worker.add_done_callback(lambda fut: None if fut.cancelled() else fut.exception())
         return None
+
+    if time.monotonic() >= overall_deadline:
+        return None
+    return hit

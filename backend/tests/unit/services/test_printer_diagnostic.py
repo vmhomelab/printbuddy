@@ -781,7 +781,21 @@ class TestExternalStorageCheck:
         with _Env(state=state, ftps="no_tls") as env:
             result = await run_connection_diagnostic("192.168.1.50", printer=_printer(model="H2C"))
         env.find_remote_file.assert_not_awaited()
+        env.find_internal_3mf.assert_awaited_once()
         assert _statuses(result)["external_storage"] == "warn"
+
+    async def test_tcp6000_probe_still_passes_external_storage_when_ftps_is_down(self):
+        state = _state(
+            store_to_sdcard=True,
+            sdcard=True,
+            sdcard_reported=True,
+            last_project_url="brtc://emmc/Benchy.gcode.3mf",
+        )
+        with _Env(state=state, ftps="no_tls", internal_file_found="/userdata/model/history/Benchy.gcode.3mf") as env:
+            result = await run_connection_diagnostic("192.168.1.50", printer=_printer(model="H3C"))
+        env.find_remote_file.assert_not_awaited()
+        env.find_internal_3mf.assert_awaited_once()
+        assert _statuses(result)["external_storage"] == "pass"
 
     async def test_a_probe_that_cannot_run_leaves_the_warning_in_place(self):
         """ "Could not check" must not read as "the file is fine" -- the check

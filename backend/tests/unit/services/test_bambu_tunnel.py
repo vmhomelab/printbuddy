@@ -420,6 +420,8 @@ class TestInternalStorageUrlHelpers:
     def test_sanitize_internal_path_rejects_trailing_slash(self):
         assert _sanitize_internal_path("/userdata/model/history/Cube.3mf/") is None
         assert _sanitize_internal_path("/userdata/model/history/Cube.3mf") == "/userdata/model/history/Cube.3mf"
+        assert _sanitize_internal_path("/userdata/ .Cube.3mf") == "/userdata/ .Cube.3mf"
+        assert _sanitize_internal_path("/userdata/.Cube.3mf") is None
 
     def test_internal_download_candidates_honors_url_scheme(self):
         assert internal_download_candidates("ftp://Cube.gcode.3mf", ["Cube.gcode.3mf"]) == ([], [])
@@ -637,14 +639,14 @@ class TestMockTunnelClientAndAsyncApi:
             found = await find_internal_3mf_async(
                 "127.0.0.1",
                 "12345678",
-                [],
+                ["project_file.gcode.3mf"],
                 remote_paths=[explicit_path],
                 printer_model="H3C",
             )
             hit = await download_internal_3mf_async(
                 "127.0.0.1",
                 "12345678",
-                [],
+                ["project_file.gcode.3mf"],
                 out,
                 remote_paths=[explicit_path],
                 printer_model="H3C",
@@ -690,14 +692,14 @@ class TestMockTunnelClientAndAsyncApi:
             found = await find_internal_3mf_async(
                 "127.0.0.1",
                 "12345678",
-                [],
+                ["project_file.gcode.3mf"],
                 remote_paths=[explicit_path],
                 printer_model="H3C",
             )
             hit = await download_internal_3mf_async(
                 "127.0.0.1",
                 "12345678",
-                [],
+                ["project_file.gcode.3mf"],
                 out,
                 remote_paths=[explicit_path],
                 printer_model="H3C",
@@ -1140,6 +1142,130 @@ class TestCoverRouteTcp6000Integration:
             assert results[2] is None
         else:
             assert results == [None, None, None]
+
+    @pytest.mark.asyncio
+    async def test_corrupt_zip_member_rejected_even_with_matching_md5(self, tmp_path: Path):
+        import io
+
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_STORED) as zf:
+            zf.writestr("Metadata/plate_1.png", b"\x89PNG\r\n\x1a\ncorrupt-with-md5")
+        corrupt_zip = bytearray(buf.getvalue())
+        corrupt_zip[corrupt_zip.index(b"corrupt-with-md5")] ^= 0xFF
+
+        remote = "/userdata/model/history/BadMember.gcode.3mf"
+        out = tmp_path / "bad.3mf"
+        with (
+            _MockTunnelServer(tmp_path, files={remote: bytes(corrupt_zip)}, omit_md5=False, chunk_size=128) as srv,
+            patch.object(
+                tunnel_mod,
+                "BambuTunnelClient",
+                lambda ip, ac, **kw: BambuTunnelClient(ip, ac, port=srv.port, **kw),
+            ),
+            pytest.raises(TunnelTransientError),
+        ):
+            await download_internal_3mf_async(
+                "127.0.0.1",
+                "12345678",
+                ["BadMember.gcode.3mf"],
+                out,
+                printer_model="H3C",
+                raise_on_transient=True,
+            )
+        assert not out.exists()
+
+    @pytest.mark.asyncio
+    async def test_listing_transport_error_raises_transient_error(self, tmp_path: Path):
+        class _ListingFailClient:
+            def __init__(self, *args: Any, **kwargs: Any) -> None:
+                pass
+
+            def connect(self, cancel_event: threading.Event | None = None) -> None:
+                pass
+
+            def query_media_ability(
+                self, cancel_event: threading.Event | None = None, *, deadline: float | None = None
+            ) -> TunnelCapability:
+                return TunnelCapability(supported=True, storages=("emmc",), allow_internal_model_download=True)
+
+            def download_to_staging(self, *args: Any, **kwargs: Any) -> tuple[Path, int]:
+                raise tunnel_mod.TunnelFileNotFoundError("not found")
+
+            def _send_ctrl_request(self, *args: Any, **kwargs: Any) -> int:
+                return 1
+
+            def _read_matching_reply(self, *args: Any, **kwargs: Any) -> tuple[dict[str, Any], bytes]:
+                raise TunnelError("stalled LIST_INFO")
+
+            list_internal_models = BambuTunnelClient.list_internal_models
+
+            def close(self) -> None:
+                pass
+
+        with (
+            patch.object(tunnel_mod, "BambuTunnelClient", _ListingFailClient),
+            pytest.raises(TunnelTransientError),
+        ):
+            await download_internal_3mf_async(
+                "192.0.2.91",
+                "12345678",
+                ["Missing.gcode.3mf"],
+                tmp_path / "m.3mf",
+                printer_model="H3C",
+                raise_on_transient=True,
+            )
+
+    @pytest.mark.asyncio
+    async def test_flagless_firmware_refreshes_proof_timestamp_and_diagnostic_refreshes_unknown(self, tmp_path: Path):
+        payload = _make_3mf_bytes()
+        remote = "/userdata/model/history/Proof.gcode.3mf"
+        out1 = tmp_path / "p1.3mf"
+        out2 = tmp_path / "p2.3mf"
+
+        with (
+            _MockTunnelServer(
+                tmp_path,
+                ability_reply={"api_version": 2, "storage": ["emmc"]},
+                files={remote: payload},
+                chunk_size=128,
+            ) as srv,
+            patch.object(
+                tunnel_mod,
+                "BambuTunnelClient",
+                lambda ip, ac, **kw: BambuTunnelClient(ip, ac, port=srv.port, **kw),
+            ),
+        ):
+            # First diagnostic caches unknown (allow=None) and returns None.
+            assert (
+                await find_internal_3mf_async("127.0.0.1", "12345678", ["Proof.gcode.3mf"], printer_model="H3C") is None
+            )
+            # When firmware later advertises allow=True, diagnostic refreshes unknown instead of skipping.
+            srv.ability_reply = {"allow_internal_model_download": True, "api_version": 3, "storage": ["emmc"]}
+            assert (
+                await find_internal_3mf_async("127.0.0.1", "12345678", ["Proof.gcode.3mf"], printer_model="H3C")
+                == remote
+            )
+
+            # Now test flagless firmware refreshing proof_timestamp across consecutive downloads.
+            clear_tunnel_capability_cache()
+            srv.ability_reply = {"api_version": 2, "storage": ["emmc"]}
+            assert (
+                await download_internal_3mf_async(
+                    "127.0.0.1", "12345678", ["Proof.gcode.3mf"], out1, printer_model="H3C"
+                )
+                == remote
+            )
+            first_proof = tunnel_mod._capability_cache["127.0.0.1"][2]
+            assert first_proof is not None
+            await asyncio.sleep(0.02)
+            assert (
+                await download_internal_3mf_async(
+                    "127.0.0.1", "12345678", ["Proof.gcode.3mf"], out2, printer_model="H3C"
+                )
+                == remote
+            )
+            second_proof = tunnel_mod._capability_cache["127.0.0.1"][2]
+            assert second_proof is not None and second_proof > first_proof
 
 
 class TestPrintStartTcp6000Integration:
