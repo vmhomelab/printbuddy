@@ -122,3 +122,46 @@ class TestAppDeviceServerIdAndLiveActivities:
         cleared = (await async_client.post(BASE, json={"push_token": TOKEN})).json()
         config = cleared["config"] if isinstance(cleared["config"], dict) else json.loads(cleared["config"])
         assert "sounds" not in config
+
+    async def test_push_to_start_register_keep_and_end(self, async_client: AsyncClient):
+        start = {
+            "push_token": TOKEN,
+            "push_to_start_token": "ab" * 32,
+            "bundle_id": "tech.printbuddy.app",
+            "relay_url": "https://relay.example.com/live-activity",
+            "printer_names": {"3": "X1C"},
+            "attributes": {"name": "ExpoLiveActivity", "progressViewTint": "#2563EB"},
+        }
+        url = f"{BASE}/live-activity/push-to-start"
+        assert (await async_client.post(url, json=start)).status_code == 404, "phone not registered yet"
+
+        await async_client.post(BASE, json={"push_token": TOKEN})
+        ok = await async_client.post(url, json=start)
+        assert ok.status_code == 200 and ok.json() == {"registered": True, "relay": True}
+        found = (await async_client.post(f"{BASE}/lookup", json={"push_token": TOKEN})).json()
+        config = found["config"] if isinstance(found["config"], dict) else json.loads(found["config"])
+        assert config["live_activity_start"]["push_to_start_token"] == "ab" * 32
+        assert "push_token" not in config["live_activity_start"]
+
+        # changing the toggles must not drop the registration
+        await async_client.post(BASE, json={"push_token": TOKEN, "on_printer_error": False})
+        found = (await async_client.post(f"{BASE}/lookup", json={"push_token": TOKEN})).json()
+        config = found["config"] if isinstance(found["config"], dict) else json.loads(found["config"])
+        assert config["live_activity_start"]["push_to_start_token"] == "ab" * 32
+
+        ended = await async_client.post(f"{url}/end", json={"push_token": TOKEN})
+        assert ended.json() == {"removed": True}
+        assert (await async_client.post(f"{url}/end", json={"push_token": TOKEN})).json() == {"removed": False}
+
+    async def test_push_to_start_rejects_bad_input(self, async_client: AsyncClient):
+        await async_client.post(BASE, json={"push_token": TOKEN})
+        url = f"{BASE}/live-activity/push-to-start"
+        good = {"push_token": TOKEN, "push_to_start_token": "ab" * 32, "bundle_id": "tech.printbuddy.app"}
+        assert (await async_client.post(url, json=good)).status_code == 200
+        for bad in [
+            {**good, "push_to_start_token": "not-hex"},
+            {**good, "relay_url": "http://192.168.1.2/x"},
+            {**good, "attributes": {"evil": "x"}},
+            {**good, "printer_names": {"abc": "X1C"}},
+        ]:
+            assert (await async_client.post(url, json=bad)).status_code == 422, bad

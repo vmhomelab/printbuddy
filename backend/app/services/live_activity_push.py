@@ -11,6 +11,13 @@ The content mirrors the app (src/lib/liveActivityPlan.ts, toActivityState):
 ``title``, ``subtitle``, ``timerEndDateInMilliseconds`` (finish time) and
 ``progress`` (0–1, or the estimated start in epoch ms when a finish time is
 known, so the widget's bar moves by itself).
+
+Starting one while the app is closed (iOS 17.2+): the app also hands over its
+*push-to-start* token (``POST /notifications/app-devices/live-activity/push-to-start``).
+When a printer goes from not printing to printing/preparing and the phone has no
+Live Activity for it, the server sends a ``start`` event through the same relay.
+iOS creates the activity and wakes the app briefly, which then registers the new
+activity's own push token like for any other activity; updates continue as above.
 """
 
 from __future__ import annotations
@@ -40,6 +47,32 @@ MIN_INTERVAL_S = 60
 ETA_SHIFT_S = 120
 # progress steps sent when the printer gives no finish time
 PROGRESS_STEP = 5
+# styling the app may hand over for a remotely started activity (LiveActivityAttributes of the widget)
+ATTRIBUTE_KEYS = frozenset(
+    {
+        "name",
+        "backgroundColor",
+        "titleColor",
+        "subtitleColor",
+        "progressViewTint",
+        "progressViewLabelColor",
+        "deepLinkUrl",
+        "timerType",
+        "padding",
+        "paddingDetails",
+        "imagePosition",
+        "imageWidth",
+        "imageHeight",
+        "imageWidthPercent",
+        "imageHeightPercent",
+        "imageAlign",
+        "contentFit",
+    }
+)
+DEFAULT_ATTRIBUTES = {"name": "ExpoLiveActivity"}
+ATTRIBUTES_TYPE = "LiveActivityAttributes"
+# printing/preparing: states in which a Live Activity should exist
+START_STATES = {"printing", "preparing"}
 _EXT = re.compile(r"(\.gcode)?\.(gcode|3mf|bgcode|stl|step|stp|obj)$", re.IGNORECASE)
 
 
@@ -176,6 +209,8 @@ class LiveActivityPush:
     """Registrations cached per printer; reloaded from the DB after every change."""
 
     _by_printer: dict[int, list[tuple[int, dict]]] | None = None
+    _starters: list[tuple[int, dict]] = field(default_factory=list)
+    _last_key: dict[int, str] = field(default_factory=dict)
     _sent: dict[tuple[int, int], _Sent] = field(default_factory=dict)
     _client: httpx.AsyncClient | None = None
 
@@ -184,14 +219,15 @@ class LiveActivityPush:
 
     async def _registrations(self, printer_id: int) -> list[tuple[int, dict]]:
         if self._by_printer is None:
-            self._by_printer = await self._load()
+            self._by_printer, self._starters = await self._load()
         return self._by_printer.get(printer_id, [])
 
-    async def _load(self) -> dict[int, list[tuple[int, dict]]]:
+    async def _load(self) -> tuple[dict[int, list[tuple[int, dict]]], list[tuple[int, dict]]]:
         from backend.app.core.database import async_session
         from backend.app.models.notification import NotificationProvider
 
         out: dict[int, list[tuple[int, dict]]] = {}
+        starters: list[tuple[int, dict]] = []
         async with async_session() as db:
             result = await db.execute(
                 select(NotificationProvider).where(NotificationProvider.provider_type == "printbuddy_app")
@@ -206,7 +242,10 @@ class LiveActivityPush:
                 for pid, reg in (config.get("live_activities") or {}).items():
                     if isinstance(reg, dict) and str(pid).isdigit():
                         out.setdefault(int(pid), []).append((provider.id, {**reg, "printer_id": int(pid)}))
-        return out
+                start = config.get("live_activity_start")
+                if isinstance(start, dict) and start.get("push_to_start_token"):
+                    starters.append((provider.id, start))
+        return out, starters
 
     def should_send(
         self, provider_id: int, printer_id: int, key: str, eta_ms: int | None, pct: int, now: float
@@ -225,11 +264,15 @@ class LiveActivityPush:
     async def observe(self, printer_id: int, state: Any) -> None:
         """Called on every status change of a printer (main.on_printer_status_change)."""
         regs = await self._registrations(printer_id)
-        if not regs:
-            return
         key = state_key(state)
         if key in ("offline", "unknown"):
             return  # no news while the printer can't be reached; the stale date covers it
+        previous = self._last_key.get(printer_id)
+        self._last_key[printer_id] = key
+        if key in START_STATES and previous is not None and previous not in ACTIVE:
+            await self._start_missing(printer_id, state, {pid for pid, _ in regs})
+        if not regs:
+            return
         now = time.time()
         now_ms = int(now * 1000)
         pct = round(float(getattr(state, "progress", 0) or 0))
@@ -244,11 +287,70 @@ class LiveActivityPush:
             if ending or gone:
                 await self.remove(provider_id, printer_id)
 
+    async def _start_missing(self, printer_id: int, state: Any, have_activity: set[int]) -> None:
+        """A print began: start the Live Activity on phones that have none for this printer.
+
+        Only on the observed idle→active transition. After a server restart in the middle of
+        a print there is no previous state, so an activity the user swiped away stays away.
+        """
+        now = time.time()
+        now_ms = int(now * 1000)
+        for provider_id, start in list(self._starters):
+            if provider_id in have_activity:
+                continue  # the app is open and already runs one for this printer
+            reg = {
+                **start,
+                "printer_id": printer_id,
+                "printer_name": (start.get("printer_names") or {}).get(str(printer_id)) or "",
+            }
+            content, eta_ms = build_content(reg, state, now_ms)
+            attributes = {**DEFAULT_ATTRIBUTES, **(start.get("attributes") or {})}
+            alert = {"title": content["title"], "body": content["subtitle"] or content["title"]}
+            gone = await self._send(
+                {**reg, "activity_token": start["push_to_start_token"]},
+                "start",
+                content,
+                eta_ms,
+                now,
+                urgent=True,
+                extra={"attributes_type": ATTRIBUTES_TYPE, "attributes": attributes, "alert": alert},
+            )
+            self._sent[(provider_id, printer_id)] = _Sent(
+                state_key(state), eta_ms, round(float(getattr(state, "progress", 0) or 0)), now
+            )
+            if gone:
+                await self.remove_starter(provider_id)
+
+    async def remove_starter(self, provider_id: int) -> None:
+        """Apple says the push-to-start token is gone: forget it until the app registers a new one."""
+        from backend.app.core.database import async_session
+        from backend.app.models.notification import NotificationProvider
+
+        async with async_session() as db:
+            provider = await db.get(NotificationProvider, provider_id)
+            if provider is None:
+                return
+            config = json.loads(provider.config) if isinstance(provider.config, str) else dict(provider.config or {})
+            if config.pop("live_activity_start", None) is None:
+                return
+            provider.config = json.dumps(config)
+            await db.commit()
+        self.invalidate()
+
     def _state_changed(self, provider_id: int, printer_id: int, key: str) -> bool:
         last = self._sent.get((provider_id, printer_id))
         return last is None or last.key != key
 
-    async def _send(self, reg: dict, event: str, content: dict, eta_ms: int | None, now: float, urgent: bool) -> bool:
+    async def _send(
+        self,
+        reg: dict,
+        event: str,
+        content: dict,
+        eta_ms: int | None,
+        now: float,
+        urgent: bool,
+        extra: dict | None = None,
+    ) -> bool:
         """POST to the relay. True when Apple says the token is gone (activity ended on the phone)."""
         url = relay_url_for(reg)
         if not url:
@@ -262,6 +364,8 @@ class LiveActivityPush:
             "priority": 10 if urgent else 5,
             "timestamp": int(now),
         }
+        if extra:
+            payload.update(extra)
         if eta_ms:
             payload["stale_date"] = int(eta_ms / 1000) + 15 * 60
         if event == "end":

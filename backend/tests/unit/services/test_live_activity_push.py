@@ -150,3 +150,111 @@ async def test_gone_token_removes_the_activity(monkeypatch):
     push._client = client
     await push.observe(1, _state())
     push.remove.assert_awaited_once_with(7, 1)
+
+
+START = {
+    "push_to_start_token": "cd" * 32,
+    "environment": "production",
+    "bundle_id": "tech.printbuddy.app",
+    "relay_url": "https://relay.example.com/live-activity",
+    "labels": REG["labels"],
+    "time_zone": "Europe/Berlin",
+    "hour12": False,
+    "printer_names": {"1": "X1C"},
+    "attributes": {"name": "ExpoLiveActivity", "progressViewTint": "#2563EB"},
+}
+
+
+def _push_with_starter(monkeypatch, regs=None):
+    monkeypatch.delenv(la.RELAY_ENV, raising=False)
+    push = LiveActivityPush()
+    push._by_printer = {1: regs or []}
+    push._starters = [(7, START)]
+    push.remove = AsyncMock()
+    push.remove_starter = AsyncMock()
+    client = MagicMock()
+    client.post = AsyncMock(return_value=SimpleNamespace(status_code=200, text="ok"))
+    push._client = client
+    return push, client
+
+
+@pytest.mark.asyncio
+async def test_print_start_starts_the_activity_with_the_push_to_start_token(monkeypatch):
+    push, client = _push_with_starter(monkeypatch)
+    await push.observe(1, _state("IDLE", progress=0, remaining=0))
+    client.post.assert_not_called()
+
+    await push.observe(1, _state("RUNNING", progress=1, remaining=90))
+    assert client.post.call_count == 1
+    body = client.post.call_args.kwargs["json"]
+    assert body["event"] == "start" and body["priority"] == 10
+    assert body["token"] == START["push_to_start_token"]
+    assert body["bundle_id"] == "tech.printbuddy.app"
+    assert body["attributes_type"] == "LiveActivityAttributes"
+    assert body["attributes"] == {"name": "ExpoLiveActivity", "progressViewTint": "#2563EB"}
+    assert body["content_state"]["title"] == "X1C"
+    assert body["content_state"]["timerEndDateInMilliseconds"] > 0
+    assert body["alert"]["title"] == "X1C" and body["alert"]["body"]
+    assert "dismissal_date" not in body
+
+
+@pytest.mark.asyncio
+async def test_start_is_sent_once_per_print(monkeypatch):
+    push, client = _push_with_starter(monkeypatch)
+    await push.observe(1, _state("IDLE", progress=0, remaining=0))
+    await push.observe(1, _state("PREPARE", progress=0, remaining=0))
+    await push.observe(1, _state("RUNNING", progress=2, remaining=90))
+    await push.observe(1, _state("RUNNING", progress=30, remaining=60))
+    assert [c.kwargs["json"]["event"] for c in client.post.call_args_list] == ["start"]
+
+    await push.observe(1, _state("FINISH", progress=100, remaining=0))
+    await push.observe(1, _state("RUNNING", progress=1, remaining=90))
+    assert [c.kwargs["json"]["event"] for c in client.post.call_args_list] == ["start", "start"]
+
+
+@pytest.mark.asyncio
+async def test_no_start_when_the_app_already_runs_an_activity(monkeypatch):
+    push, client = _push_with_starter(monkeypatch, regs=[(7, REG)])
+    await push.observe(1, _state("IDLE", progress=0, remaining=0))
+    await push.observe(1, _state("RUNNING", progress=1, remaining=90))
+    events = [c.kwargs["json"]["event"] for c in client.post.call_args_list]
+    assert "start" not in events
+
+
+@pytest.mark.asyncio
+async def test_no_start_for_a_print_already_running_when_the_server_boots(monkeypatch):
+    """A swiped-away activity must not come back after a server restart."""
+    push, client = _push_with_starter(monkeypatch)
+    await push.observe(1, _state("RUNNING", progress=40, remaining=60))
+    await push.observe(1, _state("RUNNING", progress=41, remaining=59))
+    client.post.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_no_start_for_offline_printers_or_without_token(monkeypatch):
+    push, client = _push_with_starter(monkeypatch)
+    await push.observe(1, _state("IDLE", progress=0, remaining=0))
+    await push.observe(1, _state("RUNNING", connected=False))
+    client.post.assert_not_called()
+
+    push._starters = []
+    await push.observe(1, _state("RUNNING", progress=1, remaining=90))
+    client.post.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_gone_push_to_start_token_is_forgotten(monkeypatch):
+    push, client = _push_with_starter(monkeypatch)
+    client.post.return_value = SimpleNamespace(status_code=410, text="gone")
+    await push.observe(1, _state("IDLE", progress=0, remaining=0))
+    await push.observe(1, _state("RUNNING", progress=1, remaining=90))
+    push.remove_starter.assert_awaited_once_with(7)
+
+
+@pytest.mark.asyncio
+async def test_start_without_a_relay_sends_nothing(monkeypatch):
+    push, client = _push_with_starter(monkeypatch)
+    push._starters = [(7, {**START, "relay_url": None})]
+    await push.observe(1, _state("IDLE", progress=0, remaining=0))
+    await push.observe(1, _state("RUNNING", progress=1, remaining=90))
+    client.post.assert_not_called()
