@@ -13992,6 +13992,12 @@ PUBLIC_API_ROUTES = {
     "/api/v1/camwall/printers",
     # Overlay branding: the route enforces overlay-scoped token authentication.
     "/api/v1/overlay-branding/logo",
+    # GyroidVault thumbnail proxy (#94): loaded via <img>, which cannot send an
+    # Authorization header. "Public" only means the middleware steps aside; the
+    # route still runs require_media_token_permission(LIBRARY_READ), which
+    # rejects an absent, invalid, or under-privileged token. Exact match on
+    # purpose -- no other GyroidVault route becomes reachable without a JWT.
+    "/api/v1/gyroidvault/asset",
 }
 
 # Route prefixes that are public (for routes with dynamic segments)

@@ -492,6 +492,74 @@ class TestBrowseRoutes:
         assert patched_client.requests == []
 
 
+class TestAssetProxyWithAuthEnabled:
+    """#94: ``<img>`` thumbnails carry only ``?token=``, so the auth middleware
+    must step aside for the asset route and leave the check to the route."""
+
+    ASSET = "/api/v1/gyroidvault/asset"
+    PARAMS = {"path": "/uploads/thumb-7.png"}
+
+    async def _enable_auth(self, async_client) -> str:
+        setup = await async_client.post(
+            "/api/v1/auth/setup",
+            json={"auth_enabled": True, "admin_username": "gvadmin", "admin_password": "AdminPass1!"},
+        )
+        assert setup.status_code in (200, 201), setup.text
+        login = await async_client.post("/api/v1/auth/login", json={"username": "gvadmin", "password": "AdminPass1!"})
+        assert login.status_code == 200, login.text
+        return login.json()["access_token"]
+
+    async def _media_token(self, async_client, jwt: str) -> str:
+        resp = await async_client.post("/api/v1/auth/media-token", headers={"Authorization": f"Bearer {jwt}"})
+        assert resp.status_code == 200, resp.text
+        return resp.json()["token"]
+
+    def test_route_is_exempt_from_the_jwt_middleware_exactly(self):
+        from backend.app.main import PUBLIC_API_ROUTES
+
+        assert self.ASSET in PUBLIC_API_ROUTES
+        # The exemption must not widen to the other (header-authenticated) routes.
+        assert "/api/v1/gyroidvault/models" not in PUBLIC_API_ROUTES
+        assert "/api/v1/gyroidvault/settings" not in PUBLIC_API_ROUTES
+
+    @pytest.mark.asyncio
+    async def test_valid_media_token_loads_the_thumbnail(self, async_client, patched_client):
+        await _configure(async_client)
+        token = await self._media_token(async_client, await self._enable_auth(async_client))
+
+        # No Authorization header -- exactly what an <img> tag sends.
+        resp = await async_client.get(self.ASSET, params={**self.PARAMS, "token": token})
+        assert resp.status_code == 200, resp.text
+        assert resp.content == PNG_BYTES
+        assert resp.headers["content-type"] == "image/png"
+
+    @pytest.mark.asyncio
+    async def test_no_token_is_still_refused(self, async_client, patched_client):
+        await _configure(async_client)
+        await self._enable_auth(async_client)
+
+        resp = await async_client.get(self.ASSET, params=self.PARAMS)
+        assert resp.status_code == 401
+        assert patched_client.requests == []
+
+    @pytest.mark.asyncio
+    async def test_garbage_token_is_refused(self, async_client, patched_client):
+        await _configure(async_client)
+        await self._enable_auth(async_client)
+
+        resp = await async_client.get(self.ASSET, params={**self.PARAMS, "token": "not-a-real-token"})
+        assert resp.status_code == 401
+        assert patched_client.requests == []
+
+    @pytest.mark.asyncio
+    async def test_other_gyroidvault_routes_still_need_a_jwt(self, async_client, patched_client):
+        await _configure(async_client)
+        await self._enable_auth(async_client)
+
+        resp = await async_client.get("/api/v1/gyroidvault/models")
+        assert resp.status_code == 401
+
+
 class TestImportRoute:
     @pytest.mark.asyncio
     async def test_import_creates_default_folder_and_dedupes(
