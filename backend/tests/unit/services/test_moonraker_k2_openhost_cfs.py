@@ -376,7 +376,7 @@ def test_creality_cfs_printers_keep_the_m8200_path(monkeypatch):
     monkeypatch.setattr(client, "send_gcode", lambda script: sent.append(script) or True)
 
     assert client.ams_load_filament(1) is True
-    assert sent == ["M8200 P\nM8200 L I=1\nM8200 O"]
+    assert sent == ["M8200 P\nM8200 L I1\nM8200 O"]
 
 
 def test_print_dispatch_shows_the_firmware_reason(monkeypatch):

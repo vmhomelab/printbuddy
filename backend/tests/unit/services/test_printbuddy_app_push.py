@@ -106,6 +106,8 @@ async def test_test_notification_supports_printbuddy_app():
     service = NotificationService()
     with (
         patch.object(service, "_send_printbuddy_app", new_callable=AsyncMock, return_value=(True, "ok")) as send,
+        # the bundled sample image lives in static/, which the Docker test image leaves out (.dockerignore)
+        patch("backend.app.services.notification_service._load_sample_notification_image", return_value=b"jpeg"),
         patch("backend.app.services.notification_service.save_notification_photo", return_value="test_sample.jpg"),
     ):
         ok, _ = await service.send_test_notification("printbuddy_app", {"push_token": TOKEN})
