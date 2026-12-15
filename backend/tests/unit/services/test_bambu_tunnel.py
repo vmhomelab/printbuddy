@@ -324,12 +324,37 @@ class _MockTunnelServer:
 
 
 class TestModelGateAndWireHelpers:
-    @pytest.mark.parametrize("model", ["H3C", "H2D", "H2C", "H2S", "P2S", "P3C", "X2D", "X1C", "N10", "N7", "O1C2"])
-    def test_rtsp_models_are_eligible_for_tunnel_probe(self, model: str):
+    @pytest.mark.parametrize(
+        "model",
+        [
+            "H3C",
+            "H2D",
+            "H2DPRO",
+            "H2C",
+            "H2S",
+            "P2S",
+            "P3C",
+            "X2D",
+            "N6",
+            "N7",
+            "N10",
+            "N11",
+            "O1C",
+            "O1C2",
+            "O1D",
+            "O1E",
+            "O1S",
+            "O2D",
+        ],
+    )
+    def test_gen2_emmc_models_are_eligible_for_tunnel_probe(self, model: str):
         assert supports_tunnel_media(model) is True
 
-    @pytest.mark.parametrize("model", ["A1", "A1MINI", "P1P", "P1S", "N1", "N2S", "C11", "C12", None, ""])
-    def test_chamber_camera_and_unknown_models_never_touch_port_6000(self, model: str | None):
+    @pytest.mark.parametrize(
+        "model",
+        ["A1", "A1MINI", "P1P", "P1S", "N1", "N2S", "C11", "C12", "X1", "X1C", "X1E", "BL-P001", "C13", None, ""],
+    )
+    def test_gen1_chamber_and_unknown_models_never_touch_port_6000(self, model: str | None):
         assert supports_tunnel_media(model) is False
 
     def test_split_json_and_binary_handles_escaped_braces_and_separators(self):

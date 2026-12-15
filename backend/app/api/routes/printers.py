@@ -2014,6 +2014,7 @@ async def _produce_cover_image(
         # Fallback to Bambu's local TCP port 6000 tunnel when the print file is
         # on internal eMMC (or unknown destination after FTPS missed/failed).
         # Explicit ftp:// jobs return empty candidates and still report FTPS errors.
+        tunnel_error: Exception | None = None
         if not downloaded:
             tunnel_names, tunnel_paths = internal_download_candidates(current_project_url, possible_filenames)
             if tunnel_names or tunnel_paths:
@@ -2033,7 +2034,7 @@ async def _produce_cover_image(
                     )
                 except Exception as e:
                     logger.debug("Cover TCP 6000 internal 3MF lookup failed for %s: %s", tunnel_temp_filename, e)
-                    last_error = last_error or e
+                    tunnel_error = e
                     tunnel_hit = None
                 if tunnel_hit:
                     temp_filename = Path(tunnel_hit).name or tunnel_temp_filename
@@ -2050,6 +2051,9 @@ async def _produce_cover_image(
 
         if last_error and not downloaded:
             raise HTTPException(503, f"FTP download temporarily unavailable: {last_error}")
+
+        if tunnel_error and not downloaded:
+            raise HTTPException(503, f"Printer internal storage temporarily unavailable over TCP 6000: {tunnel_error}")
 
         if not downloaded:
             # Remember this failure so subsequent requests for the same print

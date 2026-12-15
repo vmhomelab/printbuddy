@@ -17,8 +17,10 @@ lookups cost zero network round trips; transient timeouts use a separate short
 backoff so recovery is prompt.
 
 IMPORTANT: A1, A1 Mini, P1P and P1S printers serve their chamber-image camera
-stream on port 6000 rather than this tunnel. Every entry point gates on
-:func:`supports_tunnel_media` (RTSP models only) before opening a socket.
+stream on port 6000 rather than this tunnel, and Gen-1 X1/X1C/X1E models store
+prints on microSD over FTPS without BambuTunnelLocal. Every entry point gates
+on :func:`supports_tunnel_media` (Gen-2+ eMMC models only) before opening a
+socket.
 """
 
 from __future__ import annotations
@@ -216,14 +218,23 @@ def clear_tunnel_capability_cache(ip_address: str | None = None) -> None:
             _transient_backoff.pop(ip_address, None)
 
 
+_TUNNEL_MEDIA_MODEL_PREFIXES = ("X2", "H2", "H3", "P2", "P3")
+_TUNNEL_MEDIA_INTERNAL_CODES = frozenset({"N6", "N7", "N10", "N11", "O1C", "O1C2", "O1D", "O1E", "O1S", "O2D"})
+
+
 def supports_tunnel_media(printer_model: str | None) -> bool:
-    """Return True if *printer_model* uses RTSP (not port-6000 chamber camera).
+    """Return True if *printer_model* is a Gen-2+ Bambu model with TCP 6000 media tunnel.
 
     A1/A1MINI/P1P/P1S (and unknown models) serve their camera stream on TCP
-    port 6000. Sending tunnel login frames to those printers could disrupt
-    camera streaming, so they are excluded before any socket is opened.
+    port 6000, so probing them could disrupt camera streaming. Gen-1 X1/X1C/X1E
+    models (``BL-P001``, ``C13``) store prints on microSD over FTPS and do not
+    run BambuTunnelLocal on port 6000, so excluding them avoids futile 5-second
+    connection timeouts on firewalled VLANs.
     """
-    return supports_rtsp(printer_model)
+    if not printer_model or not supports_rtsp(printer_model):
+        return False
+    model_upper = printer_model.strip().upper()
+    return model_upper.startswith(_TUNNEL_MEDIA_MODEL_PREFIXES) or model_upper in _TUNNEL_MEDIA_INTERNAL_CODES
 
 
 def _tunnel_lock(loop: asyncio.AbstractEventLoop, ip_address: str) -> asyncio.Lock:
