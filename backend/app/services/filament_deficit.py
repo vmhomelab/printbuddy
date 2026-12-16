@@ -98,6 +98,8 @@ def _ams_key_to_global(ams_id: int, tray_id: int) -> int:
     ``254 + tray_id``, AMS-HT units (``ams_id`` >= 128) use the unit id
     directly, and regular AMS slots use ``ams_id * 4 + tray_id``.
     """
+    # Safe without a model check: h3c_global_tray only matches (32, 0-8),
+    # (33, 0-6), and (255, 2-8), which non-rack printers never produce.
     if (h3c_gid := h3c_global_tray(ams_id, tray_id)) is not None:
         return h3c_gid
     if ams_id >= 255:
