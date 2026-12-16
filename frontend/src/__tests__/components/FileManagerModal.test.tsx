@@ -1015,7 +1015,10 @@ describe('FileManagerModal', () => {
       const queueButton = screen.getByRole('button', { name: /Add to Queue/i });
       const downloadButton = screen.getByRole('button', { name: /^Download$/i });
       expect(printButton).toBeDisabled();
+      expect(printButton).toHaveAttribute('title', 'Direct print from internal storage is not supported yet; use Add to Queue instead');
       expect(deleteButton).toBeDisabled();
+      expect(deleteButton).toHaveAttribute('title', 'Internal printer storage is read-only');
+      expect(uploadLabel).toHaveAttribute('title', 'Internal printer storage is read-only');
       expect(queueButton).not.toBeDisabled();
       expect(downloadButton).not.toBeDisabled();
 

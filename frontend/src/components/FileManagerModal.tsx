@@ -674,9 +674,9 @@ export function FileManagerModal({ printerId, printerName, printerProvider, prin
   // upload folder has no fixed sub-directories.
   const quickDirs = isInternalStorage
     ? [
-        { path: '/', label: 'All' },
-        { path: '/history', label: 'History' },
-        { path: '/bbl', label: 'Built-in' },
+        { path: '/', label: t('printerFiles.internalAll') },
+        { path: '/history', label: t('printerFiles.internalHistory') },
+        { path: '/bbl', label: t('printerFiles.internalBuiltIn') },
       ]
     : printerProvider === 'octoprint'
       ? [{ path: '/', label: 'Root' }]
@@ -693,7 +693,7 @@ export function FileManagerModal({ printerId, printerName, printerProvider, prin
       onClick={onClose}
     >
       <div
-        className="w-full max-w-4xl max-h-[85vh] flex flex-col bg-bambu-dark-secondary rounded-xl border border-bambu-dark-tertiary overflow-hidden"
+        className="w-full max-w-3xl max-h-[85vh] flex flex-col bg-bambu-dark-secondary rounded-xl border border-bambu-dark-tertiary overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -737,7 +737,7 @@ export function FileManagerModal({ printerId, printerName, printerProvider, prin
           {(isPrusaLinkPrinter || hasBambuStorages) && storageData?.storages?.length ? (
             <div className="flex items-center gap-1.5">
               <label htmlFor={storageSelectId} className="text-xs text-bambu-gray">
-                Storage
+                {t('printerFiles.storage')}
               </label>
               <div className="relative">
                 <select
@@ -750,7 +750,11 @@ export function FileManagerModal({ printerId, printerName, printerProvider, prin
                     <option key={storage.id} value={storage.id} disabled={!storage.available}>
                       {isPrusaLinkPrinter
                         ? `${storage.type || storage.name || storage.id}${!storage.available ? ' — not connected' : ''}`
-                        : (storage.name || storage.type || storage.id)}
+                        : storage.id === 'external'
+                          ? t('printerFiles.storageExternal')
+                          : storage.id === 'internal'
+                            ? t('printerFiles.storageInternal')
+                            : (storage.name || storage.type || storage.id)}
                     </option>
                   ))}
                 </select>
@@ -808,9 +812,9 @@ export function FileManagerModal({ printerId, printerName, printerProvider, prin
             </select>
           </div>
           <label
-            aria-label="Upload printable file"
+            aria-label={t('printerFiles.uploadPrintableFile')}
             aria-disabled={uploadingFile || uploadingFirmware || isReadOnlyStorage || undefined}
-            title={isReadOnlyStorage ? 'Internal printer storage is read-only' : 'Upload printable file'}
+            title={isReadOnlyStorage ? t('printerFiles.internalReadOnlyHint') : t('printerFiles.uploadPrintableFile')}
             className={`inline-flex items-center justify-center rounded-lg border border-bambu-dark-tertiary px-3 py-1.5 text-sm transition-colors ${
               uploadingFile
                 ? 'opacity-60 cursor-wait'
@@ -876,11 +880,11 @@ export function FileManagerModal({ printerId, printerName, printerProvider, prin
               <ChevronLeft className="w-4 h-4" />
             </button>
             <span className="text-bambu-gray font-mono">
-              {isInternalStorage ? `Internal${currentPath}` : activeStorage ? `/${activeStorage}${currentPath}` : currentPath}
+              {isInternalStorage ? `${t('printerFiles.internalPrefix')}${currentPath}` : activeStorage ? `/${activeStorage}${currentPath}` : currentPath}
             </span>
             {isReadOnlyStorage && (
               <span className="ml-auto inline-flex items-center rounded-full border border-bambu-dark-tertiary bg-bambu-dark-secondary px-2 py-0.5 text-xs text-bambu-gray">
-                Read-only
+                {t('printerFiles.readOnly')}
               </span>
             )}
           </div>
@@ -1019,7 +1023,7 @@ export function FileManagerModal({ printerId, printerName, printerProvider, prin
               variant="secondary"
               disabled={!selectedPrintableFile() || startingFile || isInternalStorage}
               onClick={handlePrintSelectedFile}
-              title={isInternalStorage ? 'Direct print from internal storage is not supported yet; use Add to Queue instead' : undefined}
+              title={isInternalStorage ? t('printerFiles.internalPrintUnsupportedHint') : undefined}
             >
               {startingFile ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />}
               Print
@@ -1054,7 +1058,7 @@ export function FileManagerModal({ printerId, printerName, printerProvider, prin
               variant="secondary"
               disabled={selectedFiles.size === 0 || deleteMutation.isPending || isReadOnlyStorage}
               onClick={handleDelete}
-              title={isReadOnlyStorage ? 'Internal printer storage is read-only' : undefined}
+              title={isReadOnlyStorage ? t('printerFiles.internalReadOnlyHint') : undefined}
               className="text-red-700 hover:text-red-800 dark:text-red-400 dark:hover:text-red-300"
             >
               {deleteMutation.isPending ? (

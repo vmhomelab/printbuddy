@@ -9,6 +9,7 @@ import re
 import secrets
 import shutil
 import tempfile
+import threading
 import time
 import zipfile
 from collections.abc import Awaitable, Callable
@@ -26,6 +27,9 @@ from backend.app.services.bambu_ftp import (
     download_file_async,
 )
 from backend.app.services.bambu_tunnel import (
+    TunnelCancelled,
+    TunnelDownloadLimitExceededError,
+    TunnelInsufficientSpaceError,
     TunnelTransientError,
     download_internal_3mf_async,
     is_internal_storage_path,
@@ -90,16 +94,17 @@ class PrinterFilesJobStatus:
     message: str | None = None
 
 
-class _FileCancelSignal:
-    """Cross-worker cancellation signal checked by the FTP callback thread."""
+class _FileCancelSignal(threading.Event):
+    """Cross-worker cancellation signal checked by FTP and tunnel download threads."""
 
     def __init__(self, path: Path):
+        super().__init__()
         self.path = path
         self._last_check = 0.0
         self._cached = False
 
     def is_set(self) -> bool:
-        if self._cached:
+        if super().is_set() or self._cached:
             return True
         now = time.monotonic()
         if now - self._last_check >= 0.25:
@@ -351,6 +356,9 @@ async def _download_remote_printer_file(
             raise DownloadCancelled("Printer file download cancelled")
         if max_bytes <= 0 or (expected_size is not None and expected_size > max_bytes):
             raise DownloadLimitExceeded(f"Downloaded file exceeds the {max_bytes}-byte limit")
+        free = (await asyncio.to_thread(shutil.disk_usage, local_path.parent)).free
+        if free < PRINTER_ZIP_FREE_SPACE_RESERVE + (expected_size or 0):
+            raise DownloadInsufficientSpace(f"Insufficient free space to stage {safe_path}")
         try:
             tunnel_hit = await download_internal_3mf_async(
                 printer.ip_address,
@@ -361,7 +369,16 @@ async def _download_remote_printer_file(
                 printer_model=printer.model,
                 timeout=min(float(MAX_PRINTER_ZIP_PREPARE_SECONDS), 600.0),
                 raise_on_transient=True,
+                cancel_event=cancel_signal,
+                max_bytes=max_bytes,
+                min_free_bytes=PRINTER_ZIP_FREE_SPACE_RESERVE,
             )
+        except TunnelCancelled as exc:
+            raise DownloadCancelled("Printer file download cancelled") from exc
+        except TunnelDownloadLimitExceededError as exc:
+            raise DownloadLimitExceeded(str(exc)) from exc
+        except TunnelInsufficientSpaceError as exc:
+            raise DownloadInsufficientSpace(str(exc)) from exc
         except TunnelTransientError as exc:
             if "timed out" in str(exc).lower():
                 raise DownloadDeadlineExceeded(str(exc)) from exc
@@ -370,6 +387,7 @@ async def _download_remote_printer_file(
             raise FileNotFoundError(f"File not found: {safe_path}")
         file_size = (await asyncio.to_thread(local_path.stat)).st_size
         if file_size > max_bytes:
+            await asyncio.to_thread(local_path.unlink, missing_ok=True)
             raise DownloadLimitExceeded(f"Downloaded file exceeds the {max_bytes}-byte limit")
         return True
 
