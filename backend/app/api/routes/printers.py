@@ -2249,7 +2249,7 @@ async def list_printer_files(
             printer_model=printer.model,
         )
         files = listing.files
-        if not listing.available:
+        if not (listing.available or listing.missing):
             # Slow is not gone: a large folder on a slow card can outlast the wait (TO-C13).
             warnings.append("listing_timed_out" if listing.timed_out else "printer_unavailable")
         # Add full path to each file
