@@ -142,6 +142,16 @@ class TunnelRemoteFile:
     path: str
     size: int
     storage: str = ""
+    mtime: int | None = None
+
+
+@dataclass(frozen=True)
+class TunnelModelListResult:
+    """Outcome of listing internal ``.3mf`` models over TCP port 6000."""
+
+    files: list[TunnelRemoteFile]
+    available: bool
+    timed_out: bool = False
 
 
 _capability_lock = threading.Lock()
@@ -403,6 +413,16 @@ def _sanitize_internal_path(path: str | None) -> str | None:
     if not _is_valid_literal_3mf_basename(basename):
         return None
     return "/" + "/".join(segments)
+
+
+def sanitize_internal_path(path: str | None) -> str | None:
+    """Public wrapper around :func:`_sanitize_internal_path` for route/media callers."""
+    return _sanitize_internal_path(path)
+
+
+def is_internal_storage_path(path: str | None) -> bool:
+    """Return True when *path* targets the printer's internal ``/userdata`` tree."""
+    return isinstance(path, str) and (path == "/userdata" or path.startswith("/userdata/"))
 
 
 def _verify_zip_members_crc(
@@ -826,12 +846,22 @@ class BambuTunnelClient:
                     size = int(item.get("size") or 0)
                 except (TypeError, ValueError):
                     size = 0
+                raw_time = item.get("time")
+                mtime: int | None = None
+                if raw_time is not None and not isinstance(raw_time, bool):
+                    try:
+                        parsed_time = int(raw_time)
+                    except (TypeError, ValueError):
+                        parsed_time = 0
+                    if parsed_time > 0:
+                        mtime = parsed_time
                 results.append(
                     TunnelRemoteFile(
                         name=basename,
                         path=safe_path,
                         size=max(0, size),
                         storage=str(item.get("storage") or storage),
+                        mtime=mtime,
                     )
                 )
             if results:
@@ -1416,3 +1446,225 @@ async def find_internal_3mf_async(
     if time.monotonic() >= overall_deadline:
         return None
     return hit
+
+
+def _drain_worker_exception(worker: asyncio.Future[Any]) -> None:
+    """Consume any exception on an abandoned executor worker so asyncio does not warn."""
+    if not worker.cancelled():
+        worker.exception()
+
+
+def _is_timeout_error(exc: BaseException) -> bool:
+    return isinstance(exc, TimeoutError) or "timed out" in str(exc).lower()
+
+
+async def probe_tunnel_capability_async(
+    ip_address: str,
+    access_code: str,
+    *,
+    printer_model: str | None = None,
+    connect_timeout: float = 5.0,
+    command_timeout: float = 8.0,
+    timeout: float = 10.0,
+) -> TunnelCapability | None:
+    """Return cached or freshly probed TCP 6000 media capability, or ``None``.
+
+    Returns ``None`` immediately for models without a TCP 6000 media tunnel
+    (never probing A1/P1 camera ports or Gen-1 X1 models), missing credentials,
+    active transient backoff, or transient probe failures/timeouts.
+    """
+    if not supports_tunnel_media(printer_model) or not ip_address or not access_code:
+        return None
+
+    cached = get_cached_tunnel_capability(ip_address)
+    if cached is not None:
+        return cached
+    if _in_transient_backoff(ip_address):
+        return None
+
+    loop = asyncio.get_running_loop()
+    lock = _tunnel_lock(loop, ip_address)
+    cancel = threading.Event()
+    overall_deadline = time.monotonic() + timeout
+
+    def _probe(deadline: float) -> TunnelCapability | None:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            _record_transient_backoff(ip_address)
+            return None
+        client = BambuTunnelClient(
+            ip_address,
+            access_code,
+            connect_timeout=min(connect_timeout, remaining),
+            command_timeout=min(command_timeout, remaining),
+        )
+        try:
+            client.connect(cancel_event=cancel)
+            cap = client.query_media_ability(cancel_event=cancel, deadline=deadline)
+            return _merge_and_cache_capability(ip_address, cap)
+        except TunnelCancelled:
+            return None
+        except Exception as exc:
+            _handle_probe_connect_error(ip_address, exc)
+            return None
+        finally:
+            client.close()
+
+    lock_budget = overall_deadline - time.monotonic()
+    if lock_budget <= 0:
+        return None
+    try:
+        async with asyncio.timeout(lock_budget):
+            await lock.acquire()
+    except TimeoutError:
+        return None
+
+    cached_under_lock = get_cached_tunnel_capability(ip_address)
+    if cached_under_lock is not None:
+        lock.release()
+        return cached_under_lock
+    if _in_transient_backoff(ip_address):
+        lock.release()
+        return None
+
+    remaining_budget = overall_deadline - time.monotonic()
+    if remaining_budget <= 0:
+        lock.release()
+        return None
+
+    try:
+        worker = loop.run_in_executor(_tunnel_executor, _probe, overall_deadline)
+    except BaseException:
+        lock.release()
+        raise
+
+    worker.add_done_callback(lambda _fut: lock.release())
+
+    try:
+        async with asyncio.timeout(remaining_budget):
+            return await asyncio.shield(worker)
+    except asyncio.CancelledError:
+        cancel.set()
+        worker.add_done_callback(_drain_worker_exception)
+        raise
+    except TimeoutError:
+        cancel.set()
+        _record_transient_backoff(ip_address)
+        worker.add_done_callback(_drain_worker_exception)
+        return None
+
+
+async def list_internal_models_async(
+    ip_address: str,
+    access_code: str,
+    *,
+    printer_model: str | None = None,
+    connect_timeout: float = 5.0,
+    command_timeout: float = 15.0,
+    timeout: float = 20.0,
+) -> TunnelModelListResult:
+    """List ``.3mf`` models on internal printer storage over TCP port 6000.
+
+    Reuses the per-IP tunnel lock, capability cache, and transient backoff.
+    Matches :func:`find_internal_3mf_async` by requiring
+    ``allow_internal_model_download is True`` so firmware that refuses
+    ``FILE_DOWNLOAD`` is reported unavailable instead of listing un-readable
+    files.
+    """
+    if not supports_tunnel_media(printer_model) or not ip_address or not access_code:
+        return TunnelModelListResult(files=[], available=False)
+
+    cached = get_cached_tunnel_capability(ip_address)
+    if cached is not None and not cached.can_download_internal_models:
+        return TunnelModelListResult(files=[], available=False)
+    if _in_transient_backoff(ip_address):
+        return TunnelModelListResult(files=[], available=False)
+
+    loop = asyncio.get_running_loop()
+    lock = _tunnel_lock(loop, ip_address)
+    cancel = threading.Event()
+    overall_deadline = time.monotonic() + timeout
+
+    def _list(deadline: float, initial_cap: TunnelCapability | None) -> TunnelModelListResult:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return TunnelModelListResult(files=[], available=False, timed_out=True)
+        client = BambuTunnelClient(
+            ip_address,
+            access_code,
+            connect_timeout=min(connect_timeout, remaining),
+            command_timeout=min(command_timeout, remaining),
+        )
+        try:
+            try:
+                client.connect(cancel_event=cancel)
+                if (
+                    initial_cap is not None
+                    and initial_cap.supported
+                    and initial_cap.has_internal_storage
+                    and initial_cap.allow_internal_model_download is True
+                ):
+                    cap = initial_cap
+                else:
+                    live_cap = client.query_media_ability(cancel_event=cancel, deadline=deadline)
+                    cap = _merge_and_cache_capability(ip_address, live_cap)
+            except TunnelCancelled:
+                return TunnelModelListResult(files=[], available=False, timed_out=True)
+            except Exception as exc:
+                _handle_probe_connect_error(ip_address, exc)
+                return TunnelModelListResult(files=[], available=False, timed_out=_is_timeout_error(exc))
+
+            if not (cap.supported and cap.has_internal_storage and cap.allow_internal_model_download is True):
+                return TunnelModelListResult(files=[], available=False)
+
+            listed = client.list_internal_models(cap.storages, cancel_event=cancel, deadline=deadline)
+            return TunnelModelListResult(files=listed, available=True)
+        except TunnelCancelled:
+            return TunnelModelListResult(files=[], available=False, timed_out=True)
+        except Exception as exc:
+            logger.debug("TCP 6000 internal model listing failed on %s: %s", ip_address, exc)
+            return TunnelModelListResult(files=[], available=False, timed_out=_is_timeout_error(exc))
+        finally:
+            client.close()
+
+    lock_budget = overall_deadline - time.monotonic()
+    if lock_budget <= 0:
+        return TunnelModelListResult(files=[], available=False, timed_out=True)
+    try:
+        async with asyncio.timeout(lock_budget):
+            await lock.acquire()
+    except TimeoutError:
+        return TunnelModelListResult(files=[], available=False, timed_out=True)
+
+    cached_under_lock = get_cached_tunnel_capability(ip_address)
+    if cached_under_lock is not None and not cached_under_lock.can_download_internal_models:
+        lock.release()
+        return TunnelModelListResult(files=[], available=False)
+    if _in_transient_backoff(ip_address):
+        lock.release()
+        return TunnelModelListResult(files=[], available=False)
+
+    remaining_budget = overall_deadline - time.monotonic()
+    if remaining_budget <= 0:
+        lock.release()
+        return TunnelModelListResult(files=[], available=False, timed_out=True)
+
+    try:
+        worker = loop.run_in_executor(_tunnel_executor, _list, overall_deadline, cached_under_lock)
+    except BaseException:
+        lock.release()
+        raise
+
+    worker.add_done_callback(lambda _fut: lock.release())
+
+    try:
+        async with asyncio.timeout(remaining_budget):
+            return await asyncio.shield(worker)
+    except asyncio.CancelledError:
+        cancel.set()
+        worker.add_done_callback(_drain_worker_exception)
+        raise
+    except TimeoutError:
+        cancel.set()
+        worker.add_done_callback(_drain_worker_exception)
+        return TunnelModelListResult(files=[], available=False, timed_out=True)

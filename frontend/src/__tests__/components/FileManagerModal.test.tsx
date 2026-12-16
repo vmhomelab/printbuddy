@@ -918,4 +918,118 @@ describe('FileManagerModal', () => {
       expect(loader).toBeInTheDocument();
     });
   });
+
+  describe('Bambu internal/external storage toggle', () => {
+    it('does not render a storage selector when storage omits storages', async () => {
+      render(
+        <FileManagerModal
+          printerId={1}
+          printerName="X1 Carbon"
+          printerProvider="bambu"
+          onClose={mockOnClose}
+        />
+      );
+
+      await waitFor(() => {
+        expect(screen.getByText('benchy.3mf')).toBeInTheDocument();
+      });
+
+      expect(screen.queryByRole('combobox', { name: /Storage/i })).not.toBeInTheDocument();
+    });
+
+    it('switches between External and read-only Internal storage on tunnel-capable Bambu printers', async () => {
+      const seenRequests: Array<{ path: string | null; storage: string | null }> = [];
+      server.use(
+        http.get('/api/v1/printers/:id/storage', () => {
+          return HttpResponse.json({
+            used_bytes: 1073741824,
+            free_bytes: null,
+            storages: [
+              { id: 'external', type: 'external', name: 'External (USB/SD)', path: '/', available: true, read_only: false, used_bytes: 1073741824, free_bytes: null },
+              { id: 'internal', type: 'internal', name: 'Internal (eMMC)', path: '/', available: true, read_only: true, used_bytes: null, free_bytes: null },
+            ],
+          });
+        }),
+        http.get('/api/v1/printers/:id/files', ({ request }) => {
+          const url = new URL(request.url);
+          const path = url.searchParams.get('path');
+          const storage = url.searchParams.get('storage');
+          seenRequests.push({ path, storage });
+          if (storage === 'internal') {
+            return HttpResponse.json({
+              path,
+              storage,
+              files: [
+                {
+                  name: 'cached_part.gcode.3mf',
+                  path: '/userdata/model/history/cached_part.gcode.3mf',
+                  size: 4096,
+                  is_directory: false,
+                  mtime: '2026-12-16T12:00:00+00:00',
+                },
+              ],
+            });
+          }
+          return HttpResponse.json({ path, storage, files: mockFiles });
+        })
+      );
+
+      render(
+        <FileManagerModal
+          printerId={2}
+          printerName="H3C"
+          printerProvider="bambu"
+          printerModel="H3C"
+          onClose={mockOnClose}
+        />
+      );
+
+      const storageSelect = await screen.findByRole('combobox', { name: /Storage/i });
+      expect(storageSelect).toHaveValue('external');
+      expect(await screen.findByText('benchy.3mf')).toBeInTheDocument();
+      expect(screen.getByText(/Used:/)).toBeInTheDocument();
+      // Initial external load stays on the default query without a duplicate FTPS request.
+      expect(seenRequests).toEqual([{ path: '/', storage: null }]);
+
+      fireEvent.change(storageSelect, { target: { value: 'internal' } });
+
+      expect(await screen.findByText('cached_part.gcode.3mf')).toBeInTheDocument();
+      expect(seenRequests).toContainEqual({ path: '/', storage: 'internal' });
+      expect(screen.getByRole('button', { name: 'All' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'History' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Built-in' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Timelapse' })).not.toBeInTheDocument();
+      expect(screen.getByText('Internal/')).toBeInTheDocument();
+      expect(screen.getByText('Read-only')).toBeInTheDocument();
+      expect(screen.queryByText(/Used:/)).not.toBeInTheDocument();
+
+      const uploadLabel = screen.getByLabelText('Upload printable file');
+      const uploadInput = uploadLabel.querySelector('input[type="file"]');
+      expect(uploadInput).toBeDisabled();
+
+      const checkbox = screen.getByRole('button', { name: /Select cached_part\.gcode\.3mf/i });
+      fireEvent.click(checkbox);
+
+      const printButton = screen.getByRole('button', { name: /^Print$/i });
+      const deleteButton = screen.getByRole('button', { name: /^Delete$/i });
+      const queueButton = screen.getByRole('button', { name: /Add to Queue/i });
+      const downloadButton = screen.getByRole('button', { name: /^Download$/i });
+      expect(printButton).toBeDisabled();
+      expect(deleteButton).toBeDisabled();
+      expect(queueButton).not.toBeDisabled();
+      expect(downloadButton).not.toBeDisabled();
+
+      fireEvent.click(screen.getByRole('button', { name: 'History' }));
+      await waitFor(() => {
+        expect(seenRequests).toContainEqual({ path: '/history', storage: 'internal' });
+      });
+      expect(screen.getByText('Internal/history')).toBeInTheDocument();
+
+      fireEvent.change(storageSelect, { target: { value: 'external' } });
+      expect(await screen.findByText('benchy.3mf')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Timelapse' })).toBeInTheDocument();
+      expect(screen.queryByText('Read-only')).not.toBeInTheDocument();
+      expect(uploadInput).not.toBeDisabled();
+    });
+  });
 });

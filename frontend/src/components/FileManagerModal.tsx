@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import {
   X,
   Folder,
   File,
+  ChevronDown,
   ChevronLeft,
   Trash2,
   Loader2,
@@ -306,9 +307,11 @@ export function FileManagerModal({ printerId, printerName, printerProvider, prin
   const [filePendingSpoolConfirmation, setFilePendingSpoolConfirmation] = useState<{ path: string; name: string; options?: { bed_levelling?: boolean; print_platform_type?: ElegooPrintPlatformType } } | null>(null);
   const [elegooHeatedBedLevelling, setElegooHeatedBedLevelling] = useState(true);
   const [elegooPrintPlatformType, setElegooPrintPlatformType] = useState<ElegooPrintPlatformType>(0);
+  const isBambuPrinter = !printerProvider || printerProvider === 'bambu';
   const isPrusaPrinter = printerProvider === 'prusalink' || printerProvider === 'prusaconnect';
   const isPrusaLinkPrinter = printerProvider === 'prusalink';
   const isElegooSDCPPrinter = isElegooCc1Printer(printerProvider, printerModel);
+  const storageSelectId = useId();
   const selectionAnchorRef = useRef<string | null>(null);
   const downloadAbortRef = useRef<AbortController | null>(null);
 
@@ -334,7 +337,30 @@ export function FileManagerModal({ printerId, printerName, printerProvider, prin
   });
 
   const availableStorages = storageData?.storages?.filter((storage) => storage.available) || [];
-  const activeStorage = isPrusaLinkPrinter ? selectedStorage : null;
+  const hasBambuStorages = isBambuPrinter && (storageData?.storages?.length ?? 0) > 1;
+  // Keep Bambu's default External storage as null on the wire so opening the
+  // modal does not refetch FTPS once GET /storage resolves with `storages`.
+  const activeStorage = isPrusaLinkPrinter
+    ? selectedStorage
+    : hasBambuStorages && selectedStorage === 'internal'
+      ? 'internal'
+      : null;
+  const activeStorageId = isPrusaLinkPrinter
+    ? selectedStorage
+    : hasBambuStorages
+      ? selectedStorage || 'external'
+      : null;
+  const activeStorageEntry = activeStorageId
+    ? storageData?.storages?.find((storage) => storage.id === activeStorageId)
+    : undefined;
+  const isInternalStorage = hasBambuStorages && selectedStorage === 'internal';
+  const isReadOnlyStorage = Boolean(activeStorageEntry?.read_only) || isInternalStorage;
+  const displayedUsedBytes = isInternalStorage
+    ? (activeStorageEntry?.used_bytes ?? null)
+    : (storageData?.used_bytes ?? null);
+  const displayedFreeBytes = isInternalStorage
+    ? (activeStorageEntry?.free_bytes ?? null)
+    : (storageData?.free_bytes ?? null);
 
   useEffect(() => {
     if (!isPrusaLinkPrinter || selectedStorage || availableStorages.length === 0) return;
@@ -528,8 +554,16 @@ export function FileManagerModal({ printerId, printerName, printerProvider, prin
     return file;
   };
 
+  const handleStorageChange = (nextStorage: string) => {
+    setSelectedStorage(nextStorage || null);
+    setCurrentPath('/');
+    setSelectedFiles(new Set());
+    setSearchQuery('');
+    selectionAnchorRef.current = null;
+  };
+
   const handleUploadToPrinter = async (file: File | null | undefined) => {
-    if (!file) return;
+    if (!file || isReadOnlyStorage) return;
     if (!isPrintableFile(file.name)) {
       showToast('Unsupported printer file. Use .gcode, .bgcode, .gco, .g or sliced .3mf files.', 'error');
       return;
@@ -610,6 +644,7 @@ export function FileManagerModal({ printerId, printerName, printerProvider, prin
   };
 
   const handlePrintSelectedFile = async () => {
+    if (isInternalStorage) return;
     const file = selectedPrintableFile();
     if (!file) return;
     if (isElegooSDCPPrinter) {
@@ -628,22 +663,29 @@ export function FileManagerModal({ printerId, printerName, printerProvider, prin
   };
 
   const handleDelete = () => {
-    if (selectedFiles.size === 0) return;
+    if (selectedFiles.size === 0 || isReadOnlyStorage) return;
     setFilesToDelete(
       visibleFiles.filter(file => !file.is_directory && selectedFiles.has(file.path)).map(file => file.path),
     );
   };
 
-  // Quick navigation buttons for common directories. OctoPrint's upload
-  // folder has no fixed sub-directories, so only Root applies there.
-  const quickDirs = printerProvider === 'octoprint'
-    ? [{ path: '/', label: 'Root' }]
-    : [
-        { path: '/', label: 'Root' },
-        { path: '/cache', label: 'Cache' },
-        { path: '/model', label: 'Models' },
-        { path: '/timelapse', label: 'Timelapse' },
-      ];
+  // Quick navigation buttons for common directories. Internal eMMC on Bambu
+  // tunnel printers only lists models (history + built-in), while OctoPrint's
+  // upload folder has no fixed sub-directories.
+  const quickDirs = isInternalStorage
+    ? [
+        { path: '/', label: 'All' },
+        { path: '/history', label: 'History' },
+        { path: '/bbl', label: 'Built-in' },
+      ]
+    : printerProvider === 'octoprint'
+      ? [{ path: '/', label: 'Root' }]
+      : [
+          { path: '/', label: 'Root' },
+          { path: '/cache', label: 'Cache' },
+          { path: '/model', label: 'Models' },
+          { path: '/timelapse', label: 'Timelapse' },
+        ];
 
   return (
     <div
@@ -651,7 +693,7 @@ export function FileManagerModal({ printerId, printerName, printerProvider, prin
       onClick={onClose}
     >
       <div
-        className="w-full max-w-3xl max-h-[85vh] flex flex-col bg-bambu-dark-secondary rounded-xl border border-bambu-dark-tertiary overflow-hidden"
+        className="w-full max-w-4xl max-h-[85vh] flex flex-col bg-bambu-dark-secondary rounded-xl border border-bambu-dark-tertiary overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -665,20 +707,21 @@ export function FileManagerModal({ printerId, printerName, printerProvider, prin
             </div>
             <div className="flex items-center gap-4">
               {/* Storage info */}
-              {storageData && (storageData.used_bytes != null || storageData.free_bytes != null) && (
+              {(displayedUsedBytes != null || displayedFreeBytes != null) && (
                 <div className="text-sm text-bambu-gray flex items-center gap-2">
-                  {storageData.used_bytes != null && (
-                    <span>{t('printerFiles.storageUsed')} {formatStorageSize(storageData.used_bytes)}</span>
+                  {displayedUsedBytes != null && (
+                    <span>{t('printerFiles.storageUsed')} {formatStorageSize(displayedUsedBytes)}</span>
                   )}
-                  {storageData.used_bytes != null && storageData.free_bytes != null && (
+                  {displayedUsedBytes != null && displayedFreeBytes != null && (
                     <span className="text-bambu-dark-tertiary">|</span>
                   )}
-                  {storageData.free_bytes != null && (
-                    <span>{t('printerFiles.storageFree')} {formatStorageSize(storageData.free_bytes)}</span>
+                  {displayedFreeBytes != null && (
+                    <span>{t('printerFiles.storageFree')} {formatStorageSize(displayedFreeBytes)}</span>
                   )}
                 </div>
               )}
               <button
+                type="button"
                 onClick={onClose}
                 className="text-bambu-gray hover:text-white transition-colors"
                 title="Close file manager"
@@ -690,32 +733,39 @@ export function FileManagerModal({ printerId, printerName, printerProvider, prin
           </div>
 
         {/* Quick Navigation */}
-        <div className="flex items-center gap-2 p-3 border-b border-bambu-dark-tertiary bg-bambu-dark/50 flex-shrink-0">
-          {isPrusaLinkPrinter && storageData?.storages?.length ? (
-            <div className="flex items-center gap-2">
-              <span className="text-xs text-bambu-gray">Storage</span>
-              <select
-                value={selectedStorage || ''}
-                onChange={(event) => {
-                  setSelectedStorage(event.target.value || null);
-                  setCurrentPath('/');
-                  setSelectedFiles(new Set());
-                  setSearchQuery('');
-                }}
-                className="appearance-none bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white text-sm py-1.5 pl-2 pr-6 focus:border-bambu-green focus:outline-none cursor-pointer"
-                aria-label="Storage"
-              >
-                {storageData.storages.map((storage) => (
-                  <option key={storage.id} value={storage.id} disabled={!storage.available}>
-                    {storage.type || storage.name || storage.id}{!storage.available ? ' — not connected' : ''}
-                  </option>
-                ))}
-              </select>
+        <div className="flex flex-wrap items-center gap-2 p-3 border-b border-bambu-dark-tertiary bg-bambu-dark/50 flex-shrink-0">
+          {(isPrusaLinkPrinter || hasBambuStorages) && storageData?.storages?.length ? (
+            <div className="flex items-center gap-1.5">
+              <label htmlFor={storageSelectId} className="text-xs text-bambu-gray">
+                Storage
+              </label>
+              <div className="relative">
+                <select
+                  id={storageSelectId}
+                  value={isPrusaLinkPrinter ? (selectedStorage || '') : (selectedStorage || 'external')}
+                  onChange={(event) => handleStorageChange(event.target.value)}
+                  className="appearance-none bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white text-sm py-1.5 pl-2.5 pr-7 focus:border-bambu-green focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bambu-green/60 cursor-pointer"
+                >
+                  {storageData.storages.map((storage) => (
+                    <option key={storage.id} value={storage.id} disabled={!storage.available}>
+                      {isPrusaLinkPrinter
+                        ? `${storage.type || storage.name || storage.id}${!storage.available ? ' — not connected' : ''}`
+                        : (storage.name || storage.type || storage.id)}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown
+                  className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-bambu-gray"
+                  aria-hidden="true"
+                />
+              </div>
             </div>
-          ) : (
+          ) : null}
+          {!(isPrusaLinkPrinter && storageData?.storages?.length) && (
             quickDirs.map((dir) => (
               <button
                 key={dir.path}
+                type="button"
                 onClick={() => {
                   navigateToFolder(dir.path);
                   setSearchQuery('');
@@ -759,14 +809,22 @@ export function FileManagerModal({ printerId, printerName, printerProvider, prin
           </div>
           <label
             aria-label="Upload printable file"
-            className={`inline-flex items-center justify-center rounded-lg border border-bambu-dark-tertiary px-3 py-1.5 text-sm transition-colors ${uploadingFile ? 'opacity-60 cursor-wait' : 'cursor-pointer hover:border-bambu-green text-bambu-gray hover:text-white'}`}
+            aria-disabled={uploadingFile || uploadingFirmware || isReadOnlyStorage || undefined}
+            title={isReadOnlyStorage ? 'Internal printer storage is read-only' : 'Upload printable file'}
+            className={`inline-flex items-center justify-center rounded-lg border border-bambu-dark-tertiary px-3 py-1.5 text-sm transition-colors ${
+              uploadingFile
+                ? 'opacity-60 cursor-wait'
+                : isReadOnlyStorage
+                  ? 'opacity-50 cursor-not-allowed text-bambu-gray'
+                  : 'cursor-pointer hover:border-bambu-green text-bambu-gray hover:text-white'
+            }`}
           >
             {uploadingFile ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
             <input
               type="file"
               className="hidden"
               accept=".gcode,.gco,.g,.bgcode,.3mf"
-              disabled={uploadingFile || uploadingFirmware}
+              disabled={uploadingFile || uploadingFirmware || isReadOnlyStorage}
               onChange={(event) => {
                 const file = event.target.files?.[0];
                 event.currentTarget.value = '';
@@ -817,7 +875,14 @@ export function FileManagerModal({ printerId, printerName, printerProvider, prin
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
-            <span className="text-bambu-gray font-mono">{activeStorage ? `/${activeStorage}${currentPath}` : currentPath}</span>
+            <span className="text-bambu-gray font-mono">
+              {isInternalStorage ? `Internal${currentPath}` : activeStorage ? `/${activeStorage}${currentPath}` : currentPath}
+            </span>
+            {isReadOnlyStorage && (
+              <span className="ml-auto inline-flex items-center rounded-full border border-bambu-dark-tertiary bg-bambu-dark-secondary px-2 py-0.5 text-xs text-bambu-gray">
+                Read-only
+              </span>
+            )}
           </div>
 
         {/* File list */}
@@ -952,8 +1017,9 @@ export function FileManagerModal({ printerId, printerName, printerProvider, prin
           <div className="flex gap-2">
             <Button
               variant="secondary"
-              disabled={!selectedPrintableFile() || startingFile}
+              disabled={!selectedPrintableFile() || startingFile || isInternalStorage}
               onClick={handlePrintSelectedFile}
+              title={isInternalStorage ? 'Direct print from internal storage is not supported yet; use Add to Queue instead' : undefined}
             >
               {startingFile ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />}
               Print
@@ -986,8 +1052,9 @@ export function FileManagerModal({ printerId, printerName, printerProvider, prin
             )}
             <Button
               variant="secondary"
-              disabled={selectedFiles.size === 0 || deleteMutation.isPending}
+              disabled={selectedFiles.size === 0 || deleteMutation.isPending || isReadOnlyStorage}
               onClick={handleDelete}
+              title={isReadOnlyStorage ? 'Internal printer storage is read-only' : undefined}
               className="text-red-700 hover:text-red-800 dark:text-red-400 dark:hover:text-red-300"
             >
               {deleteMutation.isPending ? (
