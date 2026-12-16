@@ -1128,12 +1128,16 @@ async def _while_allowed(frames, opener: StreamOpener, printer_id: int):
             yield chunk
 
 
-def _external_fanout_key(printer_id: int, url: str, camera_type: str) -> str:
+def _external_fanout_key(printer_id: int, url: str, camera_type: str, use_wallclock_timestamps: bool = False) -> str:
     """The broadcaster key of a printer's external camera.
 
     Carries a digest of the camera, not the URL itself, which may hold its login.
+    Includes ``use_wallclock_timestamps`` for RTSP so the next stream request
+    after toggling the option retires the previous upstream ffmpeg and spawns
+    one with the new flag (matching URL and camera-type changes).
     """
-    digest = hashlib.sha256(f"{camera_type}\x00{url}".encode()).hexdigest()[:12]
+    suffix = "\x00wc=1" if camera_type == "rtsp" and use_wallclock_timestamps else ""
+    digest = hashlib.sha256(f"{camera_type}\x00{url}{suffix}".encode()).hexdigest()[:12]
     return f"printer-{printer_id}-ext-{digest}"
 
 
@@ -1158,6 +1162,7 @@ async def _external_upstream(
     disconnect_event: asyncio.Event,
     *,
     elegoo_sdcp_ip: str | None = None,
+    use_wallclock_timestamps: bool = False,
 ):
     """The one upstream of an external camera, run by its fan-out broadcaster.
 
@@ -1219,6 +1224,7 @@ async def _external_upstream(
                 on_process=_register_external_process,
                 on_frame=_publish_external_frame,
                 stop_event=disconnect_event,
+                use_wallclock_timestamps=use_wallclock_timestamps,
             )
         ) as frames:
             async for frame in frames:
@@ -1319,8 +1325,10 @@ async def camera_stream(
         # handle, so a second viewer with its own upstream failed with "device
         # busy"; an MJPEG or RTSP camera got one connection and one ffmpeg per
         # viewer. The key carries the camera, so a changed URL or type gets an
-        # upstream of its own and the old one is shut down.
-        fanout_key = _external_fanout_key(printer_id, camera_url, camera_type)
+        # upstream of its own and the old one is shut down (same for RTSP
+        # wallclock-timestamp mode; active viewers pick it up on reconnect).
+        use_wallclock = bool(getattr(printer, "external_camera_use_wallclock_timestamps", False))
+        fanout_key = _external_fanout_key(printer_id, camera_url, camera_type, use_wallclock_timestamps=use_wallclock)
         await _retire_other_external_broadcasters(printer_id, keep=fanout_key)
         # The Elegoo CC1 only produces JPEGs while an SDCP session is open, so
         # its upstream keeps one alive for as long as it runs.
@@ -1339,6 +1347,7 @@ async def camera_stream(
                 fps,
                 disconnect_event,
                 elegoo_sdcp_ip=elegoo_ip,
+                use_wallclock_timestamps=use_wallclock,
             )
 
         async def _is_client_gone() -> bool:

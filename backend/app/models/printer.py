@@ -50,6 +50,12 @@ class Printer(Base):
     # skipping a warm-up frame. Bypasses MJPEG warm-up issues on sources that
     # expose a dedicated frame endpoint (e.g. go2rtc's /api/frame.jpeg). #1177.
     external_camera_snapshot_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    # Opt-in `-use_wallclock_as_timestamps 1` for external RTSP live streams.
+    # Off by default so healthy streams keep their RTP timestamps (matching
+    # Home Assistant Generic Camera and `camera_profiles.py`).
+    external_camera_use_wallclock_timestamps: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false()
+    )
     camera_rotation: Mapped[int] = mapped_column(default=0)  # 0, 90, 180, 270 degrees
     # Picked for the chamber light while the camera is in use (#1655). Only
     # counts when the app setting camera_light_mode is "selected".

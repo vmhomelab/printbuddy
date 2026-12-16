@@ -1346,7 +1346,7 @@ export function SettingsPage() {
   });
 
   const updatePrinterMutation = useMutation({
-    mutationFn: ({ id, data }: { id: number; data: Partial<{ external_camera_url: string | null; external_camera_type: string | null; external_camera_enabled: boolean; external_camera_snapshot_url: string | null; camera_rotation: number; camera_light_auto: boolean }> }) =>
+    mutationFn: ({ id, data }: { id: number; data: Partial<{ external_camera_url: string | null; external_camera_type: string | null; external_camera_enabled: boolean; external_camera_snapshot_url: string | null; external_camera_use_wallclock_timestamps: boolean; camera_rotation: number; camera_light_auto: boolean }> }) =>
       api.updatePrinter(id, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['printers'] });
@@ -1838,12 +1838,13 @@ export function SettingsPage() {
     }, 800);
   };
 
-  const handleUpdatePrinterCamera = (printerId: number, updates: { type?: string; enabled?: boolean; rotation?: number; lightAuto?: boolean }) => {
-    const data: Partial<{ external_camera_type: string | null; external_camera_enabled: boolean; camera_rotation: number; camera_light_auto: boolean }> = {};
+  const handleUpdatePrinterCamera = (printerId: number, updates: { type?: string; enabled?: boolean; rotation?: number; lightAuto?: boolean; useWallclockTimestamps?: boolean }) => {
+    const data: Partial<{ external_camera_type: string | null; external_camera_enabled: boolean; external_camera_use_wallclock_timestamps: boolean; camera_rotation: number; camera_light_auto: boolean }> = {};
     if (updates.type !== undefined) data.external_camera_type = updates.type || null;
     if (updates.enabled !== undefined) data.external_camera_enabled = updates.enabled;
     if (updates.rotation !== undefined) data.camera_rotation = updates.rotation;
     if (updates.lightAuto !== undefined) data.camera_light_auto = updates.lightAuto;
+    if (updates.useWallclockTimestamps !== undefined) data.external_camera_use_wallclock_timestamps = updates.useWallclockTimestamps;
     updatePrinterMutation.mutate({ id: printerId, data });
   };
 
@@ -5033,6 +5034,27 @@ export function SettingsPage() {
                                     )}
                                   </Button>
                                 </div>
+                              </div>
+                            )}
+                            {printer.external_camera_type === 'rtsp' && (
+                              <div className="flex items-center gap-2 pt-1 text-xs text-bambu-gray">
+                                <label className="flex items-center gap-2 cursor-pointer">
+                                  <input
+                                    type="checkbox"
+                                    checked={Boolean(printer.external_camera_use_wallclock_timestamps)}
+                                    onChange={(e) => handleUpdatePrinterCamera(printer.id, { useWallclockTimestamps: e.target.checked })}
+                                    className="w-3.5 h-3.5 rounded border-bambu-dark-tertiary bg-bambu-dark-secondary accent-bambu-green"
+                                  />
+                                  <span>{t('settings.cameraUseWallclockTimestamps', 'Use wallclock as timestamps')}</span>
+                                </label>
+                                <button
+                                  type="button"
+                                  title={t('settings.cameraUseWallclockTimestampsHelp')}
+                                  aria-label={t('settings.cameraUseWallclockTimestampsHelp')}
+                                  className="inline-flex items-center cursor-help text-bambu-gray hover:text-white focus:outline-none focus-visible:ring-1 focus-visible:ring-bambu-green rounded"
+                                >
+                                  <Info className="w-3 h-3" aria-hidden="true" />
+                                </button>
                               </div>
                             )}
                           </div>

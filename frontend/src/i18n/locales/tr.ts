@@ -2925,6 +2925,8 @@ export default {
     cameraSnapshotUrl: 'Anlık Görüntü URL (isteğe bağlı)',
     cameraSnapshotUrlPlaceholder: 'http://192.168.1.61:1984/api/frame.jpeg?src=printer',
     cameraSnapshotUrlHelp: 'Bildirim küçük resimleri, bitiş fotoğrafları, katman zaman atlamalı kareler ve plaka algılama için kullanılan tek kare URL\'si. Zaman atlamalı video ve plaka algılama, her birinin kendi yazıcı başına anahtarı gerektirir — bu URL yalnızca aktif olduklarında çektikleri görüntü kaynağıdır. Yukarıdaki canlı akıştan yakalamak için boş bırakın. go2rtc (/api/frame.jpeg) ve özel anlık görüntü uç noktasına sahip IP kameraları için kullanışlıdır.',
+    cameraUseWallclockTimestamps: "Zaman damgası olarak sistem saatini kullan",
+    cameraUseWallclockTimestampsHelp: "RTSP kare zaman damgalarını varış zamanına göre yeniden oluşturur (-use_wallclock_as_timestamps 1). Bozuk veya atlayan RTP zaman damgaları nedeniyle aktarılan ya da IP kamera tek karede donuyorsa veya çok sayıda yinelenen kare üretiyorsa etkinleştirin (ör. go2rtc üzerinden Bambu Lab H3C lens geçişi veya P2S). Sorunsuz akışlar için kapalı bırakın.",
     cameraRotation: 'Döndürme',
     cameraLight: 'Kamera için hazne ışığını aç',
     cameraLightHint: 'Biri kamerayı izlerken ve bildirim fotoğrafları, bitiş fotoğrafları ve Home Assistant görüntüleri gibi otomatik çekimlerde ışığı açar. Ardından ışığı yeniden kapatır, ancak yalnızca Printbuddy açtıysa.',

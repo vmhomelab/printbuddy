@@ -960,6 +960,7 @@ async def generate_mjpeg_stream(
     on_process: Callable[[asyncio.subprocess.Process], None] | None = None,
     on_frame: Callable[[bytes], None] | None = None,
     stop_event: asyncio.Event | None = None,
+    use_wallclock_timestamps: bool = False,
 ) -> AsyncGenerator[bytes, None]:
     """Generator yielding MJPEG frames for streaming.
 
@@ -1051,7 +1052,16 @@ async def generate_mjpeg_stream(
         # new session's first frame with the one the last session froze on.
         freeze = _FreezeWatch()
         async with contextlib.aclosing(
-            _reconnecting(lambda: _stream_rtsp(url, fps, on_process=on_process, freeze=freeze), "RTSP")
+            _reconnecting(
+                lambda: _stream_rtsp(
+                    url,
+                    fps,
+                    on_process=on_process,
+                    freeze=freeze,
+                    use_wallclock_timestamps=use_wallclock_timestamps,
+                ),
+                "RTSP",
+            )
         ) as frames:
             async for frame in frames:
                 yield _publish(frame)
@@ -1238,6 +1248,7 @@ async def _stream_rtsp(
     *,
     on_process: Callable[[asyncio.subprocess.Process], None] | None = None,
     freeze: _FreezeWatch | None = None,
+    use_wallclock_timestamps: bool = False,
 ) -> AsyncGenerator[bytes, None]:
     """Stream frames from RTSP URL via ffmpeg.
 
@@ -1323,6 +1334,11 @@ async def _stream_rtsp(
         "nobuffer",
         "-flags",
         "low_delay",
+        # Opt-in arrival-time PTS rebuild for streams with non-advancing RTP
+        # timestamps or large forward PTS jumps (e.g. relayed Bambu P2S/H3C
+        # feeds behind go2rtc). Matches `camera_profiles.py` P2S handling
+        # while leaving healthy/bursty RTSP streams on their RTP clock.
+        *(("-use_wallclock_as_timestamps", "1") if use_wallclock_timestamps else ()),
         "-i",
         effective_url,
         "-f",

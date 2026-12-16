@@ -2014,6 +2014,57 @@ describe('SettingsPage', () => {
       // mode on PR #1263).
       15_000,
     );
+
+    it('hides the wallclock timestamps toggle for non-RTSP external cameras', async () => {
+      server.use(http.get('/api/v1/printers/', () => HttpResponse.json([mjpegPrinter])));
+
+      render(<SettingsPage />);
+      await openCameraFields();
+
+      await waitFor(() =>
+        expect(screen.getByPlaceholderText(/api\/frame\.jpeg\?src=printer/)).toBeInTheDocument(),
+      );
+      expect(screen.queryByLabelText(/Use wallclock as timestamps/i)).not.toBeInTheDocument();
+    });
+
+    it('shows the wallclock timestamps toggle for RTSP cameras and PATCHes on change', async () => {
+      const rtspPrinter = {
+        ...mjpegPrinter,
+        external_camera_url: 'rtsp://192.168.1.61:8554/h3c',
+        external_camera_type: 'rtsp',
+        external_camera_use_wallclock_timestamps: false,
+      };
+      let receivedBody: Record<string, unknown> | null = null;
+      server.use(
+        http.get('/api/v1/printers/', () => HttpResponse.json([rtspPrinter])),
+        http.patch('/api/v1/printers/7', async ({ request }) => {
+          receivedBody = (await request.json()) as Record<string, unknown>;
+          return HttpResponse.json({ ...rtspPrinter, ...receivedBody });
+        }),
+      );
+
+      render(<SettingsPage />);
+      await openCameraFields();
+
+      const checkbox = await waitFor(() =>
+        screen.getByLabelText(/Use wallclock as timestamps/i),
+      );
+      expect(checkbox).not.toBeChecked();
+
+      const user = userEvent.setup();
+      const helpButton = screen.getByRole('button', {
+        name: /Rebuild RTSP frame timestamps/i,
+      });
+      await user.click(helpButton);
+      expect(checkbox).not.toBeChecked();
+      expect(receivedBody).toBeNull();
+
+      await user.click(checkbox);
+
+      await waitFor(() => {
+        expect(receivedBody).toEqual({ external_camera_use_wallclock_timestamps: true });
+      });
+    });
   });
 
   describe('filament settings', () => {

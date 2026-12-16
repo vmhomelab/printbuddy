@@ -2906,6 +2906,8 @@ export default {
     cameraSnapshotUrl: '스냅샷 URL (선택사항)',
     cameraSnapshotUrlPlaceholder: 'http://192.168.1.61:1984/api/frame.jpeg?src=printer',
     cameraSnapshotUrlHelp: '알림 썸네일, 완료 사진, 타임랩스, 플레이트 감지에 사용되는 단일 프레임 URL.',
+    cameraUseWallclockTimestamps: "시스템 시계를 타임스탬프로 사용",
+    cameraUseWallclockTimestampsHelp: "도착 시간을 기준으로 RTSP 프레임 타임스탬프를 다시 생성합니다(-use_wallclock_as_timestamps 1). 잘못되거나 튀는 RTP 타임스탬프로 인해 릴레이 또는 IP 카메라가 한 프레임에서 멈추거나 중복 프레임을 대량 생성할 때 활성화하세요(예: go2rtc 경유 Bambu Lab H3C 렌즈 전환 또는 P2S). 정상 스트림은 꺼두세요.",
     cameraRotation: '회전',
     cameraLight: '카메라 사용 시 챔버 조명 켜기',
     cameraLightHint: '누군가 카메라를 보는 동안과 알림 사진, 완료 사진, Home Assistant 이미지 같은 자동 촬영 시 조명을 켭니다. 이후 Printbuddy가 켠 경우에만 다시 끕니다.',
