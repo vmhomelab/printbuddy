@@ -960,6 +960,44 @@ class TestBuildSlotMaterials:
         assert sorted(s.global_tray_id for s in slots) == [128, 254]
 
     @pytest.mark.asyncio
+    async def test_rack_ams_and_external_inputs_get_studio_tray_numbering(self, db_session, printer_factory):
+        """#97: AMS 3H (32 -> 28-36), AMS 3P (33 -> 37-43), and per-hotend
+        external inputs (255, 2-8 -> 247-253) must use ``h3c_global_tray`` and
+        round-trip through ``_global_to_ams_key`` rather than ``ams_id * 4 + tray_id``."""
+        from backend.app.services.filament_deficit import (
+            _ams_key_to_global,
+            _global_to_ams_key,
+            build_slot_materials,
+        )
+
+        expected = {
+            (32, 0): 28,
+            (32, 4): 32,
+            (32, 8): 36,
+            (33, 0): 37,
+            (33, 6): 43,
+            (255, 2): 247,
+            (255, 8): 253,
+        }
+        printer = await printer_factory(model="H3C")
+        for (ams_id, tray_id), global_id in expected.items():
+            assert _ams_key_to_global(ams_id, tray_id) == global_id
+            assert _global_to_ams_key(global_id, ams3h=True) == (ams_id, tray_id)
+            spool = await _spool(db_session, label_weight=1000, weight_used=0.0, slicer_filament=f"GF{global_id}")
+            await _assign(db_session, printer_id=printer.id, spool_id=spool.id, ams_id=ams_id, tray_id=tray_id)
+
+        patches = TestFilamentDeficitBackupAware._patch_status(printer_id=printer.id, backup_on=True, model="H3C")
+        for p in patches:
+            p.start()
+        try:
+            slots = await build_slot_materials(db_session, printer.id)
+        finally:
+            for p in patches:
+                p.stop()
+
+        assert {(s.ams_id, s.tray_id): s.global_tray_id for s in slots} == expected
+
+    @pytest.mark.asyncio
     async def test_spoolman_mode_pools_on_filament_id_and_colour(self, db_session, printer_factory):
         """Spoolman parity: same catalog filament + colour → one pool key."""
         from unittest.mock import AsyncMock
@@ -1541,3 +1579,64 @@ class TestBackupPoolKeys:
         )
         wrapped = {"ams": {"ams": self.REPORTER_RAW["ams"]}}
         assert await self._deficit(db_session, printer, item, wrapped) == []
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("remaining_g", "expect_deficit"), [(952.17, False), (1.0, True)])
+    async def test_h3c_ams3h_backup_pool_uses_rack_global_tray_id(
+        self, db_session, printer_factory, tmp_path, remaining_g: float, expect_deficit: bool
+    ):
+        """#97: AMS 3H slot 3H-5 is stored as (32, 4) and mapped as global tray
+        32. When AMS Filament Backup is on, the live tray key and pooled grams
+        must both land under 32 (not 32 * 4 + 4 = 132) so a full Spoolman spool
+        is not falsely flagged as empty while a genuinely short spool still is."""
+        from unittest.mock import AsyncMock
+
+        from backend.app.models.spoolman_slot_assignment import SpoolmanSlotAssignment
+
+        printer = await printer_factory(model="H3C")
+        db_session.add(Settings(key="spoolman_enabled", value="true"))
+        db_session.add(SpoolmanSlotAssignment(printer_id=printer.id, ams_id=32, tray_id=4, spoolman_spool_id=58))
+        await db_session.commit()
+
+        archive = await _setup_archive_3mf(
+            db_session,
+            tmp_path,
+            [{"id": "5", "type": "PETG", "color": "#FFFFFF", "used_g": "2.9", "tray_info_idx": "GFG03"}],
+        )
+        item = await _queue_item(db_session, printer_id=printer.id, archive=archive, ams_mapping=[-1, -1, -1, -1, 32])
+        raw_data = {
+            "ams": [{"id": 32, "tray": [_tray(4, preset="GFG03", color="FFFFFFFF", tray_type="PETG")]}],
+        }
+        client = AsyncMock()
+        client.get_spool = AsyncMock(
+            return_value={"id": 58, "remaining_weight": remaining_g, "filament": {"id": 44, "color_hex": "FFFFFF"}}
+        )
+
+        patches = TestFilamentDeficitBackupAware._patch_status(
+            printer_id=printer.id, backup_on=True, model="H3C", raw_data=raw_data
+        )
+        with (
+            patch("backend.app.services.filament_deficit.app_settings.base_dir", Path("/")),
+            patch("backend.app.services.spoolman.get_spoolman_client", AsyncMock(return_value=client)),
+        ):
+            for p in patches:
+                p.start()
+            try:
+                deficits = await compute_deficit_for_queue_item(db_session, item)
+            finally:
+                for p in patches:
+                    p.stop()
+
+        if expect_deficit:
+            assert deficits == [
+                FilamentDeficit(
+                    slot_id=5,
+                    ams_id=32,
+                    tray_id=4,
+                    filament_type="PETG",
+                    required_grams=2.9,
+                    remaining_grams=remaining_g,
+                )
+            ]
+        else:
+            assert deficits == []

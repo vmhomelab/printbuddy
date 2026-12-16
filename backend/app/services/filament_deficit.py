@@ -47,7 +47,7 @@ from backend.app.models.spoolman_slot_assignment import SpoolmanSlotAssignment
 from backend.app.services.filament_requirements import extract_filament_requirements
 from backend.app.utils.filament_ids import normalize_slicer_filament
 from backend.app.utils.printer_models import has_ams3h
-from backend.app.utils.tray_ids import h3c_slot_key
+from backend.app.utils.tray_ids import h3c_global_tray, h3c_slot_key
 
 logger = logging.getLogger(__name__)
 
@@ -91,10 +91,15 @@ def _global_to_ams_key(global_tray_id: int, ams3h: bool = False) -> tuple[int, i
 def _ams_key_to_global(ams_id: int, tray_id: int) -> int:
     """Inverse of ``_global_to_ams_key``.
 
-    Mirrors the frontend ``getGlobalTrayId``: external / VT slots (``ams_id``
-    255) land at ``254 + tray_id``, AMS-HT units (``ams_id`` >= 128) use the
-    unit id directly, regular AMS slots use ``ams_id * 4 + tray_id``.
+    Mirrors the frontend ``getGlobalTrayId``: rack AMS slots (AMS 3H
+    ``(32, 0-8)`` → ``28-36``, AMS 3P ``(33, 0-6)`` → ``37-43``) and
+    per-hotend external inputs (``(255, 2-8)`` → ``247-253``) use
+    ``h3c_global_tray``, external / VT slots (``ams_id`` 255) land at
+    ``254 + tray_id``, AMS-HT units (``ams_id`` >= 128) use the unit id
+    directly, and regular AMS slots use ``ams_id * 4 + tray_id``.
     """
+    if (h3c_gid := h3c_global_tray(ams_id, tray_id)) is not None:
+        return h3c_gid
     if ams_id >= 255:
         return 254 + tray_id
     if ams_id >= 128:
