@@ -2929,7 +2929,7 @@ export default {
     cameraSnapshotUrlPlaceholder: 'http://192.168.1.61:1984/api/frame.jpeg?src=printer',
     cameraSnapshotUrlHelp: 'Enkelbild-URL som används för notisminibilder, färdigbilder, layer-timelapse-bilder och plattdetektering. Timelapse och plattdetektering kräver varsin per-skrivare-växel — denna URL är bara bildkällan de använder när aktiva. Lämna tomt för att fånga från live-strömmen ovan. Användbart för go2rtc (/api/frame.jpeg) och IP-kameror med en dedikerad ögonblicksbild-ändpunkt.',
     cameraUseWallclockTimestamps: "Använd systemklocka som tidsstämplar",
-    cameraUseWallclockTimestampsHelp: "Återskapar RTSP-bildernas tidsstämplar från ankomsttiden (-use_wallclock_as_timestamps 1). Aktivera om en vidarebefordrad kamera eller IP-kamera fryser på en bild eller skickar dubbletter på grund av felaktiga eller hoppande RTP-tidsstämplar (t.ex. linsbyte på Bambu Lab H3C eller P2S via go2rtc). Lämna avstängt för felfria strömmar.",
+    cameraUseWallclockTimestampsHelp: "Återskapar RTSP-bildernas tidsstämplar från ankomsttiden (-use_wallclock_as_timestamps 1). Aktivera om en vidarebefordrad kamera eller IP-kamera fryser på en bild eller skickar dubbletter på grund av felaktiga eller hoppande RTP-tidsstämplar (t.ex. linsbyte på Bambu Lab H3C eller P2S via go2rtc). Lämna avstängt för felfria strömmar. Ladda om kameravyn för att tillämpa på en aktiv ström.",
     cameraRotation: 'Rotation',
     cameraLight: 'Tänd kammarljuset för kameran',
     cameraLightHint: 'Tänder ljuset medan någon tittar på kameran och för automatiska bilder, till exempel foton i aviseringar, slutfoton och bilder till Home Assistant. Släcker det sedan igen, men bara om Printbuddy tände det.',

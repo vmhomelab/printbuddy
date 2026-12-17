@@ -2934,7 +2934,7 @@ export default {
     cameraSnapshotUrlPlaceholder: 'http://192.168.1.61:1984/api/frame.jpeg?src=printer',
     cameraSnapshotUrlHelp: '用于通知缩略图、完成照片、层延时摄影帧和打印板检测的单帧 URL。延时摄影和打印板检测各自需要自己的每打印机开关 — 此 URL 只是它们激活时拉取的图像源。留空以从上方实时流捕获。适用于 go2rtc（/api/frame.jpeg）和具有专用快照端点的 IP 摄像头。',
     cameraUseWallclockTimestamps: "使用系统时钟作为时间戳",
-    cameraUseWallclockTimestampsHelp: "根据到达时间重建 RTSP 帧时间戳（-use_wallclock_as_timestamps 1）。当中继或 IP 摄像头因 RTP 时间戳异常或跳变而卡在单帧或产生大量重复帧时启用（例如通过 go2rtc 转发的 Bambu Lab H3C 切换镜头或 P2S）。正常视频流请保持关闭。",
+    cameraUseWallclockTimestampsHelp: "根据到达时间重建 RTSP 帧时间戳（-use_wallclock_as_timestamps 1）。当中继或 IP 摄像头因 RTP 时间戳异常或跳变而卡在单帧或产生大量重复帧时启用（例如通过 go2rtc 转发的 Bambu Lab H3C 切换镜头或 P2S）。正常视频流请保持关闭。请重新加载摄像头视图以应用到当前活动流。",
     cameraRotation: '旋转',
     cameraLight: '使用摄像头时打开腔室灯',
     cameraLightHint: '有人观看摄像头时以及自动拍摄（如通知照片、完成照片和 Home Assistant 图片）时打开灯光。之后会再关闭，但仅限由 Printbuddy 打开的情况。',

@@ -2938,7 +2938,7 @@ export default {
     cameraSnapshotUrlPlaceholder: 'http://192.168.1.61:1984/api/frame.jpeg?src=printer',
     cameraSnapshotUrlHelp: '通知サムネイル、終了写真、レイヤータイムラプスフレーム、プレート検出に使用される単一フレームURL。タイムラプスとプレート検出はそれぞれプリンターごとのトグルが必要 — このURLはアクティブ時の画像ソースに過ぎません。上記のライブストリームから取得する場合は空のままにします。go2rtc（/api/frame.jpeg）や専用スナップショットエンドポイントを持つIPカメラに便利です。',
     cameraUseWallclockTimestamps: "ウォールクロックをタイムスタンプに使用",
-    cameraUseWallclockTimestampsHelp: "到着時刻から RTSP フレームのタイムスタンプを再生成します（-use_wallclock_as_timestamps 1）。不正またはジャンプする RTP タイムスタンプにより、中継カメラや IP カメラが 1 フレームで停止したり重複フレームが大量発生したりする場合に有効にしてください（例: go2rtc 経由の Bambu Lab H3C レンズ切替や P2S）。正常なストリームではオフのままにしてください。",
+    cameraUseWallclockTimestampsHelp: "到着時刻から RTSP フレームのタイムスタンプを再生成します（-use_wallclock_as_timestamps 1）。不正またはジャンプする RTP タイムスタンプにより、中継カメラや IP カメラが 1 フレームで停止したり重複フレームが大量発生したりする場合に有効にしてください（例: go2rtc 経由の Bambu Lab H3C レンズ切替や P2S）。正常なストリームではオフのままにしてください。再生中のストリームに適用するにはカメラ画面を再読み込みしてください。",
     cameraRotation: '回転',
     cameraLight: 'カメラ使用時にチャンバーライトを点灯',
     cameraLightHint: '誰かがカメラを見ている間と、通知の写真・完了写真・Home Assistant の画像などの自動撮影時にライトを点灯します。その後、Printbuddy が点灯した場合に限り消灯します。',

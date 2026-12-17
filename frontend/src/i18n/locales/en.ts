@@ -2960,7 +2960,7 @@ export default {
     cameraSnapshotUrlPlaceholder: 'http://192.168.1.61:1984/api/frame.jpeg?src=printer',
     cameraSnapshotUrlHelp: 'Single-frame URL used for notification thumbnails, finish photos, layer-timelapse frames, and plate detection. Timelapse and plate detection each require their own per-printer toggle — this URL is just the image source they pull from when active. Leave blank to capture from the live stream above. Useful for go2rtc (/api/frame.jpeg) and IP cameras with a dedicated snapshot endpoint.',
     cameraUseWallclockTimestamps: "Use wallclock as timestamps",
-    cameraUseWallclockTimestampsHelp: "Rebuild RTSP frame timestamps from arrival time (-use_wallclock_as_timestamps 1). Enable if a relayed or IP camera freezes on one frame or floods duplicates due to broken or jumping RTP timestamps (for example, Bambu Lab H3C lens switches or P2S via go2rtc). Leave off for healthy streams.",
+    cameraUseWallclockTimestampsHelp: "Rebuild RTSP frame timestamps from arrival time (-use_wallclock_as_timestamps 1). Enable if a relayed or IP camera freezes on one frame or floods duplicates due to broken or jumping RTP timestamps (for example, Bambu Lab H3C lens switches or P2S via go2rtc). Leave off for healthy streams. Reload the camera view to apply to an active stream.",
     cameraRotation: 'Rotation',
     cameraLight: 'Turn on chamber light for camera',
     cameraLightHint: 'Turns the light on while someone watches the camera and for automatic snapshots such as notification photos, finish photos and Home Assistant pictures. Turns it off again afterwards, but only if Printbuddy turned it on.',
