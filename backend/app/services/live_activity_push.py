@@ -47,6 +47,10 @@ MIN_INTERVAL_S = 60
 ETA_SHIFT_S = 120
 # progress steps sent when the printer gives no finish time
 PROGRESS_STEP = 5
+# With a finish time the bar and the countdown run by themselves, but the percentage next to them is only
+# read off the timeline when iOS redraws the view, and only an update redraws it. So progress alone is
+# worth a (low priority, at most one a minute) update even when the finish time holds.
+PROGRESS_STEP_WITH_ETA = 2
 # styling the app may hand over for a remotely started activity (LiveActivityAttributes of the widget)
 ATTRIBUTE_KEYS = frozenset(
     {
@@ -265,7 +269,7 @@ class LiveActivityPush:
         if now - last.at < MIN_INTERVAL_S:
             return False
         if eta_ms and last.eta_ms:
-            return abs(eta_ms - last.eta_ms) >= ETA_SHIFT_S * 1000
+            return abs(eta_ms - last.eta_ms) >= ETA_SHIFT_S * 1000 or abs(pct - last.pct) >= PROGRESS_STEP_WITH_ETA
         if eta_ms or last.eta_ms:
             return True
         return abs(pct - last.pct) >= PROGRESS_STEP

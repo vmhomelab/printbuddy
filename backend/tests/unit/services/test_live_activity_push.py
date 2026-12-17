@@ -313,3 +313,28 @@ async def test_a_gone_start_token_answer_is_logged(monkeypatch, caplog):
         await push.observe(1, _state("IDLE", progress=0, remaining=0))
         await push.observe(1, _state("RUNNING", progress=1, remaining=90))
     assert any("relay answered HTTP 410" in r.getMessage() for r in caplog.records)
+
+
+def test_progress_alone_moves_the_lock_screen_percentage_even_when_the_finish_time_holds():
+    """The percentage on the lock screen is read off the timeline when iOS redraws; only an update redraws it."""
+    push = LiveActivityPush()
+    eta = 1_000_000_000
+    push._sent[(1, 1)] = la._Sent("printing", eta, 10, 0)
+    assert not push.should_send(1, 1, "printing", eta, 11, 120), "one percent is not worth a push"
+    assert not push.should_send(1, 1, "printing", eta + 30_000, 14, 30), "too soon after the last one"
+    assert push.should_send(1, 1, "printing", eta, 12, 120), "finish time unchanged, progress moved"
+    assert push.should_send(1, 1, "printing", eta + 10_000, 40, 3600)
+
+
+@pytest.mark.asyncio
+async def test_a_running_print_gets_routine_updates_as_progress_advances(monkeypatch):
+    push, client = _push_with_starter(monkeypatch, regs=[(7, REG)])
+    await push.observe(1, _state("RUNNING", progress=10, remaining=90))
+    first = client.post.call_count
+    await push.observe(1, _state("RUNNING", progress=10.5, remaining=90))
+    assert client.post.call_count == first, "nothing new"
+    push._sent[(7, 1)].at -= 120  # time passes
+    await push.observe(1, _state("RUNNING", progress=13, remaining=90))
+    body = client.post.call_args.kwargs["json"]
+    assert client.post.call_count == first + 1
+    assert body["event"] == "update" and body["priority"] == 5
