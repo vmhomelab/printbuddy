@@ -2065,6 +2065,87 @@ describe('SettingsPage', () => {
         expect(receivedBody).toEqual({ external_camera_use_wallclock_timestamps: true });
       });
     });
+
+    it('reflects pending state and disables the wallclock toggle until save and refetch settle', async () => {
+      let persisted = false;
+      let patchCount = 0;
+      let resolvePatch: (() => void) | null = null;
+      let holdNextGet = false;
+      let resolveGet: (() => void) | null = null;
+      server.use(
+        http.get('/api/v1/printers/', async () => {
+          if (holdNextGet) {
+            holdNextGet = false;
+            await new Promise<void>((resolve) => {
+              resolveGet = resolve;
+            });
+          }
+          return HttpResponse.json([
+            {
+              ...mjpegPrinter,
+              external_camera_url: 'rtsp://192.168.1.61:8554/h3c',
+              external_camera_type: 'rtsp',
+              external_camera_use_wallclock_timestamps: persisted,
+            },
+          ]);
+        }),
+        http.patch('/api/v1/printers/7', async ({ request }) => {
+          patchCount += 1;
+          const body = (await request.json()) as { external_camera_use_wallclock_timestamps: boolean };
+          if (patchCount === 2) {
+            return new HttpResponse(null, { status: 500 });
+          }
+          await new Promise<void>((resolve) => {
+            resolvePatch = resolve;
+          });
+          persisted = body.external_camera_use_wallclock_timestamps;
+          holdNextGet = true;
+          return HttpResponse.json({
+            ...mjpegPrinter,
+            external_camera_url: 'rtsp://192.168.1.61:8554/h3c',
+            external_camera_type: 'rtsp',
+            external_camera_use_wallclock_timestamps: persisted,
+          });
+        }),
+      );
+
+      render(<SettingsPage />);
+      await openCameraFields();
+
+      const checkbox = await waitFor(() =>
+        screen.getByLabelText(/Use wallclock as timestamps/i),
+      );
+      const user = userEvent.setup();
+
+      await user.click(checkbox);
+      await waitFor(() => {
+        expect(checkbox).toBeChecked();
+        expect(checkbox).toBeDisabled();
+      });
+      await user.click(checkbox);
+      expect(patchCount).toBe(1);
+
+      resolvePatch?.();
+      await waitFor(() => {
+        expect(resolveGet).not.toBeNull();
+      });
+      expect(checkbox).toBeChecked();
+      expect(checkbox).toBeDisabled();
+
+      resolveGet?.();
+      await waitFor(() => {
+        expect(checkbox).not.toBeDisabled();
+        expect(checkbox).toBeChecked();
+      });
+
+      // Failed toggle reverts to persisted value and re-enables.
+      await user.click(checkbox);
+      await waitFor(() => {
+        expect(patchCount).toBe(2);
+        expect(checkbox).not.toBeDisabled();
+        expect(checkbox).toBeChecked();
+      });
+    });
   });
 
   describe('filament settings', () => {

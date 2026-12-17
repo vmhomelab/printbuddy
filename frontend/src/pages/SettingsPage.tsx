@@ -1345,15 +1345,27 @@ export function SettingsPage() {
     },
   });
 
+  const [pendingWallclockTimestamps, setPendingWallclockTimestamps] = useState<Record<number, boolean>>({});
+
   const updatePrinterMutation = useMutation({
     mutationFn: ({ id, data }: { id: number; data: Partial<{ external_camera_url: string | null; external_camera_type: string | null; external_camera_enabled: boolean; external_camera_snapshot_url: string | null; external_camera_use_wallclock_timestamps: boolean; camera_rotation: number; camera_light_auto: boolean }> }) =>
       api.updatePrinter(id, data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['printers'] });
       showToast(t('settings.toast.cameraSettingsSaved'), 'success');
+      return queryClient.invalidateQueries({ queryKey: ['printers'] });
     },
     onError: (error: Error) => {
       showToast(`Failed to update printer: ${error.message}`, 'error');
+    },
+    onSettled: (_data, _error, variables) => {
+      if (variables.data.external_camera_use_wallclock_timestamps !== undefined) {
+        setPendingWallclockTimestamps((prev) => {
+          if (!(variables.id in prev)) return prev;
+          const next = { ...prev };
+          delete next[variables.id];
+          return next;
+        });
+      }
     },
   });
 
@@ -1844,7 +1856,11 @@ export function SettingsPage() {
     if (updates.enabled !== undefined) data.external_camera_enabled = updates.enabled;
     if (updates.rotation !== undefined) data.camera_rotation = updates.rotation;
     if (updates.lightAuto !== undefined) data.camera_light_auto = updates.lightAuto;
-    if (updates.useWallclockTimestamps !== undefined) data.external_camera_use_wallclock_timestamps = updates.useWallclockTimestamps;
+    const { useWallclockTimestamps } = updates;
+    if (useWallclockTimestamps !== undefined) {
+      data.external_camera_use_wallclock_timestamps = useWallclockTimestamps;
+      setPendingWallclockTimestamps((prev) => ({ ...prev, [printerId]: useWallclockTimestamps }));
+    }
     updatePrinterMutation.mutate({ id: printerId, data });
   };
 
@@ -5038,12 +5054,15 @@ export function SettingsPage() {
                             )}
                             {printer.external_camera_type === 'rtsp' && (
                               <div className="flex items-center gap-2 pt-1 text-xs text-bambu-gray">
-                                <label className="flex items-center gap-2 cursor-pointer">
+                                <label
+                                  className={`flex items-center gap-2 ${pendingWallclockTimestamps[printer.id] !== undefined ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}
+                                >
                                   <input
                                     type="checkbox"
-                                    checked={Boolean(printer.external_camera_use_wallclock_timestamps)}
+                                    checked={pendingWallclockTimestamps[printer.id] ?? Boolean(printer.external_camera_use_wallclock_timestamps)}
+                                    disabled={pendingWallclockTimestamps[printer.id] !== undefined}
                                     onChange={(e) => handleUpdatePrinterCamera(printer.id, { useWallclockTimestamps: e.target.checked })}
-                                    className="w-3.5 h-3.5 rounded border-bambu-dark-tertiary bg-bambu-dark-secondary accent-bambu-green"
+                                    className="w-3.5 h-3.5 rounded border-bambu-dark-tertiary bg-bambu-dark-secondary accent-bambu-green disabled:cursor-not-allowed"
                                   />
                                   <span>{t('settings.cameraUseWallclockTimestamps', 'Use wallclock as timestamps')}</span>
                                 </label>
