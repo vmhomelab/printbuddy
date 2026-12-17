@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Loader2, Save, Search, SlidersHorizontal, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../api/client';
 import type { HASelectEntity, Printer, PrinterHASelect } from '../api/client';
 import { Button } from './Button';
+import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 
 interface Props {
@@ -24,8 +25,13 @@ function formatOptionsPreview(options: string[]): string {
 export function HASelectModal({ select, printers, onClose }: Props) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
+  const { hasPermission } = useAuth();
   const { showToast } = useToast();
+  const idPrefix = useId();
+  const mountedRef = useRef(true);
   const isEditing = !!select;
+  const canSave = isEditing ? hasPermission('smart_plugs:update') : hasPermission('smart_plugs:create');
+  const canDelete = hasPermission('smart_plugs:delete');
 
   const [printerId, setPrinterId] = useState<number | ''>(select?.printer_id ?? printers[0]?.id ?? '');
   const [entityId, setEntityId] = useState(select?.entity_id ?? '');
@@ -36,12 +42,11 @@ export function HASelectModal({ select, printers, onClose }: Props) {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, []);
 
   const { data: settings } = useQuery({
     queryKey: ['settings'],
@@ -92,9 +97,11 @@ export function HASelectModal({ select, printers, onClose }: Props) {
     onSuccess: () => {
       invalidate();
       showToast(isEditing ? t('haSelects.toast.updated') : t('haSelects.toast.created'), 'success');
-      onClose();
+      if (mountedRef.current) onClose();
     },
-    onError: (err: Error) => setError(err.message),
+    onError: (err: Error) => {
+      if (mountedRef.current) setError(err.message);
+    },
   });
 
   const deleteMutation = useMutation({
@@ -102,13 +109,26 @@ export function HASelectModal({ select, printers, onClose }: Props) {
     onSuccess: () => {
       invalidate();
       showToast(t('haSelects.toast.deleted'), 'success');
-      onClose();
+      if (mountedRef.current) onClose();
     },
-    onError: (err: Error) => setError(err.message),
+    onError: (err: Error) => {
+      if (mountedRef.current) setError(err.message);
+    },
   });
+
+  const isPending = saveMutation.isPending || deleteMutation.isPending;
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isPending) onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isPending, onClose]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canSave || isPending) return;
     setError(null);
     if (!entityId) return setError(t('haSelects.error.pickEntity'));
     if (!name.trim()) return setError(t('haSelects.error.nameRequired'));
@@ -116,10 +136,11 @@ export function HASelectModal({ select, printers, onClose }: Props) {
     saveMutation.mutate();
   };
 
-  const isPending = saveMutation.isPending || deleteMutation.isPending;
-
   return (
-    <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4" onClick={onClose}>
+    <div
+      className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4"
+      onClick={isPending ? undefined : onClose}
+    >
       <div
         className="bg-bambu-dark-secondary rounded-xl border border-bambu-dark-tertiary w-full max-w-lg max-h-[90vh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
@@ -136,8 +157,9 @@ export function HASelectModal({ select, printers, onClose }: Props) {
           <button
             type="button"
             onClick={onClose}
+            disabled={isPending}
             aria-label={t('common.close')}
-            className="text-bambu-gray hover:text-white transition-colors"
+            className="text-bambu-gray hover:text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <X className="w-5 h-5" />
           </button>
@@ -152,11 +174,15 @@ export function HASelectModal({ select, printers, onClose }: Props) {
 
           {!isEditing && (
             <div>
-              <label className="block text-sm text-bambu-gray mb-1">{t('haSelects.printer')}</label>
+              <label htmlFor={`${idPrefix}-printer`} className="block text-sm text-bambu-gray mb-1">
+                {t('haSelects.printer')}
+              </label>
               <select
+                id={`${idPrefix}-printer`}
                 value={printerId}
+                disabled={!canSave || isPending}
                 onChange={(e) => setPrinterId(e.target.value === '' ? '' : Number(e.target.value))}
-                className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white"
+                className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {printers.map((p) => (
                   <option key={p.id} value={p.id}>
@@ -195,7 +221,7 @@ export function HASelectModal({ select, printers, onClose }: Props) {
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder={t('haSelects.searchPlaceholder')}
-                disabled={!haConfigured}
+                disabled={!haConfigured || !canSave || isPending}
                 className="w-full pl-9 pr-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white disabled:opacity-50 disabled:cursor-not-allowed"
               />
             </div>
@@ -224,8 +250,9 @@ export function HASelectModal({ select, printers, onClose }: Props) {
                     <button
                       key={entity.entity_id}
                       type="button"
+                      disabled={!canSave || isPending}
                       onClick={() => pickEntity(entity)}
-                      className={`w-full text-left px-3 py-2 text-sm transition-colors ${
+                      className={`w-full text-left px-3 py-2 text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
                         entity.entity_id === entityId
                           ? 'bg-bambu-green/20 text-bambu-green'
                           : 'text-white hover:bg-bambu-dark'
@@ -251,13 +278,17 @@ export function HASelectModal({ select, printers, onClose }: Props) {
           </div>
 
           <div>
-            <label className="block text-sm text-bambu-gray mb-1">{t('haSelects.name')}</label>
+            <label htmlFor={`${idPrefix}-name`} className="block text-sm text-bambu-gray mb-1">
+              {t('haSelects.name')}
+            </label>
             <input
+              id={`${idPrefix}-name`}
               type="text"
               maxLength={100}
               value={name}
+              disabled={!canSave || isPending}
               onChange={(e) => setName(e.target.value)}
-              className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white"
+              className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white disabled:opacity-50 disabled:cursor-not-allowed"
             />
           </div>
 
@@ -265,8 +296,9 @@ export function HASelectModal({ select, printers, onClose }: Props) {
             <input
               type="checkbox"
               checked={showOnCard}
+              disabled={!canSave || isPending}
               onChange={(e) => setShowOnCard(e.target.checked)}
-              className="w-4 h-4 accent-bambu-green"
+              className="w-4 h-4 accent-bambu-green disabled:opacity-50 disabled:cursor-not-allowed"
             />
             <span className="text-sm text-white">{t('haSelects.showOnCard')}</span>
           </label>
@@ -275,8 +307,9 @@ export function HASelectModal({ select, printers, onClose }: Props) {
             <input
               type="checkbox"
               checked={showInCamera}
+              disabled={!canSave || isPending}
               onChange={(e) => setShowInCamera(e.target.checked)}
-              className="w-4 h-4 mt-0.5 accent-bambu-green"
+              className="w-4 h-4 mt-0.5 accent-bambu-green disabled:opacity-50 disabled:cursor-not-allowed"
             />
             <span>
               <span className="block text-sm text-white">{t('haSelects.showInCamera')}</span>
@@ -286,7 +319,14 @@ export function HASelectModal({ select, printers, onClose }: Props) {
 
           <div className="flex items-center justify-between pt-2">
             {isEditing ? (
-              <Button type="button" variant="danger" onClick={() => deleteMutation.mutate()} disabled={isPending}>
+              <Button
+                type="button"
+                variant="danger"
+                onClick={() => {
+                  if (canDelete) deleteMutation.mutate();
+                }}
+                disabled={isPending || !canDelete}
+              >
                 {t('common.delete')}
               </Button>
             ) : (
@@ -296,7 +336,7 @@ export function HASelectModal({ select, printers, onClose }: Props) {
               <Button type="button" variant="secondary" onClick={onClose} disabled={isPending}>
                 {t('common.cancel')}
               </Button>
-              <Button type="submit" disabled={isPending || (!haConfigured && !isEditing)}>
+              <Button type="submit" disabled={isPending || !canSave || (!haConfigured && !isEditing)}>
                 {isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
                 {t('common.save')}
               </Button>

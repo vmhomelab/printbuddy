@@ -4291,7 +4291,7 @@ export function SettingsPage() {
                           <Button
                             size="sm"
                             variant="secondary"
-                            disabled={!hasPermission('smart_plugs:update')}
+                            disabled={!hasPermission('smart_plugs:update') && !hasPermission('smart_plugs:delete')}
                             onClick={() => {
                               setEditingHASelect(item);
                               setShowHASelectModal(true);

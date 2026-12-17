@@ -280,3 +280,72 @@ class TestStatesBulkAndChoose:
 
         remaining = (await db_session.execute(sa_select(PrinterHASelect))).scalars().all()
         assert remaining == []
+
+    async def test_create_and_patch_survive_refresh_persistence_failure(
+        self, async_client: AsyncClient, printer_factory
+    ):
+        printer = await printer_factory()
+
+        async def broken_refresh(db, item):
+            item.last_state = "uncommitted"
+            await db.rollback()
+            db.expire(item)
+            raise RuntimeError("transient db error")
+
+        with patch.object(ha_select_manager, "refresh_one", side_effect=broken_refresh):
+            created = await async_client.post("/api/v1/ha-selects/", json={**LENS, "printer_id": printer.id})
+            assert created.status_code == 200
+            body = created.json()
+            assert body["entity_id"] == LENS["entity_id"]
+            assert body["last_state"] is None
+
+            patched = await async_client.patch(
+                f"/api/v1/ha-selects/{body['id']}",
+                json={"entity_id": "input_select.exhaust_mode"},
+            )
+            assert patched.status_code == 200
+            assert patched.json()["entity_id"] == "input_select.exhaust_mode"
+            assert patched.json()["last_state"] is None
+
+    async def test_choose_option_rejects_stale_rebind_and_delete(self, async_client: AsyncClient, printer_factory):
+        printer = await printer_factory()
+        created = (await async_client.post("/api/v1/ha-selects/", json={**LENS, "printer_id": printer.id})).json()
+        select_id = created["id"]
+        ha_select_manager._readings[select_id] = SelectReading(
+            state="main", options=["main", "birdseye"], reachable=True
+        )
+
+        async def rebind_mid_select(_entity_id: str, _option: str) -> bool:
+            with patch.object(ha_select_manager, "refresh_one", AsyncMock(return_value=SelectReading(state=None))):
+                resp = await async_client.patch(
+                    f"/api/v1/ha-selects/{select_id}",
+                    json={"entity_id": "select.other_entity"},
+                )
+                assert resp.status_code == 200
+            return True
+
+        with (
+            patch.object(ha_select_manager, "configure", AsyncMock(return_value=True)),
+            patch.object(homeassistant_service, "select_option", side_effect=rebind_mid_select),
+        ):
+            rebound = await async_client.post(f"/api/v1/ha-selects/{select_id}/select", json={"option": "birdseye"})
+            assert rebound.status_code == 409
+        fetched = (await async_client.get(f"/api/v1/ha-selects/{select_id}")).json()
+        assert fetched["entity_id"] == "select.other_entity"
+        assert fetched["last_state"] is None
+        assert ha_select_manager.get_reading(select_id) is None
+
+        ha_select_manager._readings[select_id] = SelectReading(state="off", options=["off", "on"], reachable=True)
+
+        async def delete_mid_select(_entity_id: str, _option: str) -> bool:
+            resp = await async_client.delete(f"/api/v1/ha-selects/{select_id}")
+            assert resp.status_code == 200
+            return True
+
+        with (
+            patch.object(ha_select_manager, "configure", AsyncMock(return_value=True)),
+            patch.object(homeassistant_service, "select_option", side_effect=delete_mid_select),
+        ):
+            deleted = await async_client.post(f"/api/v1/ha-selects/{select_id}/select", json={"option": "on"})
+            assert deleted.status_code == 404
+        assert ha_select_manager.get_reading(select_id) is None

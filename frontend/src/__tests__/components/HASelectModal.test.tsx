@@ -2,6 +2,26 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+const deniedPermissions = new Set<string>();
+const mockUseAuth = {
+  user: { id: 1, username: 'operator', permissions: [] as string[] },
+  authEnabled: true,
+  loading: false,
+  isAdmin: false,
+  login: vi.fn(),
+  loginWithToken: vi.fn(),
+  logout: vi.fn(),
+  refreshAuth: vi.fn(),
+  hasPermission: vi.fn((permission: string) => !deniedPermissions.has(permission)),
+  hasAnyPermission: vi.fn((...perms: string[]) => perms.some((p) => !deniedPermissions.has(p))),
+  canModify: vi.fn(() => true),
+};
+
+vi.mock('../../contexts/AuthContext', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../contexts/AuthContext')>();
+  return { ...actual, useAuth: () => mockUseAuth };
+});
+
 vi.mock('../../api/client', async () => {
   const actual = await vi.importActual<typeof import('../../api/client')>('../../api/client');
   return {
@@ -41,6 +61,8 @@ function settings(overrides = {}) {
 
 describe('HASelectModal', () => {
   beforeEach(() => {
+    deniedPermissions.clear();
+    mockUseAuth.hasPermission.mockClear();
     getSettings.mockReset();
     getEntities.mockReset();
     createHASelect.mockReset();
@@ -143,5 +165,87 @@ describe('HASelectModal', () => {
 
     await user.click(screen.getByRole('button', { name: /Delete/i }));
     await waitFor(() => expect(deleteHASelect).toHaveBeenCalledWith(5));
+  });
+
+  it('associates printer and display-name labels with their controls', async () => {
+    getSettings.mockResolvedValue(settings());
+    render(<HASelectModal printers={PRINTERS} onClose={vi.fn()} />);
+
+    const printerSelect = await screen.findByLabelText(/^Printer$/i);
+    const nameInput = screen.getByLabelText(/^Display name$/i);
+    expect(printerSelect.tagName).toBe('SELECT');
+    expect(nameInput.tagName).toBe('INPUT');
+  });
+
+  it('separates Save and Delete button permissions when editing', async () => {
+    getSettings.mockResolvedValue(settings());
+    const existing: PrinterHASelect = {
+      id: 5,
+      printer_id: 2,
+      name: 'Camera Lens',
+      entity_id: 'select.office_h3c_live_view_camera',
+      show_on_printer_card: true,
+      show_in_camera_view: false,
+      sort_order: 0,
+      last_state: 'main',
+      last_options: ['main', 'birdseye'],
+      last_changed: null,
+      last_checked: null,
+      created_at: '2026-12-16T00:00:00',
+      updated_at: '2026-12-16T00:00:00',
+    };
+
+    deniedPermissions.add('smart_plugs:delete');
+    const { unmount } = render(<HASelectModal select={existing} printers={PRINTERS} onClose={vi.fn()} />);
+    expect(await screen.findByRole('button', { name: /Save/i })).not.toBeDisabled();
+    expect(screen.getByRole('button', { name: /Delete/i })).toBeDisabled();
+    unmount();
+
+    deniedPermissions.clear();
+    deniedPermissions.add('smart_plugs:update');
+    render(<HASelectModal select={existing} printers={PRINTERS} onClose={vi.fn()} />);
+    expect(await screen.findByRole('button', { name: /Save/i })).toBeDisabled();
+    expect(screen.getByLabelText(/^Display name$/i)).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Delete/i })).not.toBeDisabled();
+  });
+
+  it('blocks dismiss while pending and does not call onClose after unmount', async () => {
+    getSettings.mockResolvedValue(settings({ ha_enabled: false }));
+    const existing: PrinterHASelect = {
+      id: 5,
+      printer_id: 2,
+      name: 'Camera Lens',
+      entity_id: 'select.office_h3c_live_view_camera',
+      show_on_printer_card: true,
+      show_in_camera_view: false,
+      sort_order: 0,
+      last_state: 'main',
+      last_options: ['main', 'birdseye'],
+      last_changed: null,
+      last_checked: null,
+      created_at: '2026-12-16T00:00:00',
+      updated_at: '2026-12-16T00:00:00',
+    };
+    let resolveUpdate: ((val: PrinterHASelect) => void) | null = null;
+    updateHASelect.mockImplementation(
+      () => new Promise<PrinterHASelect>((resolve) => {
+        resolveUpdate = resolve;
+      })
+    );
+    const onClose = vi.fn();
+
+    const { unmount } = render(<HASelectModal select={existing} printers={PRINTERS} onClose={onClose} />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: /Save/i }));
+    await waitFor(() => expect(resolveUpdate).not.toBeNull());
+
+    await user.keyboard('{Escape}');
+    expect(screen.getByRole('button', { name: /Close/i })).toBeDisabled();
+    expect(onClose).not.toHaveBeenCalled();
+
+    unmount();
+    resolveUpdate!(existing);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(onClose).not.toHaveBeenCalled();
   });
 });

@@ -49,12 +49,21 @@ _HA_NOT_CONFIGURED = (
 )
 
 
-async def _refresh_quietly(item: PrinterHASelect, db: AsyncSession) -> None:
+async def _refresh_quietly(item: PrinterHASelect, db: AsyncSession) -> PrinterHASelect | PrinterHASelectResponse:
     """Take a first reading without failing the create/update that preceded it."""
+    fallback = PrinterHASelectResponse.model_validate(item)
     try:
         await ha_select_manager.refresh_one(db, item)
+        return item
     except Exception as e:
-        logger.warning("Could not read %s right after saving it: %s", item.entity_id, e)
+        logger.warning("Could not read %s right after saving it: %s", fallback.entity_id, e)
+        try:
+            await db.rollback()
+        except Exception as rollback_err:
+            logger.warning(
+                "Failed to roll back session after refresh error for %s: %s", fallback.entity_id, rollback_err
+            )
+        return fallback
 
 
 async def _load_select(db: AsyncSession, select_id: int, printer_scope: PrinterScope) -> PrinterHASelect:
@@ -187,8 +196,7 @@ async def create_ha_select(
     await db.refresh(item)
     logger.info("Bound HA select %s to printer %s as '%s'", item.entity_id, item.printer_id, item.name)
 
-    await _refresh_quietly(item, db)
-    return item
+    return await _refresh_quietly(item, db)
 
 
 @router.get("/{select_id}", response_model=PrinterHASelectResponse)
@@ -243,7 +251,7 @@ async def update_ha_select(
 
     if entity_changed:
         ha_select_manager.forget(item.id)
-        await _refresh_quietly(item, db)
+        return await _refresh_quietly(item, db)
     return item
 
 
@@ -286,8 +294,16 @@ async def choose_ha_select_option(
     if body.option not in reading.options:
         raise HTTPException(422, f"Option '{body.option}' is not valid for {item.entity_id}")
 
-    if not await homeassistant_service.select_option(item.entity_id, body.option):
-        raise HTTPException(503, f"Failed to set {item.entity_id} in Home Assistant")
+    entity_id = item.entity_id
+    if not await homeassistant_service.select_option(entity_id, body.option):
+        raise HTTPException(503, f"Failed to set {entity_id} in Home Assistant")
 
-    await ha_select_manager.record_selection(db, item, body.option, reading.options)
+    recorded = await ha_select_manager.record_selection(
+        db, item, body.option, reading.options, expected_entity_id=entity_id
+    )
+    if recorded is None:
+        current = await db.get(PrinterHASelect, select_id, populate_existing=True)
+        if current is None:
+            raise HTTPException(404, "Select not found")
+        raise HTTPException(409, "Select entity was changed while applying option")
     return _state(item)

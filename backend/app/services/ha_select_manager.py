@@ -59,6 +59,7 @@ class HASelectManager:
     def __init__(self):
         self._task: asyncio.Task | None = None
         self._poll_lock = asyncio.Lock()
+        self._write_lock = asyncio.Lock()
         self._readings: dict[int, SelectReading] = {}
         # Monotonic per-row version incremented by forget(), refresh_one(), and
         # record_selection() so a slow in-flight poll_once() cannot overwrite a
@@ -144,9 +145,10 @@ class HASelectManager:
 
             versions = {item.id: self._versions.get(item.id, 0) for item in items}
             if not await self.configure(db):
-                for item in items:
-                    if self._versions.get(item.id, 0) == versions[item.id]:
-                        self._readings[item.id] = SelectReading(state=None, options=[], reachable=False)
+                async with self._write_lock:
+                    for item in items:
+                        if self._versions.get(item.id, 0) == versions[item.id]:
+                            self._readings[item.id] = SelectReading(state=None, options=[], reachable=False)
                 return
 
             states = await homeassistant_service.fetch_states(sorted({item.entity_id for item in items}))
@@ -157,20 +159,27 @@ class HASelectManager:
         version = self._bump(item.id)
         if not await self.configure(db):
             reading = SelectReading(state=None, options=[], reachable=False)
-            if self._versions.get(item.id) == version:
-                self._readings[item.id] = reading
+            async with self._write_lock:
+                if self._versions.get(item.id) == version:
+                    # Bump again so a poll that captured ``version`` mid-refresh cannot overwrite this.
+                    self._bump(item.id)
+                    self._readings[item.id] = reading
             return reading
 
         states = await homeassistant_service.fetch_states([item.entity_id])
         reading = evaluate_select(states.get(item.entity_id))
-        if self._versions.get(item.id) != version:
-            return self._readings.get(item.id, reading)
+        async with self._write_lock:
+            if self._versions.get(item.id) != version:
+                return self._readings.get(item.id, reading)
 
-        self._readings[item.id] = reading
-        self._apply_to_row(item, reading, utcnow_naive())
-        await db.commit()
-        await db.refresh(item)
-        return reading
+            self._apply_to_row(item, reading, utcnow_naive())
+            await db.commit()
+            await db.refresh(item)
+            if self._versions.get(item.id) == version:
+                # Bump again so a poll that captured ``version`` mid-refresh skips this row.
+                self._bump(item.id)
+                self._readings[item.id] = reading
+            return self._readings.get(item.id, reading)
 
     async def record_selection(
         self,
@@ -178,21 +187,32 @@ class HASelectManager:
         item: PrinterHASelect,
         option: str,
         options: list[str],
-    ) -> SelectReading:
+        *,
+        expected_entity_id: str | None = None,
+    ) -> SelectReading | None:
         """Persist a just-accepted option immediately after ``select_option`` succeeds.
 
         Async-backed HA entities (such as MQTT camera-lens selectors) can take
         a moment to echo the new state back to HA; updating the cache and DB
         immediately avoids flashing the old option before the next poll tick
-        reconciles.
+        reconciles. Returns ``None`` if the binding was deleted or rebound to a
+        different entity while ``select_option`` was in flight.
         """
-        self._bump(item.id)
+        select_id = item.id
         reading = SelectReading(state=option, options=list(options), reachable=True)
-        self._readings[item.id] = reading
-        self._apply_to_row(item, reading, utcnow_naive())
-        await db.commit()
-        await db.refresh(item)
-        return reading
+        async with self._write_lock:
+            # Drop any snapshot opened before a concurrent PATCH/DELETE committed.
+            await db.rollback()
+            current = await db.get(PrinterHASelect, select_id, populate_existing=True)
+            if current is None or (expected_entity_id is not None and current.entity_id != expected_entity_id):
+                return None
+            version = self._bump(select_id)
+            self._apply_to_row(current, reading, utcnow_naive())
+            await db.commit()
+            await db.refresh(current)
+            if self._versions.get(select_id) == version:
+                self._readings[select_id] = reading
+            return reading
 
     @staticmethod
     def _apply_to_row(item: PrinterHASelect, reading: SelectReading, now) -> None:
@@ -214,16 +234,19 @@ class HASelectManager:
     ):
         """Fold poll results into the cache and DB, skipping rows superseded mid-poll."""
         now = utcnow_naive()
-        changed = False
-        for item in items:
-            if self._versions.get(item.id, 0) != versions.get(item.id, 0):
-                continue
-            reading = evaluate_select(states.get(item.entity_id))
-            self._readings[item.id] = reading
-            self._apply_to_row(item, reading, now)
-            changed = True
-        if changed:
-            await db.commit()
+        async with self._write_lock:
+            updated: list[tuple[int, SelectReading]] = []
+            for item in items:
+                if self._versions.get(item.id, 0) != versions.get(item.id, 0):
+                    continue
+                reading = evaluate_select(states.get(item.entity_id))
+                self._apply_to_row(item, reading, now)
+                updated.append((item.id, reading))
+            if updated:
+                await db.commit()
+                for select_id, reading in updated:
+                    if self._versions.get(select_id, 0) == versions.get(select_id, 0):
+                        self._readings[select_id] = reading
 
 
 ha_select_manager = HASelectManager()

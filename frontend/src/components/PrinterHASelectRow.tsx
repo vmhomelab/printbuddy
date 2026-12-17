@@ -167,7 +167,7 @@ export function CameraHASelectControls({ printerId, compact = false }: CameraPro
   if (!selects?.length) return null;
 
   return (
-    <div className="flex items-center gap-1 no-drag">
+    <div className={`flex items-center gap-1 no-drag ${compact ? 'min-w-0 overflow-x-auto' : ''}`}>
       {selects.map((item) => {
         const isPending = pendingIds.has(item.id);
         const disabled = !canControl || !item.reachable || item.options.length === 0 || isPending;
@@ -186,7 +186,7 @@ export function CameraHASelectControls({ printerId, compact = false }: CameraPro
             onTouchStart={(e) => e.stopPropagation()}
             onChange={(e) => handleChange(item, e.target.value)}
             className={`bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded text-xs text-white focus:outline-none focus:border-bambu-green disabled:opacity-50 disabled:cursor-not-allowed truncate ${
-              compact ? 'px-1.5 py-0.5 max-w-[110px]' : 'px-2 py-1 max-w-[160px]'
+              compact ? 'px-1.5 py-0.5 max-w-[110px] shrink-0' : 'px-2 py-1 max-w-[160px]'
             }`}
           >
             {showPlaceholder && (

@@ -132,6 +132,133 @@ class TestHASelectManager:
 
         assert events == ["poll", "sleep:15", "poll", "sleep:15"]
 
+    @pytest.mark.asyncio
+    async def test_overlapping_poll_cannot_overwrite_completed_refresh(self):
+        manager = HASelectManager()
+        refresh_item = SimpleNamespace(
+            id=1, entity_id="select.lens", last_state=None, last_options=None, last_changed=None, last_checked=None
+        )
+        poll_item = SimpleNamespace(
+            id=1, entity_id="select.lens", last_state=None, last_options=None, last_changed=None, last_checked=None
+        )
+        fetch_started = asyncio.Event()
+        release_refresh = asyncio.Event()
+
+        async def fake_fetch(_entity_ids):
+            fetch_started.set()
+            await release_refresh.wait()
+            return {"select.lens": {"state": "birdseye", "attributes": {"options": ["main", "birdseye"]}}}
+
+        refresh_db = AsyncMock()
+        poll_db = AsyncMock()
+        with (
+            patch.object(manager, "configure", AsyncMock(return_value=True)),
+            patch("backend.app.services.ha_select_manager.homeassistant_service.fetch_states", side_effect=fake_fetch),
+        ):
+            refresh_task = asyncio.create_task(manager.refresh_one(refresh_db, refresh_item))  # type: ignore[arg-type]
+            await fetch_started.wait()
+            # Poll begins while refresh_one is awaiting HA and captures the refresh's initial version.
+            captured_versions = {1: manager._versions[1]}
+            release_refresh.set()
+            await refresh_task
+
+        await manager._apply(
+            poll_db,
+            [poll_item],  # type: ignore[list-item]
+            {"select.lens": {"state": "main", "attributes": {"options": ["main", "birdseye"]}}},
+            captured_versions,
+        )
+
+        assert manager.get_reading(1) == SelectReading(state="birdseye", options=["main", "birdseye"], reachable=True)
+        assert poll_item.last_state is None
+        poll_db.commit.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_apply_does_not_publish_if_forgotten_during_commit_or_commit_fails(self):
+        manager = HASelectManager()
+        item = SimpleNamespace(
+            id=1, entity_id="select.lens", last_state=None, last_options=None, last_changed=None, last_checked=None
+        )
+
+        failing_db = AsyncMock()
+        failing_db.commit.side_effect = RuntimeError("db locked")
+        with pytest.raises(RuntimeError, match="db locked"):
+            await manager._apply(
+                failing_db,
+                [item],  # type: ignore[list-item]
+                {"select.lens": {"state": "main", "attributes": {"options": ["main"]}}},
+                {1: 0},
+            )
+        assert manager.get_reading(1) is None
+
+        forgetting_db = AsyncMock()
+
+        async def forget_on_commit():
+            manager.forget(1)
+
+        forgetting_db.commit.side_effect = forget_on_commit
+        await manager._apply(
+            forgetting_db,
+            [item],  # type: ignore[list-item]
+            {"select.lens": {"state": "main", "attributes": {"options": ["main"]}}},
+            {1: 0},
+        )
+        assert manager.get_reading(1) is None
+
+    @pytest.mark.asyncio
+    async def test_apply_and_record_selection_serialize_commits(self):
+        manager = HASelectManager()
+        poll_item = SimpleNamespace(
+            id=1, entity_id="select.lens", last_state=None, last_options=None, last_changed=None, last_checked=None
+        )
+        sel_item = SimpleNamespace(
+            id=1,
+            entity_id="select.lens",
+            last_state="main",
+            last_options=["main", "birdseye"],
+            last_changed=None,
+            last_checked=None,
+        )
+        poll_commit_entered = asyncio.Event()
+        release_poll_commit = asyncio.Event()
+        record_commit_started = asyncio.Event()
+
+        poll_db = AsyncMock()
+
+        async def slow_poll_commit():
+            poll_commit_entered.set()
+            await release_poll_commit.wait()
+
+        poll_db.commit.side_effect = slow_poll_commit
+
+        sel_db = AsyncMock()
+        sel_db.get.return_value = sel_item
+
+        async def record_commit():
+            record_commit_started.set()
+
+        sel_db.commit.side_effect = record_commit
+
+        poll_task = asyncio.create_task(
+            manager._apply(
+                poll_db,
+                [poll_item],  # type: ignore[list-item]
+                {"select.lens": {"state": "main", "attributes": {"options": ["main", "birdseye"]}}},
+                {1: 0},
+            )
+        )
+        await poll_commit_entered.wait()
+
+        record_task = asyncio.create_task(
+            manager.record_selection(sel_db, sel_item, "birdseye", ["main", "birdseye"])  # type: ignore[arg-type]
+        )
+        await asyncio.sleep(0)
+        assert not record_commit_started.is_set()
+
+        release_poll_commit.set()
+        await asyncio.gather(poll_task, record_task)
+        assert manager.get_reading(1) == SelectReading(state="birdseye", options=["main", "birdseye"], reachable=True)
+
 
 class TestHomeAssistantSelectClient:
     @pytest.mark.asyncio
