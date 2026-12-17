@@ -129,6 +129,11 @@ const bulkHandlers = [
   }),
   http.get('*/api/v1/bulk/ha-sensor-readings', async ({ request }) =>
     asRecord(await fanOut(request, (id) => `/api/v1/ha-sensors/by-printer/${id}/readings`))),
+  http.get('*/api/v1/bulk/ha-select-states', async ({ request }) => {
+    const surface = new URL(request.url).searchParams.get('surface');
+    const qs = surface ? `?surface=${encodeURIComponent(surface)}` : '';
+    return asRecord(await fanOut(request, (id) => `/api/v1/ha-selects/by-printer/${id}/states${qs}`));
+  }),
   http.get('*/api/v1/bulk/firmware-updates', async ({ request }) =>
     asList(await fanOut(request, (id) => `/api/v1/firmware/updates/${id}`))),
   http.get('*/api/v1/bulk/printer-queues', async ({ request }) => {
@@ -547,6 +552,8 @@ export const handlers = [
   // Asked by the bulk mocks above for each id: without them the fan-out fails
   // and the client falls back to one request per printer.
   http.get('/api/v1/ha-sensors/by-printer/:id/readings', () => HttpResponse.json([])),
+  http.get('/api/v1/ha-selects/', () => HttpResponse.json([])),
+  http.get('/api/v1/ha-selects/by-printer/:id/states', () => HttpResponse.json([])),
   http.get('/api/v1/queue/', () => HttpResponse.json([])),
   http.get('/api/v1/spoolman/inventory/filaments', () => HttpResponse.json([])),
   http.get('/api/v1/spoolman/spools/linked', () => HttpResponse.json([])),

@@ -8,6 +8,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { ChamberLight } from './icons/ChamberLight';
 import { SkipObjectsModal, SkipObjectsIcon } from './SkipObjectsModal';
 import { CameraDiagnoseModal } from './CameraDiagnoseModal';
+import { CameraHASelectControls } from './PrinterHASelectRow';
 import { useStreamImgRef } from '../hooks/useStreamImgRef';
 import { useCommitted } from '../hooks/useCommitted';
 import { useCameraViewerId } from '../hooks/useCameraViewerId';
@@ -652,6 +653,7 @@ export function EmbeddedCameraViewer({ printerId, printerName, viewerIndex = 0, 
           <span className="truncate">{printer?.name || printerName}</span>
         </div>
         <div className="flex items-center gap-1 no-drag">
+          {!isMinimized && <CameraHASelectControls printerId={printerId} compact />}
           <button
             onClick={() => chamberLightMutation.mutate(!status?.chamber_light)}
             disabled={!status?.connected || chamberLightMutation.isPending || !hasPermission('printers:control')}

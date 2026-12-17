@@ -47,6 +47,7 @@ from backend.app.api.routes import (
     github_backup,
     groups,
     gyroidvault,
+    ha_selects,
     ha_sensors,
     inventory,
     kprofiles,
@@ -137,6 +138,7 @@ from backend.app.services.bambu_tunnel import download_internal_3mf_async
 from backend.app.services.camera_light import camera_light
 from backend.app.services.energy_plug import energy_plug_candidates, select_energy_reading
 from backend.app.services.github_backup import github_backup_service
+from backend.app.services.ha_select_manager import ha_select_manager
 from backend.app.services.ha_sensor_manager import ha_sensor_manager
 from backend.app.services.library_trash import library_trash_service
 from backend.app.services.local_backup import local_backup_service
@@ -13826,6 +13828,7 @@ async def lifespan(app: FastAPI):
 
     # Start the Home Assistant sensor poller (#1148)
     ha_sensor_manager.start()
+    ha_select_manager.start()
     location_ha_sensor_manager.start()
 
     # Resume any pending auto-offs that were interrupted by restart
@@ -13926,6 +13929,7 @@ async def lifespan(app: FastAPI):
     print_scheduler.stop()
     smart_plug_manager.stop_scheduler()
     ha_sensor_manager.stop()
+    ha_select_manager.stop()
     location_ha_sensor_manager.stop()
     notification_service.stop_digest_scheduler()
     notify_live_activity_service.stop_scheduler()
@@ -14575,6 +14579,7 @@ app.include_router(orca_cloud.router, prefix=app_settings.api_prefix)
 app.include_router(local_presets.router, prefix=app_settings.api_prefix)
 app.include_router(smart_plugs.router, prefix=app_settings.api_prefix)
 app.include_router(ha_sensors.router, prefix=app_settings.api_prefix)
+app.include_router(ha_selects.router, prefix=app_settings.api_prefix)
 app.include_router(location_ha_sensors.router, prefix=app_settings.api_prefix)
 app.include_router(print_log.router, prefix=app_settings.api_prefix)
 app.include_router(print_queue.router, prefix=app_settings.api_prefix)

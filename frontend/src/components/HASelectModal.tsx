@@ -1,0 +1,309 @@
+import { useEffect, useMemo, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Loader2, Save, Search, SlidersHorizontal, X } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { api } from '../api/client';
+import type { HASelectEntity, Printer, PrinterHASelect } from '../api/client';
+import { Button } from './Button';
+import { useToast } from '../contexts/ToastContext';
+
+interface Props {
+  select?: PrinterHASelect | null;
+  printers: Printer[];
+  onClose: () => void;
+}
+
+const MAX_PREVIEW_OPTIONS = 5;
+
+function formatOptionsPreview(options: string[]): string {
+  if (options.length === 0) return '';
+  if (options.length <= MAX_PREVIEW_OPTIONS) return options.join(', ');
+  return `${options.slice(0, MAX_PREVIEW_OPTIONS).join(', ')} (+${options.length - MAX_PREVIEW_OPTIONS})`;
+}
+
+export function HASelectModal({ select, printers, onClose }: Props) {
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  const { showToast } = useToast();
+  const isEditing = !!select;
+
+  const [printerId, setPrinterId] = useState<number | ''>(select?.printer_id ?? printers[0]?.id ?? '');
+  const [entityId, setEntityId] = useState(select?.entity_id ?? '');
+  const [name, setName] = useState(select?.name ?? '');
+  const [showOnCard, setShowOnCard] = useState(select?.show_on_printer_card ?? true);
+  const [showInCamera, setShowInCamera] = useState(select?.show_in_camera_view ?? false);
+  const [search, setSearch] = useState('');
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  const { data: settings } = useQuery({
+    queryKey: ['settings'],
+    queryFn: api.getSettings,
+  });
+  const haConfigured = !!(settings?.ha_enabled && settings?.ha_url && settings?.ha_token);
+
+  const { data: entities, isLoading: entitiesLoading, error: entitiesError } = useQuery({
+    queryKey: ['bindableHASelectEntities'],
+    queryFn: () => api.getBindableHASelectEntities(),
+    enabled: haConfigured,
+  });
+
+  const filtered = useMemo(() => {
+    const needle = search.trim().toLowerCase();
+    const all = entities ?? [];
+    if (!needle) return all;
+    return all.filter(
+      (e) =>
+        e.entity_id.toLowerCase().includes(needle) ||
+        e.friendly_name.toLowerCase().includes(needle) ||
+        e.options.some((opt) => opt.toLowerCase().includes(needle))
+    );
+  }, [entities, search]);
+
+  const pickEntity = (entity: HASelectEntity) => {
+    setEntityId(entity.entity_id);
+    if (!name.trim()) setName(entity.friendly_name.slice(0, 100));
+  };
+
+  const invalidate = () => {
+    queryClient.invalidateQueries({ queryKey: ['haSelects'] });
+    queryClient.invalidateQueries({ queryKey: ['haSelectStates'] });
+  };
+
+  const saveMutation = useMutation({
+    mutationFn: () => {
+      const payload = {
+        name: name.trim(),
+        entity_id: entityId,
+        show_on_printer_card: showOnCard,
+        show_in_camera_view: showInCamera,
+      };
+      return isEditing
+        ? api.updateHASelect(select.id, payload)
+        : api.createHASelect({ ...payload, printer_id: Number(printerId) });
+    },
+    onSuccess: () => {
+      invalidate();
+      showToast(isEditing ? t('haSelects.toast.updated') : t('haSelects.toast.created'), 'success');
+      onClose();
+    },
+    onError: (err: Error) => setError(err.message),
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: () => api.deleteHASelect(select!.id),
+    onSuccess: () => {
+      invalidate();
+      showToast(t('haSelects.toast.deleted'), 'success');
+      onClose();
+    },
+    onError: (err: Error) => setError(err.message),
+  });
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    if (!entityId) return setError(t('haSelects.error.pickEntity'));
+    if (!name.trim()) return setError(t('haSelects.error.nameRequired'));
+    if (printerId === '') return setError(t('haSelects.error.printerRequired'));
+    saveMutation.mutate();
+  };
+
+  const isPending = saveMutation.isPending || deleteMutation.isPending;
+
+  return (
+    <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4" onClick={onClose}>
+      <div
+        className="bg-bambu-dark-secondary rounded-xl border border-bambu-dark-tertiary w-full max-w-lg max-h-[90vh] overflow-y-auto"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between px-6 py-4 border-b border-bambu-dark-tertiary">
+          <div className="flex items-center gap-3">
+            <div className="p-2 rounded-full bg-bambu-green/20 text-bambu-green">
+              <SlidersHorizontal className="w-5 h-5" />
+            </div>
+            <h2 className="text-lg font-semibold text-white">
+              {isEditing ? t('haSelects.editTitle') : t('haSelects.addTitle')}
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={t('common.close')}
+            className="text-bambu-gray hover:text-white transition-colors"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="p-6 space-y-4">
+          {error && (
+            <div className="p-3 bg-red-100 dark:bg-red-500/20 border border-red-300 dark:border-red-500/50 rounded-lg text-sm text-red-700 dark:text-red-400">
+              {error}
+            </div>
+          )}
+
+          {!isEditing && (
+            <div>
+              <label className="block text-sm text-bambu-gray mb-1">{t('haSelects.printer')}</label>
+              <select
+                value={printerId}
+                onChange={(e) => setPrinterId(e.target.value === '' ? '' : Number(e.target.value))}
+                className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white"
+              >
+                {printers.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {!haConfigured && (
+            <div className="p-3 bg-yellow-100 dark:bg-yellow-500/20 border border-yellow-400 dark:border-yellow-500/50 rounded-lg text-sm text-yellow-700 dark:text-yellow-400">
+              {t('smartPlugs.haNotConfigured')}{' '}
+              <span className="font-medium">{t('smartPlugs.haSettingsPath')}</span>
+            </div>
+          )}
+
+          <div>
+            <label className={`block text-sm text-bambu-gray mb-1 ${haConfigured ? '' : 'opacity-50'}`}>
+              {t('haSelects.entity')}
+            </label>
+            {isEditing && entityId && (
+              <div className="mb-2 text-xs text-bambu-gray">
+                {t('haSelects.currentEntity')}: <span className="text-white font-mono">{entityId}</span>
+              </div>
+            )}
+            {entitiesError && (
+              <div className="p-3 mb-2 bg-red-100 dark:bg-red-500/20 rounded-lg text-sm text-red-700 dark:text-red-400">
+                {(entitiesError as Error).message}
+              </div>
+            )}
+            <div className="relative mb-2">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-bambu-gray" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder={t('haSelects.searchPlaceholder')}
+                disabled={!haConfigured}
+                className="w-full pl-9 pr-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white disabled:opacity-50 disabled:cursor-not-allowed"
+              />
+            </div>
+            <div
+              className={`max-h-44 overflow-y-auto rounded-lg border border-bambu-dark-tertiary ${
+                haConfigured ? '' : 'opacity-50'
+              }`}
+            >
+              {!haConfigured && (
+                <div className="p-3 text-sm text-bambu-gray">{t('haSelects.noEntities')}</div>
+              )}
+              {haConfigured && entitiesLoading && (
+                <div className="flex items-center gap-2 p-3 text-sm text-bambu-gray">
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  {t('common.loading')}
+                </div>
+              )}
+              {haConfigured && !entitiesLoading && filtered.length === 0 && (
+                <div className="p-3 text-sm text-bambu-gray">{t('haSelects.noEntities')}</div>
+              )}
+              {haConfigured &&
+                !entitiesLoading &&
+                filtered.map((entity) => {
+                  const preview = formatOptionsPreview(entity.options);
+                  return (
+                    <button
+                      key={entity.entity_id}
+                      type="button"
+                      onClick={() => pickEntity(entity)}
+                      className={`w-full text-left px-3 py-2 text-sm transition-colors ${
+                        entity.entity_id === entityId
+                          ? 'bg-bambu-green/20 text-bambu-green'
+                          : 'text-white hover:bg-bambu-dark'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-medium truncate">{entity.friendly_name}</span>
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-bambu-dark-tertiary text-bambu-gray shrink-0">
+                          {entity.domain}
+                        </span>
+                      </div>
+                      <div className="text-xs text-bambu-gray truncate">
+                        {entity.entity_id}
+                        {entity.state !== null && ` — ${entity.state}`}
+                      </div>
+                      {preview && (
+                        <div className="text-[11px] text-bambu-gray/80 truncate mt-0.5">{preview}</div>
+                      )}
+                    </button>
+                  );
+                })}
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-sm text-bambu-gray mb-1">{t('haSelects.name')}</label>
+            <input
+              type="text"
+              maxLength={100}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white"
+            />
+          </div>
+
+          <label className="flex items-center gap-3 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={showOnCard}
+              onChange={(e) => setShowOnCard(e.target.checked)}
+              className="w-4 h-4 accent-bambu-green"
+            />
+            <span className="text-sm text-white">{t('haSelects.showOnCard')}</span>
+          </label>
+
+          <label className="flex items-start gap-3 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={showInCamera}
+              onChange={(e) => setShowInCamera(e.target.checked)}
+              className="w-4 h-4 mt-0.5 accent-bambu-green"
+            />
+            <span>
+              <span className="block text-sm text-white">{t('haSelects.showInCamera')}</span>
+              <span className="block text-xs text-bambu-gray">{t('haSelects.showInCameraHint')}</span>
+            </span>
+          </label>
+
+          <div className="flex items-center justify-between pt-2">
+            {isEditing ? (
+              <Button type="button" variant="danger" onClick={() => deleteMutation.mutate()} disabled={isPending}>
+                {t('common.delete')}
+              </Button>
+            ) : (
+              <span />
+            )}
+            <div className="flex items-center gap-2">
+              <Button type="button" variant="secondary" onClick={onClose} disabled={isPending}>
+                {t('common.cancel')}
+              </Button>
+              <Button type="submit" disabled={isPending || (!haConfigured && !isEditing)}>
+                {isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+                {t('common.save')}
+              </Button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
