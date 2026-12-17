@@ -338,3 +338,14 @@ async def test_a_running_print_gets_routine_updates_as_progress_advances(monkeyp
     body = client.post.call_args.kwargs["json"]
     assert client.post.call_count == first + 1
     assert body["event"] == "update" and body["priority"] == 5
+
+
+@pytest.mark.asyncio
+async def test_an_update_and_the_end_are_logged_with_the_relay_answer(monkeypatch, caplog):
+    push, _client = _push_with_starter(monkeypatch, regs=[(7, REG)])
+    with caplog.at_level("INFO", logger=la.logger.name):
+        await push.observe(1, _state("RUNNING", progress=10, remaining=90))
+        await push.observe(1, _state("FINISH", progress=100, remaining=0))
+    text = " | ".join(r.getMessage() for r in caplog.records)
+    assert "Live Activity update for printer 1: relay answered HTTP 200" in text
+    assert "Live Activity end for printer 1: relay answered HTTP 200" in text

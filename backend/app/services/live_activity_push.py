@@ -406,12 +406,13 @@ class LiveActivityPush:
         except httpx.HTTPError as exc:
             logger.warning("Live Activity relay not reachable: %s", exc)
             return False
-        if event == "start":
-            logger.info(
-                "Live Activity start for printer %s: relay answered HTTP %s",
-                reg.get("printer_id"),
-                response.status_code,
-            )
+        # start, update and end are each at most one a minute per printer, so one line each stays quiet
+        logger.info(
+            "Live Activity %s for printer %s: relay answered HTTP %s",
+            event,
+            reg.get("printer_id"),
+            response.status_code,
+        )
         if response.status_code == 410:
             return True
         if response.status_code >= 400:
