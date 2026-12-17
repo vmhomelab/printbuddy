@@ -280,3 +280,12 @@ async def test_printer_id_placeholder_is_filled_in_the_attributes(monkeypatch):
     await push.observe(1, _state("RUNNING", progress=1, remaining=90))
     attrs = client.post.call_args.kwargs["json"]["attributes"]
     assert attrs == {"name": "printbuddy:1", "deepLinkUrl": "printbuddy://printers/1", "padding": 4}
+
+
+@pytest.mark.asyncio
+async def test_a_sent_start_is_logged(monkeypatch, caplog):
+    push, _client = _push_with_starter(monkeypatch)
+    with caplog.at_level("INFO", logger=la.logger.name):
+        await push.observe(1, _state("IDLE", progress=0, remaining=0))
+        await push.observe(1, _state("RUNNING", progress=1, remaining=90))
+    assert any("Live Activity start sent for printer 1" in r.getMessage() for r in caplog.records)

@@ -327,6 +327,13 @@ class LiveActivityPush:
             self._sent[(provider_id, printer_id)] = _Sent(
                 state_key(state), eta_ms, round(float(getattr(state, "progress", 0) or 0)), now
             )
+            logger.info(
+                "Live Activity start sent for printer %s to provider %s%s; updates follow once the app hands over the "
+                "new activity's push token",
+                printer_id,
+                provider_id,
+                " (Apple: token gone)" if gone else "",
+            )
             if gone:
                 await self.remove_starter(provider_id)
 
