@@ -167,14 +167,63 @@ describe('HASelectModal', () => {
     await waitFor(() => expect(deleteHASelect).toHaveBeenCalledWith(5));
   });
 
-  it('associates printer and display-name labels with their controls', async () => {
+  it('exposes dialog semantics, accessible labels, selection state, and focus management', async () => {
     getSettings.mockResolvedValue(settings());
-    render(<HASelectModal printers={PRINTERS} onClose={vi.fn()} />);
+    getEntities.mockResolvedValue([
+      {
+        entity_id: 'select.a',
+        friendly_name: 'Lens A',
+        state: 'main',
+        domain: 'select',
+        options: ['main'],
+      },
+      {
+        entity_id: 'select.b',
+        friendly_name: 'Lens B',
+        state: 'wide',
+        domain: 'select',
+        options: ['wide'],
+      },
+    ]);
+    const opener = document.createElement('button');
+    opener.textContent = 'Open';
+    document.body.appendChild(opener);
+    opener.focus();
+
+    const { unmount } = render(<HASelectModal printers={PRINTERS} onClose={vi.fn()} />);
+
+    const dialog = screen.getByRole('dialog', { name: /Add Home Assistant Select/i });
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    expect(document.activeElement).toBe(dialog);
 
     const printerSelect = await screen.findByLabelText(/^Printer$/i);
+    const entitySearch = screen.getByLabelText(/^Entity$/i);
     const nameInput = screen.getByLabelText(/^Display name$/i);
     expect(printerSelect.tagName).toBe('SELECT');
+    expect(entitySearch.tagName).toBe('INPUT');
     expect(nameInput.tagName).toBe('INPUT');
+
+    const lensABtn = (await screen.findByText('Lens A')).closest('button')!;
+    const lensBBtn = screen.getByText('Lens B').closest('button')!;
+    expect(lensABtn).toHaveAttribute('aria-pressed', 'false');
+    expect(lensBBtn).toHaveAttribute('aria-pressed', 'false');
+
+    const user = userEvent.setup();
+    await user.click(lensABtn);
+    expect(lensABtn).toHaveAttribute('aria-pressed', 'true');
+    expect(lensBBtn).toHaveAttribute('aria-pressed', 'false');
+
+    // Shift+Tab from the dialog wraps to its last enabled control (Save).
+    dialog.focus();
+    await user.tab({ shift: true });
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: /Save/i }));
+    // Tab from the last enabled control wraps back to the first (Close).
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: /Close/i }));
+
+    unmount();
+    expect(document.activeElement).toBe(opener);
+    opener.remove();
   });
 
   it('separates Save and Delete button permissions when editing', async () => {

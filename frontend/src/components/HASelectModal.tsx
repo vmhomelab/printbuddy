@@ -15,6 +15,8 @@ interface Props {
 }
 
 const MAX_PREVIEW_OPTIONS = 5;
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 function formatOptionsPreview(options: string[]): string {
   if (options.length === 0) return '';
@@ -29,6 +31,7 @@ export function HASelectModal({ select, printers, onClose }: Props) {
   const { showToast } = useToast();
   const idPrefix = useId();
   const mountedRef = useRef(true);
+  const dialogRef = useRef<HTMLDivElement>(null);
   const isEditing = !!select;
   const canSave = isEditing ? hasPermission('smart_plugs:update') : hasPermission('smart_plugs:create');
   const canDelete = hasPermission('smart_plugs:delete');
@@ -43,8 +46,13 @@ export function HASelectModal({ select, printers, onClose }: Props) {
 
   useEffect(() => {
     mountedRef.current = true;
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    dialogRef.current?.focus();
     return () => {
       mountedRef.current = false;
+      if (previousFocus?.isConnected) {
+        previousFocus.focus();
+      }
     };
   }, []);
 
@@ -120,7 +128,30 @@ export function HASelectModal({ select, printers, onClose }: Props) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !isPending) onClose();
+      if (e.key === 'Escape' && !isPending) {
+        onClose();
+        return;
+      }
+      if (e.key !== 'Tab' || !dialogRef.current) return;
+      const focusable = Array.from(dialogRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
+      if (focusable.length === 0) {
+        e.preventDefault();
+        dialogRef.current.focus();
+        return;
+      }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const active = document.activeElement;
+      if (!dialogRef.current.contains(active)) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+      } else if (e.shiftKey && (active === first || active === dialogRef.current)) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && active === last) {
+        e.preventDefault();
+        first.focus();
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -142,7 +173,12 @@ export function HASelectModal({ select, printers, onClose }: Props) {
       onClick={isPending ? undefined : onClose}
     >
       <div
-        className="bg-bambu-dark-secondary rounded-xl border border-bambu-dark-tertiary w-full max-w-lg max-h-[90vh] overflow-y-auto"
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={`${idPrefix}-title`}
+        tabIndex={-1}
+        className="bg-bambu-dark-secondary rounded-xl border border-bambu-dark-tertiary w-full max-w-lg max-h-[90vh] overflow-y-auto focus:outline-none"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between px-6 py-4 border-b border-bambu-dark-tertiary">
@@ -150,7 +186,7 @@ export function HASelectModal({ select, printers, onClose }: Props) {
             <div className="p-2 rounded-full bg-bambu-green/20 text-bambu-green">
               <SlidersHorizontal className="w-5 h-5" />
             </div>
-            <h2 className="text-lg font-semibold text-white">
+            <h2 id={`${idPrefix}-title`} className="text-lg font-semibold text-white">
               {isEditing ? t('haSelects.editTitle') : t('haSelects.addTitle')}
             </h2>
           </div>
@@ -201,7 +237,10 @@ export function HASelectModal({ select, printers, onClose }: Props) {
           )}
 
           <div>
-            <label className={`block text-sm text-bambu-gray mb-1 ${haConfigured ? '' : 'opacity-50'}`}>
+            <label
+              htmlFor={`${idPrefix}-entity-search`}
+              className={`block text-sm text-bambu-gray mb-1 ${haConfigured ? '' : 'opacity-50'}`}
+            >
               {t('haSelects.entity')}
             </label>
             {isEditing && entityId && (
@@ -217,6 +256,7 @@ export function HASelectModal({ select, printers, onClose }: Props) {
             <div className="relative mb-2">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-bambu-gray" />
               <input
+                id={`${idPrefix}-entity-search`}
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
@@ -250,6 +290,7 @@ export function HASelectModal({ select, printers, onClose }: Props) {
                     <button
                       key={entity.entity_id}
                       type="button"
+                      aria-pressed={entity.entity_id === entityId}
                       disabled={!canSave || isPending}
                       onClick={() => pickEntity(entity)}
                       className={`w-full text-left px-3 py-2 text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
