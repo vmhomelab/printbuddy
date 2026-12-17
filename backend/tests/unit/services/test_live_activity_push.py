@@ -283,9 +283,33 @@ async def test_printer_id_placeholder_is_filled_in_the_attributes(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_a_sent_start_is_logged(monkeypatch, caplog):
+async def test_start_decision_and_relay_answer_are_logged(monkeypatch, caplog):
     push, _client = _push_with_starter(monkeypatch)
     with caplog.at_level("INFO", logger=la.logger.name):
         await push.observe(1, _state("IDLE", progress=0, remaining=0))
         await push.observe(1, _state("RUNNING", progress=1, remaining=90))
-    assert any("Live Activity start sent for printer 1" in r.getMessage() for r in caplog.records)
+    text = " | ".join(r.getMessage() for r in caplog.records)
+    assert "printer 1 went idle -> printing; phones with a start token: 1, already with an activity: 0" in text
+    assert "Live Activity start for printer 1: relay answered HTTP 200" in text
+
+
+@pytest.mark.asyncio
+async def test_start_without_relay_is_not_reported_as_sent(monkeypatch, caplog):
+    push, client = _push_with_starter(monkeypatch)
+    push._starters = [(7, {**START, "relay_url": None})]
+    with caplog.at_level("INFO", logger=la.logger.name):
+        await push.observe(1, _state("IDLE", progress=0, remaining=0))
+        await push.observe(1, _state("RUNNING", progress=1, remaining=90))
+    client.post.assert_not_called()
+    text = " | ".join(r.getMessage() for r in caplog.records)
+    assert "not sent: no relay address" in text and "relay answered" not in text
+
+
+@pytest.mark.asyncio
+async def test_a_gone_start_token_answer_is_logged(monkeypatch, caplog):
+    push, client = _push_with_starter(monkeypatch)
+    client.post.return_value = SimpleNamespace(status_code=410, text="gone")
+    with caplog.at_level("INFO", logger=la.logger.name):
+        await push.observe(1, _state("IDLE", progress=0, remaining=0))
+        await push.observe(1, _state("RUNNING", progress=1, remaining=90))
+    assert any("relay answered HTTP 410" in r.getMessage() for r in caplog.records)

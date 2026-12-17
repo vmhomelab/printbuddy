@@ -279,6 +279,14 @@ class LiveActivityPush:
         previous = self._last_key.get(printer_id)
         self._last_key[printer_id] = key
         if key in START_STATES and previous is not None and previous not in ACTIVE:
+            logger.info(
+                "Live Activity: printer %s went %s -> %s; phones with a start token: %d, already with an activity: %d",
+                printer_id,
+                previous,
+                key,
+                len(self._starters),
+                len(regs),
+            )
             await self._start_missing(printer_id, state, {pid for pid, _ in regs})
         if not regs:
             return
@@ -327,13 +335,6 @@ class LiveActivityPush:
             self._sent[(provider_id, printer_id)] = _Sent(
                 state_key(state), eta_ms, round(float(getattr(state, "progress", 0) or 0)), now
             )
-            logger.info(
-                "Live Activity start sent for printer %s to provider %s%s; updates follow once the app hands over the "
-                "new activity's push token",
-                printer_id,
-                provider_id,
-                " (Apple: token gone)" if gone else "",
-            )
             if gone:
                 await self.remove_starter(provider_id)
 
@@ -349,6 +350,11 @@ class LiveActivityPush:
             config = json.loads(provider.config) if isinstance(provider.config, str) else dict(provider.config or {})
             if config.pop("live_activity_start", None) is None:
                 return
+            logger.warning(
+                "Live Activity: Apple reports the push-to-start token of provider %s as gone; forgotten until the app "
+                "registers a new one",
+                provider_id,
+            )
             provider.config = json.dumps(config)
             await db.commit()
         self.invalidate()
@@ -370,6 +376,8 @@ class LiveActivityPush:
         """POST to the relay. True when Apple says the token is gone (activity ended on the phone)."""
         url = relay_url_for(reg)
         if not url:
+            if event == "start":
+                logger.warning("Live Activity start for printer %s not sent: no relay address", reg.get("printer_id"))
             return False
         payload: dict[str, Any] = {
             "token": reg.get("activity_token"),
@@ -394,6 +402,12 @@ class LiveActivityPush:
         except httpx.HTTPError as exc:
             logger.warning("Live Activity relay not reachable: %s", exc)
             return False
+        if event == "start":
+            logger.info(
+                "Live Activity start for printer %s: relay answered HTTP %s",
+                reg.get("printer_id"),
+                response.status_code,
+            )
         if response.status_code == 410:
             return True
         if response.status_code >= 400:
