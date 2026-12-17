@@ -1,5 +1,6 @@
 """Unit tests for Home Assistant select entity evaluation, polling, and HA client helpers."""
 
+import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -107,6 +108,29 @@ class TestHASelectManager:
         reading = manager.get_reading(1)
         assert reading is not None and reading.state == long_value
         assert item.last_state == "x" * LAST_STATE_MAX_LENGTH
+
+    @pytest.mark.asyncio
+    async def test_poll_loop_polls_immediately_and_sleeps_after_error(self):
+        manager = HASelectManager()
+        events: list[str] = []
+
+        async def fake_poll():
+            events.append("poll")
+            if len(events) == 1:
+                raise RuntimeError("boom")
+
+        async def fake_sleep(seconds: float):
+            events.append(f"sleep:{seconds}")
+            if events.count("poll") >= 2:
+                raise asyncio.CancelledError
+
+        with (
+            patch.object(manager, "poll_once", side_effect=fake_poll),
+            patch("backend.app.services.ha_select_manager.asyncio.sleep", side_effect=fake_sleep),
+        ):
+            await manager._poll_loop()
+
+        assert events == ["poll", "sleep:15", "poll", "sleep:15"]
 
 
 class TestHomeAssistantSelectClient:

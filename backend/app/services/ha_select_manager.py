@@ -110,14 +110,20 @@ class HASelectManager:
     # -- polling -----------------------------------------------------------
 
     async def _poll_loop(self):
+        # Poll first, sleep after (matching location_ha_sensor_manager) so
+        # controls become reachable right after a restart instead of staying
+        # disabled for a full poll interval.
         while True:
             try:
-                await asyncio.sleep(POLL_INTERVAL)
                 await self.poll_once()
             except asyncio.CancelledError:
                 break
             except Exception as e:
                 logger.warning("Home Assistant select poll failed: %s", e)
+            try:
+                await asyncio.sleep(POLL_INTERVAL)
+            except asyncio.CancelledError:
+                break
 
     async def poll_once(self):
         """One pass over every configured select entity."""
