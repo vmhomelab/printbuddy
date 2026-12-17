@@ -31,6 +31,7 @@ import json
 import logging
 import os
 import secrets
+import shutil
 import socket
 import ssl
 import struct
@@ -40,12 +41,12 @@ import time
 import weakref
 import zipfile
 import zlib
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol, TypeVar
 
 from backend.app.services.camera import supports_rtsp
 
@@ -73,6 +74,7 @@ INTERNAL_MODEL_HISTORY_DIR = "/userdata/model/history"
 MAX_FRAME_PAYLOAD_BYTES = 16 * 1024 * 1024
 MAX_DOWNLOAD_BYTES = 512 * 1024 * 1024
 MAX_FILENAME_LENGTH = 255
+_FREE_CHECK_INTERVAL_BYTES = 8 * 1024 * 1024
 
 # Conclusive capability cache (port refused, media-ability reply, or result=2).
 TUNNEL_CAPABILITY_TTL_SECONDS = 300.0
@@ -111,6 +113,29 @@ class TunnelTransientError(TunnelError):
     """Raised for retryable transport, timeout, or backoff failures when requested."""
 
 
+class TunnelDownloadLimitExceededError(TunnelError):
+    """Raised when an internal download exceeds the caller's ``max_bytes`` limit."""
+
+
+class TunnelInsufficientSpaceError(TunnelError):
+    """Raised when the staging volume lacks ``min_free_bytes`` free during transfer."""
+
+
+class CancelEvent(Protocol):
+    """Read-only cancellation predicate accepted by tunnel operations."""
+
+    def is_set(self) -> bool: ...
+
+
+class _CombinedCancelEvent:
+    def __init__(self, primary: threading.Event, secondary: CancelEvent | None) -> None:
+        self._primary = primary
+        self._secondary = secondary
+
+    def is_set(self) -> bool:
+        return self._primary.is_set() or (self._secondary is not None and self._secondary.is_set())
+
+
 @dataclass(frozen=True)
 class TunnelCapability:
     """Cached port-6000 media capability for a printer IP."""
@@ -142,6 +167,16 @@ class TunnelRemoteFile:
     path: str
     size: int
     storage: str = ""
+    mtime: int | None = None
+
+
+@dataclass(frozen=True)
+class TunnelModelListResult:
+    """Outcome of listing internal ``.3mf`` models over TCP port 6000."""
+
+    files: list[TunnelRemoteFile]
+    available: bool
+    timed_out: bool = False
 
 
 _capability_lock = threading.Lock()
@@ -405,10 +440,20 @@ def _sanitize_internal_path(path: str | None) -> str | None:
     return "/" + "/".join(segments)
 
 
+def sanitize_internal_path(path: str | None) -> str | None:
+    """Public wrapper around :func:`_sanitize_internal_path` for route/media callers."""
+    return _sanitize_internal_path(path)
+
+
+def is_internal_storage_path(path: str | None) -> bool:
+    """Return True when *path* targets the printer's internal ``/userdata`` tree."""
+    return isinstance(path, str) and (path == "/userdata" or path.startswith("/userdata/"))
+
+
 def _verify_zip_members_crc(
     zf: zipfile.ZipFile,
     *,
-    cancel_event: threading.Event | None = None,
+    cancel_event: CancelEvent | None = None,
     deadline: float | None = None,
     chunk_size: int = 65536,
 ) -> None:
@@ -578,7 +623,7 @@ class BambuTunnelClient:
         self._cmd_seq += 1
         return seq
 
-    def connect(self, cancel_event: threading.Event | None = None) -> None:
+    def connect(self, cancel_event: CancelEvent | None = None) -> None:
         """Open TLS connection on port 6000 and complete login + control setup."""
         if self._ssl is not None:
             return
@@ -623,7 +668,7 @@ class BambuTunnelClient:
         length: int,
         *,
         deadline: float,
-        cancel_event: threading.Event | None = None,
+        cancel_event: CancelEvent | None = None,
     ) -> bytes:
         """Read exactly *length* bytes before *deadline*, preserving partial data across poll slices."""
         if self._ssl is None:
@@ -656,7 +701,7 @@ class BambuTunnelClient:
         self,
         *,
         deadline: float,
-        cancel_event: threading.Event | None = None,
+        cancel_event: CancelEvent | None = None,
     ) -> tuple[int, int, bytes]:
         """Read one framed message under a single absolute *deadline*."""
         header = self._read_exact(16, deadline=deadline, cancel_event=cancel_event)
@@ -666,7 +711,7 @@ class BambuTunnelClient:
         payload = self._read_exact(payload_len, deadline=deadline, cancel_event=cancel_event) if payload_len else b""
         return magic, seq, payload
 
-    def _handshake(self, cancel_event: threading.Event | None = None) -> None:
+    def _handshake(self, cancel_event: CancelEvent | None = None) -> None:
         self._send_frame(MAGIC_LOGIN, _build_login_payload("bblp", self.access_code))
         try:
             self._read_frame(
@@ -694,7 +739,7 @@ class BambuTunnelClient:
         if not reply or int(reply.get("result", -1)) != RESULT_OK:
             raise TunnelError(f"Tunnel setup rejected: {reply!r}")
 
-    def _send_ctrl_request(self, cmdtype: int, req: dict[str, Any], cancel_event: threading.Event | None = None) -> int:
+    def _send_ctrl_request(self, cmdtype: int, req: dict[str, Any], cancel_event: CancelEvent | None = None) -> int:
         self.connect(cancel_event=cancel_event)
         sequence = self._next_cmd_seq()
         self._send_frame(
@@ -709,7 +754,7 @@ class BambuTunnelClient:
         sequence: int,
         *,
         deadline: float,
-        cancel_event: threading.Event | None = None,
+        cancel_event: CancelEvent | None = None,
     ) -> tuple[dict[str, Any], bytes]:
         while True:
             if cancel_event is not None and cancel_event.is_set():
@@ -735,7 +780,7 @@ class BambuTunnelClient:
 
     def query_media_ability(
         self,
-        cancel_event: threading.Event | None = None,
+        cancel_event: CancelEvent | None = None,
         *,
         deadline: float | None = None,
     ) -> TunnelCapability:
@@ -759,7 +804,7 @@ class BambuTunnelClient:
     def list_internal_models(
         self,
         storages: Iterable[str] | None = None,
-        cancel_event: threading.Event | None = None,
+        cancel_event: CancelEvent | None = None,
         *,
         deadline: float | None = None,
     ) -> list[TunnelRemoteFile]:
@@ -826,12 +871,22 @@ class BambuTunnelClient:
                     size = int(item.get("size") or 0)
                 except (TypeError, ValueError):
                     size = 0
+                raw_time = item.get("time")
+                mtime: int | None = None
+                if raw_time is not None and not isinstance(raw_time, bool):
+                    try:
+                        parsed_time = int(raw_time)
+                    except (TypeError, ValueError):
+                        parsed_time = 0
+                    if parsed_time > 0:
+                        mtime = parsed_time
                 results.append(
                     TunnelRemoteFile(
                         name=basename,
                         path=safe_path,
                         size=max(0, size),
                         storage=str(item.get("storage") or storage),
+                        mtime=mtime,
                     )
                 )
             if results:
@@ -845,8 +900,10 @@ class BambuTunnelClient:
         remote_path: str,
         staging_dir: Path,
         *,
-        cancel_event: threading.Event | None = None,
+        cancel_event: CancelEvent | None = None,
         transfer_timeout: float = 90.0,
+        max_bytes: int | None = None,
+        min_free_bytes: int | None = None,
     ) -> tuple[Path, int]:
         """Download *remote_path* into a new staging file inside *staging_dir*.
 
@@ -857,11 +914,18 @@ class BambuTunnelClient:
         safe_remote = _sanitize_internal_path(remote_path)
         if not safe_remote:
             raise TunnelError(f"Refusing unsafe internal remote path: {remote_path!r}")
+        if cancel_event is not None and cancel_event.is_set():
+            raise TunnelCancelled("Tunnel download cancelled")
+        if max_bytes is not None and max_bytes <= 0:
+            raise TunnelDownloadLimitExceededError(f"Tunnel download exceeded {max_bytes} bytes for {safe_remote}")
+
+        staging_dir.mkdir(parents=True, exist_ok=True)
+        if min_free_bytes is not None and shutil.disk_usage(staging_dir).free < min_free_bytes:
+            raise TunnelInsufficientSpaceError(f"Insufficient free space to stage {safe_remote}")
 
         sequence = self._send_ctrl_request(
             CMD_FILE_DOWNLOAD, {"path": safe_remote, "offset": 0}, cancel_event=cancel_event
         )
-        staging_dir.mkdir(parents=True, exist_ok=True)
 
         fd, tmp_name = tempfile.mkstemp(prefix=".tunnel_", suffix=".tmp", dir=str(staging_dir))
         tmp_path = Path(tmp_name)
@@ -869,6 +933,7 @@ class BambuTunnelClient:
         bytes_written = 0
         expected_total = 0
         expected_md5 = ""
+        next_free_check = 0
 
         try:
             with os.fdopen(fd, "wb") as fh:
@@ -888,17 +953,43 @@ class BambuTunnelClient:
                                 expected_total = int(total_val)
                             except (TypeError, ValueError):
                                 pass
+                            if max_bytes is not None and expected_total > max_bytes:
+                                raise TunnelDownloadLimitExceededError(
+                                    f"Tunnel download size {expected_total} exceeds {max_bytes}-byte limit "
+                                    f"for {safe_remote}"
+                                )
                             if expected_total > MAX_DOWNLOAD_BYTES:
                                 raise TunnelError(
                                     f"Tunnel download size {expected_total} exceeds limit for {safe_remote}"
                                 )
+                            if (
+                                min_free_bytes is not None
+                                and expected_total > 0
+                                and shutil.disk_usage(staging_dir).free < min_free_bytes + expected_total
+                            ):
+                                raise TunnelInsufficientSpaceError(
+                                    f"Insufficient free space for {expected_total}-byte download {safe_remote}"
+                                )
 
                     if chunk and not (isinstance(response, dict) and response.get("mem_dl_param_size")):
-                        bytes_written += len(chunk)
-                        if bytes_written > MAX_DOWNLOAD_BYTES:
+                        if cancel_event is not None and cancel_event.is_set():
+                            raise TunnelCancelled("Tunnel download cancelled")
+                        next_written = bytes_written + len(chunk)
+                        if max_bytes is not None and next_written > max_bytes:
+                            raise TunnelDownloadLimitExceededError(
+                                f"Tunnel download exceeded {max_bytes} bytes for {safe_remote}"
+                            )
+                        if next_written > MAX_DOWNLOAD_BYTES:
                             raise TunnelError(f"Tunnel download exceeded {MAX_DOWNLOAD_BYTES} bytes for {safe_remote}")
+                        if min_free_bytes is not None and bytes_written >= next_free_check:
+                            next_free_check = bytes_written + _FREE_CHECK_INTERVAL_BYTES
+                            if shutil.disk_usage(staging_dir).free < min_free_bytes + _FREE_CHECK_INTERVAL_BYTES:
+                                raise TunnelInsufficientSpaceError(
+                                    f"Insufficient free space during download of {safe_remote}"
+                                )
                         fh.write(chunk)
                         md5.update(chunk)
+                        bytes_written = next_written
 
                     result = int(reply.get("result", -1))
                     if result == RESULT_CONTINUE:
@@ -946,7 +1037,7 @@ class BambuTunnelClient:
         remote_path: str,
         local_path: Path,
         *,
-        cancel_event: threading.Event | None = None,
+        cancel_event: CancelEvent | None = None,
         transfer_timeout: float = 90.0,
     ) -> int:
         """Download *remote_path* over TCP 6000 and atomically write *local_path*."""
@@ -1001,6 +1092,9 @@ async def download_internal_3mf_async(
     command_timeout: float = 20.0,
     timeout: float = 90.0,
     raise_on_transient: bool = False,
+    cancel_event: CancelEvent | None = None,
+    max_bytes: int | None = None,
+    min_free_bytes: int | None = None,
 ) -> str | None:
     """Download a 3MF from printer internal storage over TCP port 6000.
 
@@ -1018,6 +1112,8 @@ async def download_internal_3mf_async(
         return None
     if not ip_address or not access_code:
         return None
+    if cancel_event is not None and cancel_event.is_set():
+        raise TunnelCancelled("TCP 6000 internal 3MF download cancelled")
 
     direct_paths, explicit_only = _build_direct_paths(filenames, remote_paths)
     if not direct_paths:
@@ -1033,7 +1129,8 @@ async def download_internal_3mf_async(
 
     loop = asyncio.get_running_loop()
     lock = _tunnel_lock(loop, ip_address)
-    cancel = threading.Event()
+    internal_cancel = threading.Event()
+    cancel = _CombinedCancelEvent(internal_cancel, cancel_event)
     staging_dir = local_path.parent
     overall_deadline = time.monotonic() + timeout
 
@@ -1088,6 +1185,8 @@ async def download_internal_3mf_async(
                         staging_dir,
                         cancel_event=cancel,
                         transfer_timeout=phase_budget,
+                        max_bytes=max_bytes,
+                        min_free_bytes=min_free_bytes,
                     )
                     if live_allow is None:
                         set_cached_tunnel_capability(
@@ -1120,6 +1219,8 @@ async def download_internal_3mf_async(
                 except TunnelFileNotFoundError:
                     logger.debug("TCP 6000 direct path miss on %s: %s", ip_address, candidate_path)
                     continue
+                except (TunnelDownloadLimitExceededError, TunnelInsufficientSpaceError):
+                    raise
                 except TunnelCancelled:
                     return None
                 except Exception as exc:
@@ -1163,6 +1264,8 @@ async def download_internal_3mf_async(
                     staging_dir,
                     cancel_event=cancel,
                     transfer_timeout=phase_budget,
+                    max_bytes=max_bytes,
+                    min_free_bytes=min_free_bytes,
                 )
                 if live_allow is None:
                     set_cached_tunnel_capability(
@@ -1192,6 +1295,8 @@ async def download_internal_3mf_async(
                     ),
                 )
                 return None
+            except (TunnelDownloadLimitExceededError, TunnelInsufficientSpaceError):
+                raise
             except (TunnelFileNotFoundError, TunnelCancelled):
                 return None
             except Exception as exc:
@@ -1229,6 +1334,9 @@ async def download_internal_3mf_async(
         if raise_on_transient:
             raise TunnelTransientError(f"TCP 6000 on {ip_address} is in transient backoff")
         return None
+    if cancel_event is not None and cancel_event.is_set():
+        lock.release()
+        raise TunnelCancelled("TCP 6000 internal 3MF download cancelled")
 
     remaining_budget = overall_deadline - time.monotonic()
     if remaining_budget <= 0:
@@ -1251,21 +1359,27 @@ async def download_internal_3mf_async(
         async with asyncio.timeout(remaining_budget):
             outcome = await asyncio.shield(worker)
     except asyncio.CancelledError:
-        cancel.set()
+        internal_cancel.set()
         worker.add_done_callback(_cleanup_abandoned_download)
         raise
     except TimeoutError as exc:
         logger.warning("TCP 6000 internal 3MF download timed out after %ss for %s", timeout, ip_address)
-        cancel.set()
+        internal_cancel.set()
         worker.add_done_callback(_cleanup_abandoned_download)
         if raise_on_transient:
             raise TunnelTransientError(f"TCP 6000 download timed out after {timeout}s on {ip_address}") from exc
         return None
 
     if outcome is None:
+        if cancel_event is not None and cancel_event.is_set():
+            raise TunnelCancelled("TCP 6000 internal 3MF download cancelled")
         return None
 
     remote_path, staged_path = outcome
+    if cancel_event is not None and cancel_event.is_set():
+        with suppress(OSError):
+            staged_path.unlink(missing_ok=True)
+        raise TunnelCancelled("TCP 6000 internal 3MF download cancelled")
     if time.monotonic() >= overall_deadline:
         logger.warning("TCP 6000 internal 3MF download finished past deadline (%ss) for %s", timeout, ip_address)
         with suppress(OSError):
@@ -1283,6 +1397,108 @@ async def download_internal_3mf_async(
             raise TunnelTransientError(f"Failed to publish staged TCP 6000 file: {exc}") from exc
         return None
     return remote_path
+
+
+_T = TypeVar("_T")
+
+
+class _ContinueType:
+    pass
+
+
+_CONTINUE = _ContinueType()
+
+
+def _drain_worker_exception(worker: asyncio.Future[Any]) -> None:
+    """Consume any exception on an abandoned executor worker so asyncio does not warn."""
+    if not worker.cancelled():
+        worker.exception()
+
+
+def _is_timeout_error(exc: BaseException) -> bool:
+    return isinstance(exc, TimeoutError) or "timed out" in str(exc).lower()
+
+
+async def _run_serialized_tunnel_call(
+    ip_address: str,
+    timeout: float,
+    worker_fn: Callable[[float, threading.Event, TunnelCapability | None], _T],
+    *,
+    check_cached: Callable[[TunnelCapability], _T | _ContinueType],
+    on_backoff: _T,
+    on_timeout: _T,
+    record_backoff_on_timeout: bool = False,
+    reject_past_deadline: bool = False,
+) -> _T:
+    """Run a blocking tunnel operation serialized by the per-IP lock.
+
+    Checks the capability cache and transient backoff both before and under the
+    lock so queued callers never repeat a refusal or transient failure recorded
+    by the active owner. Lock ownership stays with the executor worker until it
+    finishes so timeout/cancellation cannot open a second concurrent socket.
+    """
+    cached = get_cached_tunnel_capability(ip_address)
+    if cached is not None:
+        short = check_cached(cached)
+        if not isinstance(short, _ContinueType):
+            return short
+    if _in_transient_backoff(ip_address):
+        return on_backoff
+
+    loop = asyncio.get_running_loop()
+    lock = _tunnel_lock(loop, ip_address)
+    cancel = threading.Event()
+    overall_deadline = time.monotonic() + timeout
+
+    lock_budget = overall_deadline - time.monotonic()
+    if lock_budget <= 0:
+        return on_timeout
+    try:
+        async with asyncio.timeout(lock_budget):
+            await lock.acquire()
+    except TimeoutError:
+        return on_timeout
+
+    cached_under_lock = get_cached_tunnel_capability(ip_address)
+    if cached_under_lock is not None:
+        short = check_cached(cached_under_lock)
+        if not isinstance(short, _ContinueType):
+            lock.release()
+            return short
+    if _in_transient_backoff(ip_address):
+        lock.release()
+        return on_backoff
+
+    remaining_budget = overall_deadline - time.monotonic()
+    if remaining_budget <= 0:
+        lock.release()
+        return on_timeout
+
+    try:
+        worker = loop.run_in_executor(_tunnel_executor, worker_fn, overall_deadline, cancel, cached_under_lock)
+    except BaseException:
+        lock.release()
+        raise
+
+    worker.add_done_callback(lambda _fut: lock.release())
+
+    try:
+        async with asyncio.timeout(remaining_budget):
+            result = await asyncio.shield(worker)
+    except asyncio.CancelledError:
+        cancel.set()
+        worker.add_done_callback(_drain_worker_exception)
+        raise
+    except TimeoutError:
+        cancel.set()
+        if record_backoff_on_timeout:
+            _record_transient_backoff(ip_address)
+        worker.add_done_callback(_drain_worker_exception)
+        return on_timeout
+
+    if reject_past_deadline and time.monotonic() >= overall_deadline:
+        return on_timeout
+    return result
 
 
 async def find_internal_3mf_async(
@@ -1306,29 +1522,14 @@ async def find_internal_3mf_async(
     advertises ``allow_internal_model_download: true`` or a real download has
     already succeeded on this IP (which records ``True`` in the capability cache).
     """
-    if not supports_tunnel_media(printer_model):
-        return None
-    if not ip_address or not access_code:
+    if not supports_tunnel_media(printer_model) or not ip_address or not access_code:
         return None
 
     direct_paths, explicit_only = _build_direct_paths(filenames, remote_paths)
     if not direct_paths:
         return None
 
-    # Only skip on conclusive negatives so an omitted flag can be refreshed
-    # on subsequent diagnostic runs if firmware later advertises True.
-    cached = get_cached_tunnel_capability(ip_address)
-    if cached is not None and not cached.can_download_internal_models:
-        return None
-    if _in_transient_backoff(ip_address):
-        return None
-
-    loop = asyncio.get_running_loop()
-    lock = _tunnel_lock(loop, ip_address)
-    cancel = threading.Event()
-    overall_deadline = time.monotonic() + timeout
-
-    def _probe(deadline: float) -> str | None:
+    def _probe(deadline: float, cancel: threading.Event, _cached: TunnelCapability | None) -> str | None:
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             return None
@@ -1369,50 +1570,140 @@ async def find_internal_3mf_async(
         finally:
             client.close()
 
-    lock_budget = overall_deadline - time.monotonic()
-    if lock_budget <= 0:
-        return None
-    try:
-        async with asyncio.timeout(lock_budget):
-            await lock.acquire()
-    except TimeoutError:
+    # Only skip on conclusive negatives so an omitted flag can be refreshed
+    # on subsequent diagnostic runs if firmware later advertises True.
+    return await _run_serialized_tunnel_call(
+        ip_address,
+        timeout,
+        _probe,
+        check_cached=lambda cap: None if not cap.can_download_internal_models else _CONTINUE,
+        on_backoff=None,
+        on_timeout=None,
+        reject_past_deadline=True,
+    )
+
+
+async def probe_tunnel_capability_async(
+    ip_address: str,
+    access_code: str,
+    *,
+    printer_model: str | None = None,
+    connect_timeout: float = 5.0,
+    command_timeout: float = 8.0,
+    timeout: float = 10.0,
+) -> TunnelCapability | None:
+    """Return cached or freshly probed TCP 6000 media capability, or ``None``.
+
+    Returns ``None`` immediately for models without a TCP 6000 media tunnel
+    (never probing A1/P1 camera ports or Gen-1 X1 models), missing credentials,
+    active transient backoff, or transient probe failures/timeouts.
+    """
+    if not supports_tunnel_media(printer_model) or not ip_address or not access_code:
         return None
 
-    # Recheck cached capability and transient backoff under the lock so queued
-    # diagnostic probes do not repeat a refusal or transient failure.
-    cached_under_lock = get_cached_tunnel_capability(ip_address)
-    if cached_under_lock is not None and not cached_under_lock.can_download_internal_models:
-        lock.release()
-        return None
-    if _in_transient_backoff(ip_address):
-        lock.release()
-        return None
+    def _probe(deadline: float, cancel: threading.Event, _cached: TunnelCapability | None) -> TunnelCapability | None:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            _record_transient_backoff(ip_address)
+            return None
+        client = BambuTunnelClient(
+            ip_address,
+            access_code,
+            connect_timeout=min(connect_timeout, remaining),
+            command_timeout=min(command_timeout, remaining),
+        )
+        try:
+            client.connect(cancel_event=cancel)
+            cap = client.query_media_ability(cancel_event=cancel, deadline=deadline)
+            return _merge_and_cache_capability(ip_address, cap)
+        except TunnelCancelled:
+            return None
+        except Exception as exc:
+            _handle_probe_connect_error(ip_address, exc)
+            return None
+        finally:
+            client.close()
 
-    remaining_budget = overall_deadline - time.monotonic()
-    if remaining_budget <= 0:
-        lock.release()
-        return None
+    return await _run_serialized_tunnel_call(
+        ip_address,
+        timeout,
+        _probe,
+        check_cached=lambda cap: cap,
+        on_backoff=None,
+        on_timeout=None,
+        record_backoff_on_timeout=True,
+    )
 
-    try:
-        worker = loop.run_in_executor(_tunnel_executor, _probe, overall_deadline)
-    except BaseException:
-        lock.release()
-        raise
 
-    worker.add_done_callback(lambda _fut: lock.release())
+async def list_internal_models_async(
+    ip_address: str,
+    access_code: str,
+    *,
+    printer_model: str | None = None,
+    connect_timeout: float = 5.0,
+    command_timeout: float = 15.0,
+    timeout: float = 20.0,
+) -> TunnelModelListResult:
+    """List ``.3mf`` models on internal printer storage over TCP port 6000.
 
-    try:
-        async with asyncio.timeout(remaining_budget):
-            hit = await asyncio.shield(worker)
-    except asyncio.CancelledError:
-        cancel.set()
-        worker.add_done_callback(lambda fut: None if fut.cancelled() else fut.exception())
-        raise
-    except TimeoutError:
-        cancel.set()
-        worker.add_done_callback(lambda fut: None if fut.cancelled() else fut.exception())
-        return None
+    Reuses the per-IP tunnel lock, capability cache, and transient backoff.
+    Matches :func:`find_internal_3mf_async` by requiring
+    ``allow_internal_model_download is True`` so firmware that refuses
+    ``FILE_DOWNLOAD`` is reported unavailable instead of listing un-readable
+    files.
+    """
+    unavailable = TunnelModelListResult(files=[], available=False)
+    timed_out = TunnelModelListResult(files=[], available=False, timed_out=True)
+    if not supports_tunnel_media(printer_model) or not ip_address or not access_code:
+        return unavailable
 
-    if time.monotonic() >= overall_deadline:
-        return None
-    return hit
+    def _list(deadline: float, cancel: threading.Event, initial_cap: TunnelCapability | None) -> TunnelModelListResult:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return timed_out
+        client = BambuTunnelClient(
+            ip_address,
+            access_code,
+            connect_timeout=min(connect_timeout, remaining),
+            command_timeout=min(command_timeout, remaining),
+        )
+        try:
+            try:
+                client.connect(cancel_event=cancel)
+                if (
+                    initial_cap is not None
+                    and initial_cap.supported
+                    and initial_cap.has_internal_storage
+                    and initial_cap.allow_internal_model_download is True
+                ):
+                    cap = initial_cap
+                else:
+                    live_cap = client.query_media_ability(cancel_event=cancel, deadline=deadline)
+                    cap = _merge_and_cache_capability(ip_address, live_cap)
+            except TunnelCancelled:
+                return timed_out
+            except Exception as exc:
+                _handle_probe_connect_error(ip_address, exc)
+                return TunnelModelListResult(files=[], available=False, timed_out=_is_timeout_error(exc))
+
+            if not (cap.supported and cap.has_internal_storage and cap.allow_internal_model_download is True):
+                return unavailable
+
+            listed = client.list_internal_models(cap.storages, cancel_event=cancel, deadline=deadline)
+            return TunnelModelListResult(files=listed, available=True)
+        except TunnelCancelled:
+            return timed_out
+        except Exception as exc:
+            logger.debug("TCP 6000 internal model listing failed on %s: %s", ip_address, exc)
+            return TunnelModelListResult(files=[], available=False, timed_out=_is_timeout_error(exc))
+        finally:
+            client.close()
+
+    return await _run_serialized_tunnel_call(
+        ip_address,
+        timeout,
+        _list,
+        check_cached=lambda cap: unavailable if not cap.can_download_internal_models else _CONTINUE,
+        on_backoff=unavailable,
+        on_timeout=timed_out,
+    )

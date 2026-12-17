@@ -6,8 +6,10 @@ import secrets
 import tempfile
 import uuid
 import zipfile
+from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import httpx
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
@@ -81,7 +83,15 @@ from backend.app.services.bambu_ftp import (
     list_files_result_async,
     upload_file_async,
 )
-from backend.app.services.bambu_tunnel import download_internal_3mf_async
+from backend.app.services.bambu_tunnel import (
+    TunnelTransientError,
+    download_internal_3mf_async,
+    is_internal_storage_path,
+    list_internal_models_async,
+    probe_tunnel_capability_async,
+    sanitize_internal_path,
+    supports_tunnel_media,
+)
 from backend.app.services.hms_actions import HMSAction
 from backend.app.services.pause_eta import next_pause
 from backend.app.services.print_storage import (
@@ -2226,6 +2236,32 @@ async def _load_printer_or_404(printer_id: int) -> Printer:
     return printer
 
 
+_BAMBU_STORAGE_EXTERNAL = "external"
+_BAMBU_STORAGE_INTERNAL = "internal"
+_BAMBU_INTERNAL_PREFIXES = {
+    "/": "/userdata/",
+    "/history": "/userdata/model/history/",
+    "/userdata/model/history": "/userdata/model/history/",
+    "/bbl": "/userdata/model/bbl/",
+    "/userdata/model/bbl": "/userdata/model/bbl/",
+}
+
+
+def _normalize_bambu_storage(storage: str | None) -> str | None:
+    if storage is None:
+        return None
+    normalized = storage.strip().lower()
+    if not normalized:
+        return None
+    if normalized not in {_BAMBU_STORAGE_EXTERNAL, _BAMBU_STORAGE_INTERNAL}:
+        raise HTTPException(400, f"Unsupported Bambu printer storage: {storage}")
+    return normalized
+
+
+def _is_bambu_internal_request(storage: str | None, path: str | None = None) -> bool:
+    return _normalize_bambu_storage(storage) == _BAMBU_STORAGE_INTERNAL or is_internal_storage_path(path)
+
+
 @router.get("/{printer_id}/files")
 async def list_printer_files(
     printer_id: int,
@@ -2240,7 +2276,37 @@ async def list_printer_files(
     provider_client = _provider_for_printer(printer)
     if provider_client is not None:
         provider_files = await asyncio.to_thread(provider_client.list_files, path, storage=storage)
-        files = [_normalize_provider_file_entry(f) for f in provider_files]
+        files: list[dict[str, Any]] = [_normalize_provider_file_entry(f) for f in provider_files]
+    elif _normalize_bambu_storage(storage) == _BAMBU_STORAGE_INTERNAL:
+        if not supports_tunnel_media(printer.model):
+            raise HTTPException(400, "This printer model does not support internal storage browsing")
+        normalized_path = "/" if path in ("", "/") else path.rstrip("/")
+        prefix = _BAMBU_INTERNAL_PREFIXES.get(normalized_path)
+        if prefix is None:
+            raise HTTPException(400, f"Unsupported internal storage path: {path}")
+        tunnel_listing = await list_internal_models_async(
+            printer.ip_address,
+            printer.access_code,
+            printer_model=printer.model,
+        )
+        files = []
+        for item in tunnel_listing.files:
+            if not item.path.startswith(prefix):
+                continue
+            entry: dict[str, Any] = {
+                "name": item.name,
+                "is_directory": False,
+                "size": item.size,
+                "path": item.path,
+            }
+            if item.mtime is not None:
+                try:
+                    entry["mtime"] = datetime.fromtimestamp(item.mtime, tz=timezone.utc).isoformat()
+                except (OverflowError, OSError, ValueError):
+                    pass
+            files.append(entry)
+        if not tunnel_listing.available:
+            warnings.append("listing_timed_out" if tunnel_listing.timed_out else "printer_unavailable")
     else:
         listing = await list_files_result_async(
             printer.ip_address,
@@ -2282,7 +2348,10 @@ async def upload_printer_file(
     if not printer:
         raise HTTPException(404, "Printer not found")
 
+    provider_client = _provider_for_printer(printer)
     remote_path = _safe_remote_upload_path(path, file.filename or "upload.gcode")
+    if provider_client is None and (_is_bambu_internal_request(storage, path) or is_internal_storage_path(remote_path)):
+        raise HTTPException(400, "Internal printer storage is read-only")
     suffix = Path(remote_path).suffix or ".gcode"
     with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
         tmp_path = Path(tmp.name)
@@ -2290,7 +2359,6 @@ async def upload_printer_file(
             tmp.write(chunk)
 
     try:
-        provider_client = _provider_for_printer(printer)
         reconciled = False
         expected_size = tmp_path.stat().st_size
         if provider_client is not None:
@@ -2544,6 +2612,11 @@ async def start_printer_file(
             start_options["ams_mapping"] = ams_mapping
         success = await asyncio.to_thread(provider_client.start_print, path, **start_options)
     else:
+        if _is_bambu_internal_request(storage, path):
+            raise HTTPException(
+                400,
+                "Direct printing from internal storage is not supported yet; use Add to Queue instead.",
+            )
         success = printer_manager.start_print(printer_id, path)
 
     if not success:
@@ -2653,6 +2726,35 @@ async def _download_printer_file_bytes(printer, path: str) -> bytes:
         if provider_data is None:
             raise HTTPException(404, f"File not found: {path}")
         return provider_data
+
+    if is_internal_storage_path(path):
+        safe_path = sanitize_internal_path(path)
+        if not safe_path or not supports_tunnel_media(printer.model):
+            raise HTTPException(404, f"File not found: {path}")
+
+        async def fetch_internal() -> bytes:
+            with tempfile.TemporaryDirectory(prefix="printbuddy-tunnel-") as tmp_dir:
+                local_path = Path(tmp_dir) / "model.3mf"
+                try:
+                    tunnel_hit = await download_internal_3mf_async(
+                        printer.ip_address,
+                        printer.access_code,
+                        [Path(safe_path).name],
+                        local_path,
+                        remote_paths=[safe_path],
+                        printer_model=printer.model,
+                        timeout=min(float(MAX_PRINTER_ZIP_PREPARE_SECONDS), 600.0),
+                        raise_on_transient=True,
+                    )
+                except TunnelTransientError as exc:
+                    if "timed out" in str(exc).lower():
+                        raise HTTPException(504, f"Downloading {path} from the printer timed out") from exc
+                    raise HTTPException(502, f"Could not download {path} from the printer") from exc
+                if not tunnel_hit or not local_path.is_file():
+                    raise HTTPException(404, f"File not found: {path}")
+                return await asyncio.to_thread(local_path.read_bytes)
+
+        return await printer_file_cache.get(printer.id, safe_path, fetch_internal)
 
     async def fetch() -> bytes:
         try:
@@ -3089,6 +3191,9 @@ async def delete_printer_file(
             raise HTTPException(500, f"Failed to delete file: {path}")
         return {"status": "deleted", "path": path}
 
+    if _is_bambu_internal_request(storage, path):
+        raise HTTPException(400, "Internal printer storage is read-only")
+
     from backend.app.services.bambu_ftp import DeleteResult
 
     result = await delete_file_async(printer.ip_address, printer.access_code, path, printer_model=printer.model)
@@ -3130,9 +3235,47 @@ async def get_printer_storage(
                 "storages": storages,
             }
 
-    storage_info = await get_storage_info_async(printer.ip_address, printer.access_code, printer_model=printer.model)
+    if provider_client is None and supports_tunnel_media(printer.model):
+        storage_info, tunnel_cap = await asyncio.gather(
+            get_storage_info_async(printer.ip_address, printer.access_code, printer_model=printer.model),
+            probe_tunnel_capability_async(printer.ip_address, printer.access_code, printer_model=printer.model),
+        )
+    else:
+        storage_info = await get_storage_info_async(
+            printer.ip_address, printer.access_code, printer_model=printer.model
+        )
+        tunnel_cap = None
 
-    return storage_info or {"used_bytes": None, "free_bytes": None}
+    storage_response: dict[str, Any] = dict(storage_info) if storage_info else {"used_bytes": None, "free_bytes": None}
+    if (
+        tunnel_cap is not None
+        and tunnel_cap.supported
+        and tunnel_cap.has_internal_storage
+        and tunnel_cap.allow_internal_model_download is True
+    ):
+        storage_response["storages"] = [
+            {
+                "id": _BAMBU_STORAGE_EXTERNAL,
+                "type": _BAMBU_STORAGE_EXTERNAL,
+                "name": "External (USB/SD)",
+                "path": "/",
+                "available": True,
+                "read_only": False,
+                "used_bytes": storage_response.get("used_bytes"),
+                "free_bytes": storage_response.get("free_bytes"),
+            },
+            {
+                "id": _BAMBU_STORAGE_INTERNAL,
+                "type": _BAMBU_STORAGE_INTERNAL,
+                "name": "Internal (eMMC)",
+                "path": "/",
+                "available": True,
+                "read_only": True,
+                "used_bytes": None,
+                "free_bytes": None,
+            },
+        ]
+    return storage_response
 
 
 # ============================================
