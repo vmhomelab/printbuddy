@@ -657,6 +657,7 @@ async def init_db():
         print_queue,
         printer,
         printer_fleet_group,
+        printer_ha_select,
         printer_ha_sensor,
         printer_location,
         printer_sensor_history,
