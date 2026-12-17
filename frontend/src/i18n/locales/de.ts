@@ -2938,6 +2938,8 @@ export default {
     cameraSnapshotUrl: 'Snapshot-URL (optional)',
     cameraSnapshotUrlPlaceholder: 'http://192.168.1.61:1984/api/frame.jpeg?src=printer',
     cameraSnapshotUrlHelp: 'URL für Einzelbildaufnahmen — wird für Benachrichtigungs-Vorschaubilder, Abschlussfotos, Schicht-Zeitraffer und Plattenerkennung verwendet. Zeitraffer und Plattenerkennung benötigen jeweils eigene drucker-spezifische Schalter — diese URL ist nur die Bildquelle, die sie verwenden, wenn sie aktiv sind. Leer lassen, um Bilder aus dem oben konfigurierten Live-Stream zu verwenden. Nützlich für go2rtc (/api/frame.jpeg) und IP-Kameras mit dediziertem Snapshot-Endpunkt.',
+    cameraUseWallclockTimestamps: "Systemzeit als Zeitstempel verwenden",
+    cameraUseWallclockTimestampsHelp: "Erstellt RTSP-Bildzeitstempel aus der Ankunftszeit neu (-use_wallclock_as_timestamps 1). Aktivieren, wenn eine weitergeleitete oder IP-Kamera bei einem Bild einfriert oder wegen fehlerhafter oder springender RTP-Zeitstempel Duplikate sendet (z. B. Bambu Lab H3C-Objektivwechsel oder P2S über go2rtc). Bei fehlerfreien Streams deaktiviert lassen. Kameraansicht neu laden, um die Änderung auf einen aktiven Stream anzuwenden.",
     cameraRotation: 'Drehung',
     cameraLight: 'Kammerbeleuchtung für die Kamera einschalten',
     cameraLightHint: 'Schaltet das Licht ein, solange jemand die Kamera ansieht, und für automatische Aufnahmen wie Fotos in Benachrichtigungen, Abschlussfotos und Bilder für Home Assistant. Schaltet es danach wieder aus, aber nur, wenn Printbuddy es eingeschaltet hat.',

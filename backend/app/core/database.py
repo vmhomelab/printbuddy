@@ -6119,6 +6119,20 @@ async def _run_migrations(conn):
             text("UPDATE printers SET camera_light_auto = :off WHERE camera_light_auto IS NULL"), {"off": False}
         )
 
+    # Migration: opt-in wall-clock timestamps for external RTSP live streams.
+    # Off by default so healthy external RTSP feeds keep their RTP timestamps.
+    await _safe_execute(
+        conn, "ALTER TABLE printers ADD COLUMN external_camera_use_wallclock_timestamps BOOLEAN DEFAULT FALSE"
+    )
+    async with conn.begin_nested():
+        await conn.execute(
+            text(
+                "UPDATE printers SET external_camera_use_wallclock_timestamps = :off "
+                "WHERE external_camera_use_wallclock_timestamps IS NULL"
+            ),
+            {"off": False},
+        )
+
     # Migration: printer-scoped groups (#1727). Defaults off, so no existing
     # group narrows anyone's printers on upgrade; the group_printers table
     # itself comes from create_all(). The backfill covers a table create_all()
@@ -6463,6 +6477,7 @@ _PG_COLUMNS_SET_FROM_MODEL = (
     ("print_queue", "preheat_override"),
     ("print_queue", "skip_filament_check"),
     ("printers", "camera_light_auto"),
+    ("printers", "external_camera_use_wallclock_timestamps"),
     ("smart_plugs", "auto_off_after_drying"),
     ("smart_plugs", "controls_printer_power"),
     ("smart_plugs", "off_delay_after_drying_minutes"),

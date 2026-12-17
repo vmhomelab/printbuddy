@@ -2931,6 +2931,8 @@ export default {
     cameraSnapshotUrl: 'URL zrzutu (opcjonalnie)',
     cameraSnapshotUrlPlaceholder: 'http://192.168.1.61:1984/api/frame.jpeg?src=printer',
     cameraSnapshotUrlHelp: 'URL pojedynczej klatki używany do miniatur w powiadomieniach, zdjęć końcowych, klatek timelapse warstw i wykrywania płyty. Timelapse i wykrywanie płyty wymagają osobnego przełącznika dla każdej drukarki — ten URL to tylko źródło obrazu, z którego korzystają, gdy są aktywne. Pozostaw puste, aby przechwytywać z powyższego strumienia na żywo. Przydatne dla go2rtc (/api/frame.jpeg) i kamer IP z osobnym endpointem zrzutów.',
+    cameraUseWallclockTimestamps: "Użyj zegara systemowego jako znaczników czasu",
+    cameraUseWallclockTimestampsHelp: "Odbudowuje znaczniki czasu klatek RTSP na podstawie czasu dotarcia (-use_wallclock_as_timestamps 1). Włącz, gdy kamera przekazywana lub IP zacina się na jednej klatce albo generuje duplikaty z powodu błędnych lub skaczących znaczników RTP (np. zmiana obiektywu Bambu Lab H3C lub P2S przez go2rtc). Pozostaw wyłączone dla poprawnych strumieni. Odśwież podgląd kamery, aby zastosować zmianę dla aktywnego strumienia.",
     cameraRotation: 'Obrót',
     cameraLight: 'Włączaj oświetlenie komory dla kamery',
     cameraLightHint: 'Włącza oświetlenie, gdy ktoś ogląda obraz z kamery, oraz przy automatycznych zrzutach, takich jak zdjęcia w powiadomieniach, zdjęcia końcowe i obrazy dla Home Assistant. Potem je wyłącza, ale tylko jeśli włączył je Printbuddy.',

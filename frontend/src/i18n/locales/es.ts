@@ -2939,6 +2939,8 @@ export default {
     cameraSnapshotUrl: 'URL de captura (opcional)',
     cameraSnapshotUrlPlaceholder: 'http://192.168.1.61:1984/api/frame.jpeg?src=printer',
     cameraSnapshotUrlHelp: 'URL de fotograma único usada para las miniaturas de notificaciones, las fotos de finalización, los fotogramas de time-lapse por capa y la detección de cama. El time-lapse y la detección de cama requieren cada uno su propio interruptor por impresora; esta URL es solo la fuente de imagen de la que se nutren cuando están activos. Déjelo en blanco para capturar desde la transmisión en directo de arriba. Útil para go2rtc (/api/frame.jpeg) y cámaras IP con un punto de conexión de captura dedicado.',
+    cameraUseWallclockTimestamps: "Usar reloj del sistema como marcas de tiempo",
+    cameraUseWallclockTimestampsHelp: "Reconstruye las marcas de tiempo RTSP a partir de la hora de llegada (-use_wallclock_as_timestamps 1). Actívelo si una cámara retransmitida o IP se congela en un fotograma o genera duplicados por marcas RTP erróneas o con saltos (por ejemplo, cambios de lente en Bambu Lab H3C o P2S vía go2rtc). Déjelo desactivado para transmisiones estables. Recargue la vista de la cámara para aplicarlo a una transmisión activa.",
     cameraRotation: 'Rotación',
     cameraLight: 'Encender la luz de la cámara de impresión para la cámara',
     cameraLightHint: 'Enciende la luz mientras alguien mira la cámara y para las capturas automáticas, como las fotos de las notificaciones, las fotos finales y las imágenes para Home Assistant. Después la vuelve a apagar, pero solo si la encendió Printbuddy.',

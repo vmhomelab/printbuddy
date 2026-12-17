@@ -256,6 +256,7 @@ class PrinterBase(BaseModel):
     external_camera_type: str | None = None  # "mjpeg", "rtsp", "snapshot", "usb"
     external_camera_enabled: bool = False
     external_camera_snapshot_url: str | None = None  # Optional single-frame override; #1177
+    external_camera_use_wallclock_timestamps: bool = False
     camera_rotation: int = 0  # 0, 90, 180, 270 degrees
     camera_light_auto: bool = False  # #1655, used when camera_light_mode is "selected"
 
@@ -311,6 +312,7 @@ class PrinterUpdate(IgnoresNullForRequiredColumns):
     external_camera_type: str | None = None
     external_camera_enabled: bool | None = None
     external_camera_snapshot_url: str | None = None  # #1177
+    external_camera_use_wallclock_timestamps: bool | None = None
     camera_rotation: int | None = None  # 0, 90, 180, 270 degrees
     camera_light_auto: bool | None = None  # #1655
     plate_detection_enabled: bool | None = None
@@ -333,6 +335,7 @@ class PrinterResponse(PrinterBase):
     external_camera_type: str | None = None
     external_camera_enabled: bool = False
     external_camera_snapshot_url: str | None = None  # #1177
+    external_camera_use_wallclock_timestamps: bool = False
     camera_rotation: int = 0  # 0, 90, 180, 270 degrees
     camera_light_auto: bool = False  # #1655
     plate_detection_enabled: bool = False
@@ -371,6 +374,9 @@ class PrinterResponse(PrinterBase):
             "external_camera_type": effective_camera.camera_type,
             "external_camera_enabled": effective_camera.enabled,
             "external_camera_snapshot_url": effective_camera.snapshot_url,
+            "external_camera_use_wallclock_timestamps": bool(
+                getattr(printer, "external_camera_use_wallclock_timestamps", False)
+            ),
             "camera_rotation": printer.camera_rotation,
             "camera_light_auto": getattr(printer, "camera_light_auto", False),
             "is_active": printer.is_active,

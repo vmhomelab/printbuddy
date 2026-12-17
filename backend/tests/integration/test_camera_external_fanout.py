@@ -43,7 +43,9 @@ class _Upstream:
         self.opened: list[tuple[str, str]] = []
         self.closed = 0
 
-    async def __call__(self, url, camera_type, fps, *, on_process=None, on_frame=None, stop_event=None):
+    async def __call__(
+        self, url, camera_type, fps, *, on_process=None, on_frame=None, stop_event=None, use_wallclock_timestamps=False
+    ):
         self.opened.append((url, camera_type))
         if on_process is not None:
             on_process(_Proc(60000 + len(self.opened)))
