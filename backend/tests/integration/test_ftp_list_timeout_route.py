@@ -15,6 +15,7 @@ pytestmark = [pytest.mark.asyncio, pytest.mark.integration]
     [
         (FileListResult(files=[], available=False, timed_out=True), ["listing_timed_out"]),
         (FileListResult(files=[], available=False), ["printer_unavailable"]),
+        (FileListResult(files=[], available=False, missing=True), []),
         (FileListResult(files=[], available=True), []),
     ],
 )
