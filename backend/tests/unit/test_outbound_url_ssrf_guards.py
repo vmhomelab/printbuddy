@@ -668,6 +668,7 @@ GUARDED_BODY_URLS = {
     # host names only, plus assert_safe_public_https_url) on register and
     # again before every send.
     ("LiveActivityRegister", "relay_url"),
+    ("LiveActivityStartRegister", "relay_url"),
 }
 
 # Not a destination Printbuddy requests — no guard applies.
