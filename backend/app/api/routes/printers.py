@@ -6,8 +6,10 @@ import secrets
 import tempfile
 import uuid
 import zipfile
+from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import httpx
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
@@ -81,9 +83,23 @@ from backend.app.services.bambu_ftp import (
     list_files_result_async,
     upload_file_async,
 )
+from backend.app.services.bambu_tunnel import (
+    TunnelTransientError,
+    download_internal_3mf_async,
+    is_internal_storage_path,
+    list_internal_models_async,
+    probe_tunnel_capability_async,
+    sanitize_internal_path,
+    supports_tunnel_media,
+)
 from backend.app.services.hms_actions import HMSAction
 from backend.app.services.pause_eta import next_pause
-from backend.app.services.print_storage import ftp_probe_paths, print_file_reachable_over_ftp
+from backend.app.services.print_storage import (
+    ftp_probe_paths,
+    internal_download_candidates,
+    print_file_reachable_over_ftp,
+    probe_filename_from_url,
+)
 from backend.app.services.printer_diagnostic import run_connection_diagnostic
 from backend.app.services.printer_file_cache import printer_file_cache
 from backend.app.services.printer_manager import (
@@ -1876,7 +1892,10 @@ async def _produce_cover_image(
     temp_path = settings.archive_dir / "temp" / f"cover_{printer_id}_{temp_filename}"
     temp_path.parent.mkdir(parents=True, exist_ok=True)
 
-    storage = print_file_reachable_over_ftp(printer_manager.get_status(printer_id))
+    state = printer_manager.get_status(printer_id)
+    current_project_url = getattr(state, "current_project_url", None)
+    storage = print_file_reachable_over_ftp(state)
+    url_filename = probe_filename_from_url(current_project_url)
 
     # Cache check (#972): the archive-metadata flow in main.py may have already
     # downloaded this 3MF during the print-start handler. Reusing that file
@@ -1884,14 +1903,14 @@ async def _produce_cover_image(
     # socket (which produces the 425 errors that feed the retry storm).
     #
     # The dispatch's own filename is a candidate too: it is what the archive
-    # flow's probe cached the file under, and it does not always survive the
-    # trip through subtask_name (#2856).
+    # flow's probe (or TCP 6000 internal-storage download) cached the file
+    # under, and it does not always survive the trip through subtask_name (#2856).
     downloaded = False
     using_cached = False
 
     def _cached_source() -> Path | None:
         """The 3MF another flow has already published for this print, if any."""
-        for candidate_name in (*possible_filenames, storage.probe_filename):
+        for candidate_name in (*possible_filenames, storage.probe_filename, url_filename):
             if not candidate_name:
                 continue
             cached = get_cached_3mf(printer_id, candidate_name)
@@ -1932,14 +1951,12 @@ async def _produce_cover_image(
         # single connection, and it is the only way this endpoint ever recovers
         # a cover for a print the archive flow did not see start.
         max_retries = 2
-        if not storage.reachable:
-            if not storage.probe_filename:
-                _cover_404_cache.setdefault(printer_id, set()).add(cache_key)
-                raise HTTPException(
-                    404,
-                    f"The print file for '{subtask_name}' is not on storage Printbuddy can read over FTPS "
-                    f"({storage.reason}), so it has no cover to extract.",
-                )
+        # Retry logic for transient FTP failures
+        last_error = None
+        ftps_blocked = False
+        run_ftps = storage.reachable or bool(storage.probe_filename)
+
+        if not storage.reachable and storage.probe_filename:
             remote_paths = ftp_probe_paths(storage.probe_filename)
             # The dispatch's name is the authoritative one — a print whose
             # subtask_name has been normalized or truncated would otherwise be
@@ -1950,64 +1967,103 @@ async def _produce_cover_image(
             # here, so a retry storm on top of a hunch is exactly what #2780 was.
             max_retries = 0
 
-        logger.info(
-            f"Trying to download cover for '{subtask_name}' from {printer.ip_address} (trying {len(remote_paths)} paths)"
-        )
+        if run_ftps:
+            logger.info(
+                f"Trying to download cover for '{subtask_name}' from {printer.ip_address} (trying {len(remote_paths)} paths)"
+            )
 
-        # Retry logic for transient FTP failures
-        last_error = None
-
-        for attempt in range(max_retries + 1):
-            if attempt:
-                # Look again before spending another transfer. The entry check
-                # above only settles the race when the two flows do not
-                # overlap, and on a P1S at print start they overlap for
-                # minutes: a reported run had the archive flow publish the file
-                # 42 seconds into this endpoint's 2.5-minute retry sequence,
-                # and the third attempt still pulled its own 5 MB copy of it
-                # over the same socket the printer was serving the print from
-                # (#2957).
-                cached = _cached_source()
-                if cached:
-                    logger.info(
-                        "Cover picked up the 3MF another flow finished downloading (%s) — skipping retry %s",
-                        cached,
-                        attempt + 1,
+            for attempt in range(max_retries + 1):
+                if attempt:
+                    # Look again before spending another transfer. The entry check
+                    # above only settles the race when the two flows do not
+                    # overlap, and on a P1S at print start they overlap for
+                    # minutes: a reported run had the archive flow publish the file
+                    # 42 seconds into this endpoint's 2.5-minute retry sequence,
+                    # and the third attempt still pulled its own 5 MB copy of it
+                    # over the same socket the printer was serving the print from
+                    # (#2957).
+                    cached = _cached_source()
+                    if cached:
+                        logger.info(
+                            "Cover picked up the 3MF another flow finished downloading (%s) — skipping retry %s",
+                            cached,
+                            attempt + 1,
+                        )
+                        temp_path = cached
+                        downloaded = True
+                        using_cached = True
+                        break
+                if ftps_handshake_blocked(printer.ip_address):
+                    # Nothing to retry over FTPS: the printer is not completing a
+                    # TLS handshake on port 990, so no path and no attempt reaches
+                    # it (#2780). Record it and let any eligible TCP 6000 fallback
+                    # run first; if that also misses (or is ineligible, as on
+                    # explicit ftp:// jobs), preserve the 503 response below.
+                    ftps_blocked = True
+                    break
+                try:
+                    downloaded = bool(
+                        await download_file_try_paths_async(
+                            printer.ip_address,
+                            printer.access_code,
+                            remote_paths,
+                            temp_path,
+                            printer_model=printer.model,
+                        )
                     )
-                    temp_path = cached
+                    if downloaded:
+                        break
+                except Exception as e:
+                    last_error = e
+                    if attempt < max_retries:
+                        logger.warning("FTP download attempt %s failed: %s, retrying...", attempt + 1, e)
+                        await asyncio.sleep(0.5 * (attempt + 1))  # Brief backoff
+                    else:
+                        logger.error("FTP download failed after %s attempts: %s", max_retries + 1, e)
+
+        # Fallback to Bambu's local TCP port 6000 tunnel when the print file is
+        # on internal eMMC (or unknown destination after FTPS missed/failed).
+        # Explicit ftp:// jobs return empty candidates and still report FTPS errors.
+        tunnel_error: Exception | None = None
+        if not downloaded:
+            tunnel_names, tunnel_paths = internal_download_candidates(current_project_url, possible_filenames)
+            if tunnel_names or tunnel_paths:
+                tunnel_temp_filename = tunnel_names[0] if tunnel_names else Path(tunnel_paths[0]).name
+                # Short generated local name so concurrent cover views own separate
+                # staging files and long remote basenames never hit 255-byte FS limits.
+                tunnel_temp_path = settings.archive_dir / "temp" / f"cover_{printer_id}_{secrets.token_hex(8)}.3mf"
+                try:
+                    tunnel_hit = await download_internal_3mf_async(
+                        printer.ip_address,
+                        printer.access_code,
+                        tunnel_names,
+                        tunnel_temp_path,
+                        remote_paths=tunnel_paths,
+                        printer_model=printer.model,
+                        raise_on_transient=True,
+                    )
+                except Exception as e:
+                    logger.debug("Cover TCP 6000 internal 3MF lookup failed for %s: %s", tunnel_temp_filename, e)
+                    tunnel_error = e
+                    tunnel_hit = None
+                if tunnel_hit:
+                    temp_filename = Path(tunnel_hit).name or tunnel_temp_filename
+                    temp_path = tunnel_temp_path
                     downloaded = True
-                    using_cached = True
-                    break
-            if ftps_handshake_blocked(printer.ip_address):
-                # Nothing to retry: the printer is not completing a TLS
-                # handshake on port 990, so no path and no attempt reaches it
-                # (#2780). Report the real cause instead of the 404 below,
-                # which would read as "this print has no cover".
-                raise HTTPException(
-                    503,
-                    f"Printer {printer.ip_address} is not answering its file service over TLS. "
-                    "Printbuddy will try again shortly.",
-                )
-            try:
-                downloaded = await download_file_try_paths_async(
-                    printer.ip_address,
-                    printer.access_code,
-                    remote_paths,
-                    temp_path,
-                    printer_model=printer.model,
-                )
-                if downloaded:
-                    break
-            except Exception as e:
-                last_error = e
-                if attempt < max_retries:
-                    logger.warning("FTP download attempt %s failed: %s, retrying...", attempt + 1, e)
-                    await asyncio.sleep(0.5 * (attempt + 1))  # Brief backoff
-                else:
-                    logger.error("FTP download failed after %s attempts: %s", max_retries + 1, e)
+                    logger.info("Cover downloaded 3MF from internal storage over TCP 6000 (%s)", tunnel_hit)
+
+        if ftps_blocked and not downloaded:
+            raise HTTPException(
+                503,
+                f"Printer {printer.ip_address} is not answering its file service over TLS. "
+                "Printbuddy will try again shortly.",
+            )
 
         if last_error and not downloaded:
             raise HTTPException(503, f"FTP download temporarily unavailable: {last_error}")
+
+        if tunnel_error and not downloaded:
+            raise HTTPException(503, f"Printer internal storage temporarily unavailable over TCP 6000: {tunnel_error}")
 
         if not downloaded:
             # Remember this failure so subsequent requests for the same print
@@ -2180,6 +2236,32 @@ async def _load_printer_or_404(printer_id: int) -> Printer:
     return printer
 
 
+_BAMBU_STORAGE_EXTERNAL = "external"
+_BAMBU_STORAGE_INTERNAL = "internal"
+_BAMBU_INTERNAL_PREFIXES = {
+    "/": "/userdata/",
+    "/history": "/userdata/model/history/",
+    "/userdata/model/history": "/userdata/model/history/",
+    "/bbl": "/userdata/model/bbl/",
+    "/userdata/model/bbl": "/userdata/model/bbl/",
+}
+
+
+def _normalize_bambu_storage(storage: str | None) -> str | None:
+    if storage is None:
+        return None
+    normalized = storage.strip().lower()
+    if not normalized:
+        return None
+    if normalized not in {_BAMBU_STORAGE_EXTERNAL, _BAMBU_STORAGE_INTERNAL}:
+        raise HTTPException(400, f"Unsupported Bambu printer storage: {storage}")
+    return normalized
+
+
+def _is_bambu_internal_request(storage: str | None, path: str | None = None) -> bool:
+    return _normalize_bambu_storage(storage) == _BAMBU_STORAGE_INTERNAL or is_internal_storage_path(path)
+
+
 @router.get("/{printer_id}/files")
 async def list_printer_files(
     printer_id: int,
@@ -2194,7 +2276,37 @@ async def list_printer_files(
     provider_client = _provider_for_printer(printer)
     if provider_client is not None:
         provider_files = await asyncio.to_thread(provider_client.list_files, path, storage=storage)
-        files = [_normalize_provider_file_entry(f) for f in provider_files]
+        files: list[dict[str, Any]] = [_normalize_provider_file_entry(f) for f in provider_files]
+    elif _normalize_bambu_storage(storage) == _BAMBU_STORAGE_INTERNAL:
+        if not supports_tunnel_media(printer.model):
+            raise HTTPException(400, "This printer model does not support internal storage browsing")
+        normalized_path = "/" if path in ("", "/") else path.rstrip("/")
+        prefix = _BAMBU_INTERNAL_PREFIXES.get(normalized_path)
+        if prefix is None:
+            raise HTTPException(400, f"Unsupported internal storage path: {path}")
+        tunnel_listing = await list_internal_models_async(
+            printer.ip_address,
+            printer.access_code,
+            printer_model=printer.model,
+        )
+        files = []
+        for item in tunnel_listing.files:
+            if not item.path.startswith(prefix):
+                continue
+            entry: dict[str, Any] = {
+                "name": item.name,
+                "is_directory": False,
+                "size": item.size,
+                "path": item.path,
+            }
+            if item.mtime is not None:
+                try:
+                    entry["mtime"] = datetime.fromtimestamp(item.mtime, tz=timezone.utc).isoformat()
+                except (OverflowError, OSError, ValueError):
+                    pass
+            files.append(entry)
+        if not tunnel_listing.available:
+            warnings.append("listing_timed_out" if tunnel_listing.timed_out else "printer_unavailable")
     else:
         listing = await list_files_result_async(
             printer.ip_address,
@@ -2203,7 +2315,7 @@ async def list_printer_files(
             printer_model=printer.model,
         )
         files = listing.files
-        if not listing.available:
+        if not (listing.available or listing.missing):
             # Slow is not gone: a large folder on a slow card can outlast the wait (TO-C13).
             warnings.append("listing_timed_out" if listing.timed_out else "printer_unavailable")
         # Add full path to each file
@@ -2236,7 +2348,10 @@ async def upload_printer_file(
     if not printer:
         raise HTTPException(404, "Printer not found")
 
+    provider_client = _provider_for_printer(printer)
     remote_path = _safe_remote_upload_path(path, file.filename or "upload.gcode")
+    if provider_client is None and (_is_bambu_internal_request(storage, path) or is_internal_storage_path(remote_path)):
+        raise HTTPException(400, "Internal printer storage is read-only")
     suffix = Path(remote_path).suffix or ".gcode"
     with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
         tmp_path = Path(tmp.name)
@@ -2244,7 +2359,6 @@ async def upload_printer_file(
             tmp.write(chunk)
 
     try:
-        provider_client = _provider_for_printer(printer)
         reconciled = False
         expected_size = tmp_path.stat().st_size
         if provider_client is not None:
@@ -2498,6 +2612,11 @@ async def start_printer_file(
             start_options["ams_mapping"] = ams_mapping
         success = await asyncio.to_thread(provider_client.start_print, path, **start_options)
     else:
+        if _is_bambu_internal_request(storage, path):
+            raise HTTPException(
+                400,
+                "Direct printing from internal storage is not supported yet; use Add to Queue instead.",
+            )
         success = printer_manager.start_print(printer_id, path)
 
     if not success:
@@ -2607,6 +2726,35 @@ async def _download_printer_file_bytes(printer, path: str) -> bytes:
         if provider_data is None:
             raise HTTPException(404, f"File not found: {path}")
         return provider_data
+
+    if is_internal_storage_path(path):
+        safe_path = sanitize_internal_path(path)
+        if not safe_path or not supports_tunnel_media(printer.model):
+            raise HTTPException(404, f"File not found: {path}")
+
+        async def fetch_internal() -> bytes:
+            with tempfile.TemporaryDirectory(prefix="printbuddy-tunnel-") as tmp_dir:
+                local_path = Path(tmp_dir) / "model.3mf"
+                try:
+                    tunnel_hit = await download_internal_3mf_async(
+                        printer.ip_address,
+                        printer.access_code,
+                        [Path(safe_path).name],
+                        local_path,
+                        remote_paths=[safe_path],
+                        printer_model=printer.model,
+                        timeout=min(float(MAX_PRINTER_ZIP_PREPARE_SECONDS), 600.0),
+                        raise_on_transient=True,
+                    )
+                except TunnelTransientError as exc:
+                    if "timed out" in str(exc).lower():
+                        raise HTTPException(504, f"Downloading {path} from the printer timed out") from exc
+                    raise HTTPException(502, f"Could not download {path} from the printer") from exc
+                if not tunnel_hit or not local_path.is_file():
+                    raise HTTPException(404, f"File not found: {path}")
+                return await asyncio.to_thread(local_path.read_bytes)
+
+        return await printer_file_cache.get(printer.id, safe_path, fetch_internal)
 
     async def fetch() -> bytes:
         try:
@@ -3043,6 +3191,9 @@ async def delete_printer_file(
             raise HTTPException(500, f"Failed to delete file: {path}")
         return {"status": "deleted", "path": path}
 
+    if _is_bambu_internal_request(storage, path):
+        raise HTTPException(400, "Internal printer storage is read-only")
+
     from backend.app.services.bambu_ftp import DeleteResult
 
     result = await delete_file_async(printer.ip_address, printer.access_code, path, printer_model=printer.model)
@@ -3084,9 +3235,47 @@ async def get_printer_storage(
                 "storages": storages,
             }
 
-    storage_info = await get_storage_info_async(printer.ip_address, printer.access_code, printer_model=printer.model)
+    if provider_client is None and supports_tunnel_media(printer.model):
+        storage_info, tunnel_cap = await asyncio.gather(
+            get_storage_info_async(printer.ip_address, printer.access_code, printer_model=printer.model),
+            probe_tunnel_capability_async(printer.ip_address, printer.access_code, printer_model=printer.model),
+        )
+    else:
+        storage_info = await get_storage_info_async(
+            printer.ip_address, printer.access_code, printer_model=printer.model
+        )
+        tunnel_cap = None
 
-    return storage_info or {"used_bytes": None, "free_bytes": None}
+    storage_response: dict[str, Any] = dict(storage_info) if storage_info else {"used_bytes": None, "free_bytes": None}
+    if (
+        tunnel_cap is not None
+        and tunnel_cap.supported
+        and tunnel_cap.has_internal_storage
+        and tunnel_cap.allow_internal_model_download is True
+    ):
+        storage_response["storages"] = [
+            {
+                "id": _BAMBU_STORAGE_EXTERNAL,
+                "type": _BAMBU_STORAGE_EXTERNAL,
+                "name": "External (USB/SD)",
+                "path": "/",
+                "available": True,
+                "read_only": False,
+                "used_bytes": storage_response.get("used_bytes"),
+                "free_bytes": storage_response.get("free_bytes"),
+            },
+            {
+                "id": _BAMBU_STORAGE_INTERNAL,
+                "type": _BAMBU_STORAGE_INTERNAL,
+                "name": "Internal (eMMC)",
+                "path": "/",
+                "available": True,
+                "read_only": True,
+                "used_bytes": None,
+                "free_bytes": None,
+            },
+        ]
+    return storage_response
 
 
 # ============================================

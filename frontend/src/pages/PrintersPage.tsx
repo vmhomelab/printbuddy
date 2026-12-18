@@ -206,6 +206,7 @@ import { AiDetectionModal } from '../components/AiDetectionModal';
 import { aiDetectionClass, OCTOEVERYWHERE_USAGE_LIMIT, type AiDetection } from '../utils/aiDetection';
 import { PrinterQueueWidget } from '../components/PrinterQueueWidget';
 import { PrinterHASensorRow } from '../components/PrinterHASensorRow';
+import { PrinterHASelectRow } from '../components/PrinterHASelectRow';
 import { AMSHistoryModal } from '../components/AMSHistoryModal';
 import { AmsBackupModal } from '../components/AmsBackupModal';
 import { HeaterHistoryModal } from '../components/HeaterHistoryModal';
@@ -8218,6 +8219,7 @@ function PrinterCard({
               a printer can have an enclosure door contact without having a plug,
               and nesting it there would hide the row on exactly those setups. */}
           <PrinterHASensorRow printerId={printer.id} />
+          <PrinterHASelectRow printerId={printer.id} />
           <div className="pt-4">
             <div className="mb-3 h-[2px] bg-bambu-dark-tertiary" />
             <div className="flex items-center justify-between gap-2">

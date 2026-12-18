@@ -47,6 +47,7 @@ from backend.app.api.routes import (
     github_backup,
     groups,
     gyroidvault,
+    ha_selects,
     ha_sensors,
     inventory,
     kprofiles,
@@ -133,9 +134,11 @@ from backend.app.services.bambu_ftp import (
     with_ftp_retry,
 )
 from backend.app.services.bambu_mqtt import PrinterState
+from backend.app.services.bambu_tunnel import download_internal_3mf_async
 from backend.app.services.camera_light import camera_light
 from backend.app.services.energy_plug import energy_plug_candidates, select_energy_reading
 from backend.app.services.github_backup import github_backup_service
+from backend.app.services.ha_select_manager import ha_select_manager
 from backend.app.services.ha_sensor_manager import ha_sensor_manager
 from backend.app.services.library_trash import library_trash_service
 from backend.app.services.local_backup import local_backup_service
@@ -155,7 +158,9 @@ from backend.app.services.print_storage import (
     REASON_FTPS_COOLOFF,
     external_storage_present,
     ftp_probe_paths,
+    internal_download_candidates,
     print_file_reachable_over_ftp,
+    probe_filename_from_url,
 )
 from backend.app.services.printer_manager import (
     fire_client_call,
@@ -7053,6 +7058,7 @@ async def on_print_start(printer_id: int, data: dict):
         # Try to find and download the 3MF file
         temp_path = None
         downloaded_filename = None
+        tunnel_downloaded = False
         attempt_bambu_ftp_archive = _should_attempt_bambu_ftp_archive(printer)
         if not attempt_bambu_ftp_archive:
             logger.info(
@@ -7060,12 +7066,26 @@ async def on_print_start(printer_id: int, data: dict):
                 getattr(printer, "provider", None),
             )
 
+        # Does this printer keep the sliced file somewhere FTPS can reach? On
+        # H2-series and P2S the answer is routinely no — the file stays on
+        # internal eMMC and port 990 only ever serves external storage — and
+        # then the whole sweep below (six filenames x five directories x four
+        # retries, then the directory walk) is ~110 connections that cannot
+        # succeed. Skip it and say why (#2780).
+        printer_state = printer_manager.get_status(printer_id)
+        current_project_url = getattr(printer_state, "current_project_url", None)
+        url_filename = probe_filename_from_url(current_project_url)
+        storage = print_file_reachable_over_ftp(printer_state)
+
         # Cache check: cover endpoint may have already pulled this 3MF during
         # the print (frontend opens the card and shows the thumbnail) — reuse
         # that file instead of re-downloading 36MB over the same FTP link that
         # just served it (#972). The cache keys on a normalized filename so
         # variants like "X", "X.3mf", "X.gcode.3mf" all collapse to one entry.
-        for try_filename in possible_names if attempt_bambu_ftp_archive else []:
+        cache_candidates = list(possible_names)
+        if url_filename and url_filename not in cache_candidates:
+            cache_candidates.insert(0, url_filename)
+        for try_filename in cache_candidates if attempt_bambu_ftp_archive else []:
             if not try_filename.endswith(".3mf"):
                 continue
             cached = get_cached_3mf(printer_id, try_filename)
@@ -7074,14 +7094,6 @@ async def on_print_start(printer_id: int, data: dict):
                 temp_path = cached
                 downloaded_filename = try_filename
                 break
-
-        # Does this printer keep the sliced file somewhere FTPS can reach? On
-        # H2-series and P2S the answer is routinely no — the file stays on
-        # internal eMMC and port 990 only ever serves external storage — and
-        # then the whole sweep below (six filenames x five directories x four
-        # retries, then the directory walk) is ~110 connections that cannot
-        # succeed. Skip it and say why (#2780).
-        storage = print_file_reachable_over_ftp(printer_manager.get_status(printer_id))
 
         # Set when a lookup is abandoned because the printer's FTPS cool-off is
         # running rather than because the file is somewhere unreachable. The
@@ -7169,6 +7181,38 @@ async def on_print_start(printer_id: int, data: dict):
                         probe_hit,
                         printer_id,
                         storage.reason,
+                    )
+
+        if attempt_bambu_ftp_archive and not storage.reachable and not downloaded_filename:
+            # FTPS could not read the file (no external storage or probe miss).
+            # Try Bambu's local TCP port 6000 tunnel for internal eMMC models
+            # (e.g. H3C firmware advertising allow_internal_model_download=true).
+            tunnel_names, tunnel_paths = internal_download_candidates(current_project_url, possible_names)
+            if tunnel_names or tunnel_paths:
+                tunnel_basename = tunnel_names[0] if tunnel_names else Path(tunnel_paths[0]).name
+                tunnel_temp_path = app_settings.archive_dir / "temp" / f"tunnel_{printer_id}" / tunnel_basename
+                try:
+                    tunnel_hit = await download_internal_3mf_async(
+                        printer.ip_address,
+                        printer.access_code,
+                        tunnel_names,
+                        tunnel_temp_path,
+                        remote_paths=tunnel_paths,
+                        printer_model=printer.model,
+                        timeout=ftp_timeout,
+                    )
+                except Exception as e:
+                    logger.debug("TCP 6000 internal 3MF lookup for %s failed: %s", tunnel_basename, e)
+                    tunnel_hit = None
+                if tunnel_hit:
+                    downloaded_filename = Path(tunnel_hit).name or tunnel_basename
+                    temp_path = tunnel_temp_path
+                    tunnel_downloaded = True
+                    logger.info(
+                        "Downloaded %s from internal storage over TCP 6000 (%s) for printer %s",
+                        downloaded_filename,
+                        tunnel_hit,
+                        printer_id,
                     )
 
         if attempt_bambu_ftp_archive and not storage.reachable and not downloaded_filename:
@@ -7366,6 +7410,41 @@ async def on_print_start(printer_id: int, data: dict):
                 ftp_transfer_failed = True
                 walk_transfer_failed = True
 
+        # If FTPS failed to locate a matching external file and no external
+        # dispatch URL was seen (e.g. restart mid-print on an H3C with USB
+        # inserted while the job went to internal eMMC), try TCP port 6000 once
+        # before falling back to an earlier archive or FTPS recovery retry.
+        # Keep the existing FTPS retry policy when the directory walk positively
+        # listed the file on external storage (walk_transfer_failed=True).
+        if attempt_bambu_ftp_archive and storage.reachable and not downloaded_filename and not walk_transfer_failed:
+            tunnel_names, tunnel_paths = internal_download_candidates(current_project_url, possible_names)
+            if tunnel_names or tunnel_paths:
+                tunnel_basename = tunnel_names[0] if tunnel_names else Path(tunnel_paths[0]).name
+                tunnel_temp_path = app_settings.archive_dir / "temp" / f"tunnel_{printer_id}" / tunnel_basename
+                try:
+                    tunnel_hit = await download_internal_3mf_async(
+                        printer.ip_address,
+                        printer.access_code,
+                        tunnel_names,
+                        tunnel_temp_path,
+                        remote_paths=tunnel_paths,
+                        printer_model=printer.model,
+                        timeout=ftp_timeout,
+                    )
+                except Exception as e:
+                    logger.debug("TCP 6000 internal 3MF fallback failed: %s", e)
+                    tunnel_hit = None
+                if tunnel_hit:
+                    downloaded_filename = Path(tunnel_hit).name or tunnel_basename
+                    temp_path = tunnel_temp_path
+                    tunnel_downloaded = True
+                    logger.info(
+                        "Downloaded %s from internal storage over TCP 6000 (%s) for printer %s",
+                        downloaded_filename,
+                        tunnel_hit,
+                        printer_id,
+                    )
+
         # A "Print again" on the printer's screen names no file Printbuddy can
         # find: only its history copy under a generic name, and the 3MF's
         # internal title (#3307). When an earlier run of the same job was
@@ -7538,6 +7617,10 @@ async def on_print_start(printer_id: int, data: dict):
                     # model*, so the project part is right either way (#3126).
                     display_name_after_plate_reject = corrected_subtask or subtask_name or None
                     subtask_name = corrected_subtask or ""
+            elif tunnel_downloaded:
+                # Publish accepted tunnel downloads to the shared cache only after
+                # the plate check passes so cover requests never read a stale plate.
+                cache_3mf_download(printer_id, downloaded_filename, temp_path)
 
         # Deleted while the 3MF was being fetched (that can take minutes): no
         # archive, timelapse or tracking for a printer that will never report
@@ -13745,6 +13828,7 @@ async def lifespan(app: FastAPI):
 
     # Start the Home Assistant sensor poller (#1148)
     ha_sensor_manager.start()
+    ha_select_manager.start()
     location_ha_sensor_manager.start()
 
     # Resume any pending auto-offs that were interrupted by restart
@@ -13845,6 +13929,7 @@ async def lifespan(app: FastAPI):
     print_scheduler.stop()
     smart_plug_manager.stop_scheduler()
     ha_sensor_manager.stop()
+    ha_select_manager.stop()
     location_ha_sensor_manager.stop()
     notification_service.stop_digest_scheduler()
     notify_live_activity_service.stop_scheduler()
@@ -14494,6 +14579,7 @@ app.include_router(orca_cloud.router, prefix=app_settings.api_prefix)
 app.include_router(local_presets.router, prefix=app_settings.api_prefix)
 app.include_router(smart_plugs.router, prefix=app_settings.api_prefix)
 app.include_router(ha_sensors.router, prefix=app_settings.api_prefix)
+app.include_router(ha_selects.router, prefix=app_settings.api_prefix)
 app.include_router(location_ha_sensors.router, prefix=app_settings.api_prefix)
 app.include_router(print_log.router, prefix=app_settings.api_prefix)
 app.include_router(print_queue.router, prefix=app_settings.api_prefix)

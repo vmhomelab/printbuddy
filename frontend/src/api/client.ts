@@ -464,6 +464,7 @@ export interface Printer {
   external_camera_type: string | null;  // "mjpeg", "rtsp", "snapshot"
   external_camera_enabled: boolean;
   external_camera_snapshot_url: string | null;  // optional single-frame override (#1177)
+  external_camera_use_wallclock_timestamps: boolean;
   camera_rotation: number;  // 0, 90, 180, 270 degrees
   camera_light_auto: boolean;  // picked for the chamber light when camera_light_mode is 'selected' (#1655)
   plate_detection_enabled: boolean;  // Check plate before print
@@ -837,6 +838,7 @@ export interface PrinterCreate {
   external_camera_type?: string | null;
   external_camera_enabled?: boolean;
   external_camera_snapshot_url?: string | null;
+  external_camera_use_wallclock_timestamps?: boolean;
   camera_rotation?: number;
   camera_light_auto?: boolean;
   plate_detection_enabled?: boolean;
@@ -3135,6 +3137,53 @@ export interface PrinterHASensorCreate {
 }
 
 export type PrinterHASensorUpdate = Partial<Omit<PrinterHASensorCreate, 'printer_id'>>;
+
+export interface PrinterHASelect {
+  id: number;
+  printer_id: number;
+  name: string;
+  entity_id: string;
+  show_on_printer_card: boolean;
+  show_in_camera_view: boolean;
+  sort_order: number;
+  last_state: string | null;
+  last_options: string[] | null;
+  last_changed: string | null;
+  last_checked: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PrinterHASelectState {
+  id: number;
+  name: string;
+  entity_id: string;
+  state: string | null;
+  options: string[];
+  reachable: boolean;
+  show_on_printer_card: boolean;
+  show_in_camera_view: boolean;
+  last_changed: string | null;
+}
+
+export interface PrinterHASelectCreate {
+  printer_id: number;
+  name: string;
+  entity_id: string;
+  show_on_printer_card?: boolean;
+  show_in_camera_view?: boolean;
+  sort_order?: number;
+}
+
+export type PrinterHASelectUpdate = Partial<Omit<PrinterHASelectCreate, 'printer_id'>>;
+
+export interface HASelectEntity {
+  entity_id: string;
+  friendly_name: string;
+  state: string | null;
+  domain: string;  // "select" | "input_select"
+  options: string[];
+}
 
 export interface LocationHASensor {
   id: number;
@@ -5794,6 +5843,11 @@ const haSensorReadingsBatch = batched(
   async (ids) => byId(await request<Record<string, PrinterHASensorReading[]>>(`/bulk/ha-sensor-readings?${idsParam(ids)}`)),
 );
 
+const haSelectCardStatesBatch = batched(
+  (id) => request<PrinterHASelectState[]>(`/ha-selects/by-printer/${id}/states?surface=card`),
+  async (ids) => byId(await request<Record<string, PrinterHASelectState[]>>(`/bulk/ha-select-states?${idsParam(ids)}&surface=card`)),
+);
+
 const firmwareUpdateBatch = batched(
   (id) => request<FirmwareUpdateInfo>(`/firmware/updates/${id}`),
   async (ids) =>
@@ -7779,6 +7833,31 @@ export const api = {
     request<PrinterHASensor>(`/ha-sensors/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
   deleteHASensor: (id: number) =>
     request<{ message: string }>(`/ha-sensors/${id}`, { method: 'DELETE' }),
+
+  // Home Assistant select / input_select entities bound to a printer
+  getHASelects: (printerId?: number) =>
+    request<PrinterHASelect[]>(`/ha-selects/${printerId ? `?printer_id=${printerId}` : ''}`),
+  getHASelectStates: (printerId: number, surface?: 'card' | 'camera') =>
+    surface === 'card'
+      ? haSelectCardStatesBatch(printerId)
+      : request<PrinterHASelectState[]>(
+          `/ha-selects/by-printer/${printerId}/states${surface ? `?surface=${surface}` : ''}`
+        ),
+  getBindableHASelectEntities: (search?: string) => {
+    const params = search ? `?search=${encodeURIComponent(search)}` : '';
+    return request<HASelectEntity[]>(`/ha-selects/entities${params}`);
+  },
+  createHASelect: (data: PrinterHASelectCreate) =>
+    request<PrinterHASelect>('/ha-selects/', { method: 'POST', body: JSON.stringify(data) }),
+  updateHASelect: (id: number, data: PrinterHASelectUpdate) =>
+    request<PrinterHASelect>(`/ha-selects/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
+  deleteHASelect: (id: number) =>
+    request<{ message: string }>(`/ha-selects/${id}`, { method: 'DELETE' }),
+  chooseHASelectOption: (id: number, option: string) =>
+    request<PrinterHASelectState>(`/ha-selects/${id}/select`, {
+      method: 'POST',
+      body: JSON.stringify({ option }),
+    }),
 
   getLocationHASensors: (locationId?: number) =>
     request<LocationHASensor[]>(`/location-ha-sensors/${locationId ? `?location_id=${locationId}` : ''}`),
@@ -10381,6 +10460,8 @@ export interface VirtualPrinterConfig {
   model: string | null;
   model_name: string | null;
   access_code_set: boolean;
+  /** The startup backfill replaced this VP's access code with the target printer's (#84); the slicer may still hold the old one. */
+  access_code_resynced: boolean;
   serial: string;
   target_printer_id: number | null;
   auto_dispatch: boolean;
@@ -10443,6 +10524,8 @@ export const multiVirtualPrinterApi = {
     default_project_id?: number | null;
     save_ams_mapping?: boolean;
     gcode_injection?: boolean;
+    /** false dismisses the access-code-rewritten notice. */
+    access_code_resynced?: boolean;
     tailscale_disabled?: boolean;
     bind_ip?: string;
     remote_interface_ip?: string;
