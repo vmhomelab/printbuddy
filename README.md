@@ -229,7 +229,7 @@ Planned providers:
 | `klipper` / `mainsail` / `fluidd` | Moonraker-backed Klipper printer status and control (incl. chamber/light/fan capabilities, multi-tool, K2 CFS) | Implemented ✅ |
 | `prusalink` | PrusaLink (local HTTP API) | Implemented ✅ |
 | `prusaconnect` | Prusa Connect (cloud) | Implemented, not tested ⌛ |
-| `pcl` | Prusa Connect Local (hosted server) | Implemented, in testing ⌛ |
+| `prusaconnectlocal` | Prusa Connect Local (self-hosted server) | Implemented, in testing ⌛ |
 | `elegoo_sdcp` | Elegoo SDCP (e.g. Centauri Carbon / CC1) | Implemented, in testing ⌛ |
 | `octoprint` | OctoPrint REST API (Marlin / RepRap printers) | Implemented, in testing ⌛ |
 

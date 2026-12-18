@@ -752,7 +752,7 @@ export default {
         noOperateGrant: 'Der API-Key darf diesen Drucker nur beobachten, nicht bedienen.',
         coordinates: 'Koordinaten',
         step: 'Schritt',
-        home: 'Home',
+        home: 'Referenzfahrt',
         disableSteppers: 'Motoren aus',
         resetPrinter: 'Drucker zurücksetzen',
         confirmReset: 'Drucker zurücksetzen? Ein laufender Druck wird abgebrochen.',
