@@ -1236,7 +1236,8 @@ async def _external_upstream(
                 on_frame=_publish_external_frame,
                 stop_event=disconnect_event,
                 use_wallclock_timestamps=use_wallclock_timestamps,
-                headers=headers,
+                # Only when set, so the call keeps its plain shape for every other camera.
+                **({"headers": headers} if headers else {}),
             )
         ) as frames:
             async for frame in frames:
