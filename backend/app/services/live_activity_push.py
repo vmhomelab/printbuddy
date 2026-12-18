@@ -129,6 +129,11 @@ def estimated_start(now_ms: int, eta_ms: int, progress: float) -> int:
     return round(now_ms - (remaining * p) / (1 - p))
 
 
+def _unnamed(name: str | None) -> bool:
+    """No name, or the "#<id>" placeholder that older app versions registered when they had none."""
+    return not name or re.fullmatch(r"#\d+", name) is not None
+
+
 def build_content(reg: dict, state: Any, now_ms: int) -> tuple[dict, int | None]:
     """Content state for the widget, and the finish time (epoch ms) if known."""
     key = state_key(state)
@@ -226,9 +231,11 @@ class LiveActivityPush:
     _last_key: dict[int, str] = field(default_factory=dict)
     _sent: dict[tuple[int, int], _Sent] = field(default_factory=dict)
     _client: httpx.AsyncClient | None = None
+    _names: dict[int, str] = field(default_factory=dict)
 
     def invalidate(self) -> None:
         self._by_printer = None
+        self._names.clear()
 
     async def _registrations(self, printer_id: int) -> list[tuple[int, dict]]:
         if self._by_printer is None:
@@ -274,6 +281,24 @@ class LiveActivityPush:
             return True
         return abs(pct - last.pct) >= PROGRESS_STEP
 
+    async def _printer_name(self, printer_id: int) -> str:
+        """The printer's name from the database, for registrations that came without one."""
+        cached = self._names.get(printer_id)
+        if cached:
+            return cached
+        from backend.app.core.database import async_session
+        from backend.app.models.printer import Printer
+
+        try:
+            async with async_session() as db:
+                name = (await db.execute(select(Printer.name).where(Printer.id == printer_id))).scalar_one_or_none()
+        except Exception:
+            logger.debug("Could not read the name of printer %s", printer_id, exc_info=True)
+            return ""
+        if name:
+            self._names[printer_id] = name
+        return name or ""
+
     async def observe(self, printer_id: int, state: Any) -> None:
         """Called on every status change of a printer (main.on_printer_status_change)."""
         regs = await self._registrations(printer_id)
@@ -298,6 +323,8 @@ class LiveActivityPush:
         now_ms = int(now * 1000)
         pct = round(float(getattr(state, "progress", 0) or 0))
         for provider_id, reg in regs:
+            if _unnamed(reg.get("printer_name")):
+                reg = {**reg, "printer_name": await self._printer_name(printer_id)}
             content, eta_ms = build_content(reg, state, now_ms)
             ending = key not in ACTIVE
             if not ending and not self.should_send(provider_id, printer_id, key, eta_ms, pct, now):
@@ -322,7 +349,8 @@ class LiveActivityPush:
             reg = {
                 **start,
                 "printer_id": printer_id,
-                "printer_name": (start.get("printer_names") or {}).get(str(printer_id)) or "",
+                "printer_name": (start.get("printer_names") or {}).get(str(printer_id))
+                or await self._printer_name(printer_id),
             }
             content, eta_ms = build_content(reg, state, now_ms)
             attributes = fill_attributes({**DEFAULT_ATTRIBUTES, **(start.get("attributes") or {})}, printer_id)

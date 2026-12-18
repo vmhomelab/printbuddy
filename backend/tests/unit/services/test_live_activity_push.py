@@ -349,3 +349,40 @@ async def test_an_update_and_the_end_are_logged_with_the_relay_answer(monkeypatc
     text = " | ".join(r.getMessage() for r in caplog.records)
     assert "Live Activity update for printer 1: relay answered HTTP 200" in text
     assert "Live Activity end for printer 1: relay answered HTTP 200" in text
+
+
+def test_unnamed_registrations_include_the_placeholder_of_older_apps():
+    assert la._unnamed("")
+    assert la._unnamed(None)
+    assert la._unnamed("#8")
+    assert not la._unnamed("P1S Werkstatt")
+    assert not la._unnamed("#8 Prusa")
+
+
+@pytest.mark.asyncio
+async def test_printer_name_comes_from_the_database_and_is_cached(monkeypatch):
+    push = LiveActivityPush()
+    calls = []
+
+    class _Result:
+        def scalar_one_or_none(self):
+            return "Kantengriff P1S"
+
+    class _Db:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+        async def execute(self, _query):
+            calls.append(1)
+            return _Result()
+
+    monkeypatch.setattr("backend.app.core.database.async_session", lambda: _Db())
+    assert await push._printer_name(8) == "Kantengriff P1S"
+    assert await push._printer_name(8) == "Kantengriff P1S"
+    assert len(calls) == 1
+    push.invalidate()
+    assert await push._printer_name(8) == "Kantengriff P1S"
+    assert len(calls) == 2
