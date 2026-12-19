@@ -2071,6 +2071,11 @@ async def _moonraker_archive_gcode_limit_bytes() -> int:
     return max(limit_mb, 0) * 1024 * 1024
 
 
+# File names Moonraker prints can have: plain/binary G-code, plus the
+# ``.gcode.3mf`` that QIDI and other Klipper slicer profiles store on the printer.
+MOONRAKER_COPYABLE_SUFFIXES = (".gcode", ".bgcode", ".gcode.3mf")
+
+
 async def fetch_moonraker_gcode_into_archive(
     printer_id: int,
     archive_id: int,
@@ -2117,7 +2122,7 @@ async def fetch_moonraker_gcode_into_archive(
                 return False, "has_file"
             remote = str(remote_filename or archive.filename or "").replace("\\", "/").strip().lstrip("/")
             name = Path(remote).name
-            if not name.lower().endswith((".gcode", ".bgcode")):
+            if not name.lower().endswith(MOONRAKER_COPYABLE_SUFFIXES):
                 logger.info("[MOONRAKER] Not copying %r into archive %s: not a G-code file", remote, archive_id)
                 return False, "not_gcode"
             client = printer_manager.get_client(printer_id)
