@@ -75,8 +75,12 @@ ATTRIBUTE_KEYS = frozenset(
 )
 DEFAULT_ATTRIBUTES = {"name": "ExpoLiveActivity"}
 ATTRIBUTES_TYPE = "LiveActivityAttributes"
-# printing/preparing: states in which a Live Activity should exist
-START_STATES = {"printing", "preparing"}
+# Only a running print starts a Live Activity remotely. "preparing" is not enough: Prusa printers report BUSY
+# (mapped to PREPARE) for filament loading/unloading, homing or maintenance moves without any print, and every
+# idle -> busy -> idle flap used to start a new, never-ending activity on the lock screen.
+START_STATES = {"printing"}
+# states that mean "this print already has its activity"; preparing is deliberately not one of them
+RUNNING_STATES = {"printing", "paused"}
 _EXT = re.compile(r"(\.gcode)?\.(gcode|3mf|bgcode|stl|step|stp|obj)$", re.IGNORECASE)
 
 
@@ -307,7 +311,7 @@ class LiveActivityPush:
             return  # no news while the printer can't be reached; the stale date covers it
         previous = self._last_key.get(printer_id)
         self._last_key[printer_id] = key
-        if key in START_STATES and previous is not None and previous not in ACTIVE:
+        if key in START_STATES and previous is not None and previous not in RUNNING_STATES:
             logger.info(
                 "Live Activity: printer %s went %s -> %s; phones with a start token: %d, already with an activity: %d",
                 printer_id,

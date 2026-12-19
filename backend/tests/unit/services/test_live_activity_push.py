@@ -213,6 +213,22 @@ async def test_start_is_sent_once_per_print(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_no_start_for_idle_busy_flaps_without_a_print(monkeypatch):
+    """Prusa reports BUSY (-> PREPARE) while loading filament; that is not a print."""
+    push, client = _push_with_starter(monkeypatch)
+    for _ in range(3):
+        await push.observe(1, _state("IDLE", progress=0, remaining=0))
+        await push.observe(1, _state("PREPARE", progress=0, remaining=0))
+    await push.observe(1, _state("IDLE", progress=0, remaining=0))
+    client.post.assert_not_called()
+
+    # a real print afterwards still starts exactly once, even though the last state was PREPARE
+    await push.observe(1, _state("PREPARE", progress=0, remaining=0))
+    await push.observe(1, _state("RUNNING", progress=1, remaining=90))
+    assert [c.kwargs["json"]["event"] for c in client.post.call_args_list] == ["start"]
+
+
+@pytest.mark.asyncio
 async def test_no_start_when_the_app_already_runs_an_activity(monkeypatch):
     push, client = _push_with_starter(monkeypatch, regs=[(7, REG)])
     await push.observe(1, _state("IDLE", progress=0, remaining=0))
