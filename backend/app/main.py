@@ -2717,6 +2717,17 @@ def _progress_tracking_job_key(state: PrinterState) -> str | None:
     return f"{job_id or 'unknown'}:{filename or 'unknown'}"
 
 
+def _print_has_ended(state: PrinterState) -> bool:
+    """True when the printer itself reports that no print is running any more.
+
+    A lost MQTT connection (``connected=False``), the ``unknown`` state set on a presumed
+    power-off, a pause or a preparation phase say nothing about the print being over. Progress
+    notification tracking (announced milestones, job key) must survive those, or every brief
+    reconnect makes the same print look new and announces its milestone again.
+    """
+    return bool(state.connected) and state.state in ("IDLE", "FINISH", "FAILED")
+
+
 def _reset_progress_notification_tracking(printer_id: int, *, clear_job_key: bool = False) -> None:
     _last_progress_milestone[printer_id] = 0
     _pending_progress_milestone.pop(printer_id, None)
@@ -3647,17 +3658,13 @@ async def on_printer_status_change(printer_id: int, state: PrinterState):
                     )
             except Exception as e:
                 logger.warning(f"Print almost-done notification failed: {e}")
-    else:
+    elif _print_has_ended(state):
         _reset_progress_notification_tracking(printer_id, clear_job_key=True)
         _print_almost_done_notified[printer_id] = False
         _first_layer_notified[printer_id] = False
         # The saved milestone is dropped only when the print is really over. Right after a restart a
         # printer is briefly not "printing" yet, and a pause must keep it too.
-        if (
-            state.connected
-            and state.state in ("IDLE", "FINISH", "FAILED")
-            and progress_milestone_store.may_hold(printer_id)
-        ):
+        if progress_milestone_store.may_hold(printer_id):
             try:
                 async with async_session() as db:
                     await progress_milestone_store.save(db, printer_id, None, 0)
