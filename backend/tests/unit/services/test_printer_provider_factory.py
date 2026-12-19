@@ -34,6 +34,7 @@ def test_supported_printbuddy_providers_are_registered():
         "fluidd",
         "prusalink",
         "prusaconnect",
+        "prusaconnectlocal",
         "elegoo_sdcp",
         "octoprint",
     } == SUPPORTED_PROVIDERS

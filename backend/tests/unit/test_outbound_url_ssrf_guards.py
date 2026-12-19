@@ -669,6 +669,9 @@ GUARDED_BODY_URLS = {
     # again before every send.
     ("LiveActivityRegister", "relay_url"),
     ("LiveActivityStartRegister", "relay_url"),
+    # Add-printer discovery: routes.printers.discover_prusa_connect_local_printers
+    # applies assert_safe_lan_service_url to the server URL before any request.
+    ("PrusaConnectLocalDiscoverRequest", "api_url"),
 }
 
 # Not a destination Printbuddy requests — no guard applies.
