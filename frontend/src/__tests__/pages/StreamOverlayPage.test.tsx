@@ -404,6 +404,8 @@ describe('StreamOverlayPage', () => {
       await waitFor(() => {
         expect(screen.getByAltText('Printbuddy')).toBeInTheDocument();
       });
+      // Brand mark for dark backgrounds, not the generic placeholder SVG.
+      expect(screen.getByAltText('Printbuddy')).toHaveAttribute('src', expect.stringContaining('printbuddy_logo_dark.png'));
     });
 
     it('logo links to GitHub', async () => {

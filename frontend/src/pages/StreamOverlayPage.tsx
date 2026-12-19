@@ -481,7 +481,7 @@ export function StreamOverlayPage() {
           rel="noopener noreferrer"
         >
           <img
-            src={appAssetPath('/img/printbuddy_logo.svg')}
+            src={appAssetPath('/img/printbuddy_logo_dark.png')}
             alt="Printbuddy"
             className={`classic-overlay__logo ${sizes.logoHeight} object-contain drop-shadow-lg hover:scale-105 transition-transform`}
           />

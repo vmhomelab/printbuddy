@@ -102,7 +102,7 @@ export function UpdatedStreamOverlay(props: UpdatedStreamOverlayProps) {
             target="_blank"
             rel="noopener noreferrer"
           >
-            <img src={appAssetPath('/img/printbuddy_logo.svg')} alt="Printbuddy" />
+            <img src={appAssetPath('/img/printbuddy_logo_dark.png')} alt="Printbuddy" />
           </a>
         </div>
       </header>
