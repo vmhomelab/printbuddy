@@ -511,6 +511,7 @@ async def run_connection_diagnostic(
     access_code: str | None = None,
     wait_for_publish_seconds: float = 0.0,
     progress: dict | None = None,
+    monitor_only: bool = False,
 ) -> PrinterDiagnosticResult:
     """Run connection checks for a printer.
 
@@ -531,6 +532,9 @@ async def run_connection_diagnostic(
     if progress is None:
         progress = {}
     progress["checks"] = checks
+    # A monitor-only printer is never written to (#88), and that includes the
+    # probe client opened below: it would otherwise send the K-profile request.
+    monitor_only = monitor_only or bool(getattr(printer, "bambu_monitor_only", False))
 
     # --- Port reachability (probed in parallel) ---
     progress["stage"] = "ports"
@@ -765,6 +769,7 @@ async def run_connection_diagnostic(
                 ip_address=ip_address,
                 serial_number=serial_number,
                 access_code=access_code,
+                bambu_monitor_only=monitor_only,
             )
             checks.append(
                 DiagnosticCheck(

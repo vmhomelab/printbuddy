@@ -269,6 +269,13 @@ class FirmwareUpdateService:
             state.error = "Printer not found"
             return False
 
+        # A monitor-only printer is never written to (#88), and a firmware
+        # upload is a write to its SD card.
+        if getattr(printer, "bambu_monitor_only", False):
+            state.status = FirmwareUploadStatus.ERROR
+            state.error = "This printer is in monitor-only mode, so Printbuddy cannot upload firmware to it"
+            return False
+
         # Get printer model
         model = printer.model or "Unknown"
 

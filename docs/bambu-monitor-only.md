@@ -43,7 +43,13 @@ FTP:
 - Nothing is deleted from the printer: no post-print SD-card cleanup, no
   timelapse delete after archiving, no file delete from the file manager.
   Each refused delete is logged as `monitor-only: blocked FTP delete of ...`.
+- Uploads are refused too (file manager upload, firmware upload, queue
+  dispatch), because a monitor-only printer is never written to. A queued
+  print for such a printer fails right away with a clear message, before
+  anything is uploaded.
 - Downloads are unchanged, so the 3MF and timelapses still reach the archive.
+- The connection check in Add/Edit Printer uses a read-only client as well, so
+  testing the access code does not send a K-profile request.
 
 The developer-mode banner is not shown for monitor-only printers, since
 Developer Mode is off on purpose.
@@ -59,6 +65,7 @@ Everything that has to write to the printer, including:
 - The **post-print plate-restore moves** (`gcode_line` Z moves after a print).
 - Printer controls: pause/resume/stop, lights, temperatures, fans, speed,
   AMS load/unload/settings, RFID refresh, drying, calibration, HMS actions.
+  The controls on the printer card are disabled for these printers.
 - SD-card cleanup after prints, and deleting files on the printer.
 
 Use Bambu Studio, Bambu Handy or the printer's screen for those.

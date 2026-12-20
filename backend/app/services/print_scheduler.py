@@ -9188,6 +9188,18 @@ class PrintScheduler:
             await self._power_off_if_needed(db, item)
             return
 
+        # A monitor-only printer is never written to (#88): fail the item here,
+        # before the 3MF is uploaded over FTP only for the print command to be
+        # refused after it.
+        if getattr(printer, "bambu_monitor_only", False):
+            if not await self._fail_dispatch(
+                db, item, "This printer is in monitor-only mode, so Printbuddy cannot send prints to it"
+            ):
+                return
+            logger.warning("Queue item %s: printer %s is monitor-only, not dispatching", item.id, item.printer_id)
+            await self._power_off_if_needed(db, item)
+            return
+
         # Check printer is connected
         if not printer_manager.is_connected(item.printer_id):
             if not await self._fail_dispatch(db, item, "Printer not connected"):

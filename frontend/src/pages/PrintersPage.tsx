@@ -2742,7 +2742,12 @@ function PrinterCard({
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const { showToast } = useToast();
-  const { hasPermission, canModify, authEnabled, isAdmin } = useAuth();
+  const { hasPermission: hasUserPermission, canModify, authEnabled, isAdmin } = useAuth();
+  // A monitor-only printer (#88) is never written to, so every printer control
+  // on its card is off whatever the user's role allows. The note on the card
+  // says why.
+  const hasPermission: typeof hasUserPermission = (permission) =>
+    permission === 'printers:control' && printer.bambu_monitor_only ? false : hasUserPermission(permission);
   const [showMenu, setShowMenu] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deleteArchives, setDeleteArchives] = useState(true);
@@ -9536,6 +9541,7 @@ export function AddPrinterModal({
         ip_address: payload.ip_address,
         serial_number: payload.serial_number || undefined,
         access_code: payload.access_code || undefined,
+        bambu_monitor_only: payload.bambu_monitor_only,
       });
       if (result.checks.some((c) => c.status === 'fail')) {
         setSaveWarning(result);
@@ -10400,6 +10406,7 @@ export function AddPrinterModal({
           ip_address: form.ip_address.trim(),
           serial_number: form.serial_number?.trim() || undefined,
           access_code: form.access_code || undefined,
+          bambu_monitor_only: form.bambu_monitor_only,
         }}
         printerName={form.name || null}
         onClose={() => setShowDiagnostic(false)}
@@ -10823,6 +10830,7 @@ function EditPrinterModal({
         ip_address: form.ip_address.trim(),
         serial_number: printer.serial_number,
         access_code: form.access_code || undefined,
+        bambu_monitor_only: form.bambu_monitor_only,
       });
       if (result.checks.some((c) => c.status === 'fail')) {
         setSaveWarning(result);

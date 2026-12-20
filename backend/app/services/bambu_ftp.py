@@ -1104,8 +1104,15 @@ class BambuFTPClient:
         remote_path: str,
         progress_callback: Callable[[int, int], None] | None = None,
     ) -> bool:
-        """Upload a file to the printer with optional progress callback."""
+        """Upload a file to the printer with optional progress callback.
+
+        Refused on a monitor-only printer (#88), which is never written to.
+        """
         self.last_failure = None
+        if self.monitor_only:
+            logger.warning("monitor-only: blocked FTP upload of %s on %s", remote_path, self.ip_address)
+            self.last_failure = FtpFailure(FtpFailureKind.UNKNOWN, "monitor-only printer")
+            return False
         if not self._ftp:
             logger.warning("upload_file: FTP not connected")
             self.last_failure = FtpFailure(FtpFailureKind.UNKNOWN, "no FTP connection")
@@ -1988,6 +1995,7 @@ async def upload_file_async(
     printer_model: str | None = None,
     respect_handshake_cooloff: bool = True,
     failure: FtpFailureReport | None = None,
+    monitor_only: bool = False,
 ) -> bool:
     """Async wrapper for uploading a file with timeout and progress callback.
 
@@ -2013,7 +2021,12 @@ async def upload_file_async(
             Passed through ``with_ftp_retry`` unchanged, so it ends up holding
             the last attempt's reason -- which is the one that decided the
             outcome.
+        monitor_only: the printer's ``bambu_monitor_only`` setting (#88). When
+            set, nothing is uploaded and no connection is opened.
     """
+    if monitor_only:
+        logger.warning("monitor-only: blocked FTP upload of %s on %s", remote_path, ip_address)
+        return False
     loop = asyncio.get_event_loop()
     is_a1 = printer_model in BambuFTPClient.A1_MODELS if printer_model else False
     deadline = _upload_deadline(local_path) if timeout is None else timeout
@@ -2040,6 +2053,7 @@ async def upload_file_async(
             printer_model=printer_model,
             force_prot_c=force_prot_c,
             respect_handshake_cooloff=respect_handshake_cooloff,
+            monitor_only=monitor_only,
         )
         try:
             if client.connect():

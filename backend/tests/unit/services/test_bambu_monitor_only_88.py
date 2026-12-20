@@ -12,7 +12,7 @@ printer without the flag behaves exactly as before.
 
 import json
 import logging
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -227,3 +227,54 @@ class TestFtpDeleteGuard:
             )
         assert kept is False
         delete.assert_not_called()
+
+
+class TestFtpUploadGuard:
+    """A monitor-only printer is not written to, and an upload is a write."""
+
+    def test_the_client_refuses_before_any_ftp_command(self, tmp_path, caplog):
+        local = tmp_path / "Benchy.gcode.3mf"
+        local.write_bytes(b"3mf")
+        client = BambuFTPClient("192.168.1.100", "12345678", monitor_only=True)
+        client._ftp = MagicMock()
+        with caplog.at_level(logging.WARNING, logger="backend.app.services.bambu_ftp"):
+            assert client.upload_file(local, "/Benchy.gcode.3mf") is False
+        client._ftp.transfercmd.assert_not_called()
+        assert "monitor-only: blocked FTP upload of /Benchy.gcode.3mf" in caplog.text
+        assert client.last_failure is not None
+
+    async def test_the_async_wrapper_opens_no_connection(self, tmp_path):
+        from backend.app.services.bambu_ftp import upload_file_async
+
+        local = tmp_path / "Benchy.gcode.3mf"
+        local.write_bytes(b"3mf")
+        with patch("backend.app.services.bambu_ftp.BambuFTPClient") as ftp_cls:
+            ok = await upload_file_async("192.168.1.100", "12345678", local, "/x.3mf", monitor_only=True)
+        assert ok is False
+        ftp_cls.assert_not_called()
+
+
+class TestDiagnosticProbeIsMonitorOnly:
+    async def test_the_credential_probe_does_not_write(self):
+        from backend.app.services import printer_diagnostic as diag
+
+        seen = {}
+
+        async def fake_test_connection(**kwargs):
+            seen.update(kwargs)
+            return {"success": True}
+
+        with (
+            patch.object(diag, "_check_port", new=AsyncMock(return_value=True)),
+            patch.object(diag, "_check_ftps_tls", new=AsyncMock(return_value="ok")),
+            patch.object(diag.printer_manager, "test_connection", new=fake_test_connection),
+            patch.object(diag.printer_manager, "get_status", return_value=None, create=True),
+        ):
+            try:
+                await diag.run_connection_diagnostic(
+                    "192.168.1.100", serial_number="S", access_code="12345678", monitor_only=True
+                )
+            except Exception:
+                # Later checks may need a live printer; only the probe call matters.
+                pass
+        assert seen.get("bambu_monitor_only") is True

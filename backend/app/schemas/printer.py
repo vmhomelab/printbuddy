@@ -860,6 +860,7 @@ class DiagnosticRequest(BaseModel):
     ip_address: str
     serial_number: str | None = None
     access_code: str | None = None
+    bambu_monitor_only: bool = False  # #88: the probe client must not write
 
 
 class PrinterFilesDownloadRequest(BaseModel):

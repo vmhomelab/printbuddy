@@ -1855,6 +1855,7 @@ async def diagnose_connection(
         req.ip_address,
         serial_number=req.serial_number or None,
         access_code=req.access_code or None,
+        monitor_only=req.bambu_monitor_only,
     )
 
 
@@ -2724,6 +2725,7 @@ async def upload_printer_file(
                 tmp_path,
                 remote_path,
                 printer_model=printer.model,
+                monitor_only=bool(getattr(printer, "bambu_monitor_only", False)),
             )
     finally:
         tmp_path.unlink(missing_ok=True)
