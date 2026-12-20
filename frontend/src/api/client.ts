@@ -467,6 +467,7 @@ export interface Printer {
   external_camera_use_wallclock_timestamps: boolean;
   camera_rotation: number;  // 0, 90, 180, 270 degrees
   camera_light_auto: boolean;  // picked for the chamber light when camera_light_mode is 'selected' (#1655)
+  bambu_monitor_only?: boolean;  // Bambu only: read status, never write (#88)
   plate_detection_enabled: boolean;  // Check plate before print
   plate_detection_roi?: PlateDetectionROI;  // ROI for plate detection
   wear_cost_per_hour: number | null;  // Wear cost per printing hour (#694)
@@ -841,6 +842,7 @@ export interface PrinterCreate {
   external_camera_use_wallclock_timestamps?: boolean;
   camera_rotation?: number;
   camera_light_auto?: boolean;
+  bambu_monitor_only?: boolean;  // #88
   plate_detection_enabled?: boolean;
   plate_detection_roi?: PlateDetectionROI;
   wear_cost_per_hour?: number | null;

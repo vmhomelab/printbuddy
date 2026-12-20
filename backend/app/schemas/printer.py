@@ -293,6 +293,7 @@ class PrinterBase(BaseModel):
     external_camera_use_wallclock_timestamps: bool = False
     camera_rotation: int = 0  # 0, 90, 180, 270 degrees
     camera_light_auto: bool = False  # #1655, used when camera_light_mode is "selected"
+    bambu_monitor_only: bool = False  # #88, Bambu only: read status, never write
 
 
 class PrinterCreate(PrinterBase):
@@ -349,6 +350,7 @@ class PrinterUpdate(IgnoresNullForRequiredColumns):
     external_camera_use_wallclock_timestamps: bool | None = None
     camera_rotation: int | None = None  # 0, 90, 180, 270 degrees
     camera_light_auto: bool | None = None  # #1655
+    bambu_monitor_only: bool | None = None  # #88
     plate_detection_enabled: bool | None = None
     plate_detection_roi: PlateDetectionROI | None = None
 
@@ -372,6 +374,7 @@ class PrinterResponse(PrinterBase):
     external_camera_use_wallclock_timestamps: bool = False
     camera_rotation: int = 0  # 0, 90, 180, 270 degrees
     camera_light_auto: bool = False  # #1655
+    bambu_monitor_only: bool = False  # #88
     plate_detection_enabled: bool = False
     plate_detection_roi: PlateDetectionROI | None = None
     created_at: datetime
@@ -413,6 +416,7 @@ class PrinterResponse(PrinterBase):
             ),
             "camera_rotation": printer.camera_rotation,
             "camera_light_auto": getattr(printer, "camera_light_auto", False),
+            "bambu_monitor_only": bool(getattr(printer, "bambu_monitor_only", False)),
             "is_active": printer.is_active,
             "nozzle_count": printer.nozzle_count,
             "supports_nozzle_flow_type": supports_nozzle_flow_type(printer.model),
