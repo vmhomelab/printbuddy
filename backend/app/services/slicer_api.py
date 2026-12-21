@@ -16,9 +16,12 @@ import time
 import uuid
 import zipfile
 from collections.abc import Callable
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 import httpx
+
+if TYPE_CHECKING:
+    from backend.app.services.hotend_rack import HotendRack
 
 logger = logging.getLogger(__name__)
 
@@ -718,6 +721,7 @@ class SlicerApiService:
         orient: bool = False,
         request_id: str | None = None,
         on_progress: Callable[[dict], None] | None = None,
+        hotend_rack: "HotendRack | None" = None,
     ) -> SliceResult:
         """POST /slice with model + printer/process/filament profiles.
 
@@ -750,6 +754,12 @@ class SlicerApiService:
         dispatch polls ``GET /slice/progress/{request_id}`` in parallel
         to drive the live-progress toast.
 
+        ``hotend_rack``: the hotends of a printer with a hotend rack (H3C,
+        P3C, #99), sent as the sidecar's ``extruderNozzleCount``,
+        ``extruderNozzleVolumeType`` and ``extruderNozzleDiameter``. A sidecar
+        too old to know the fields ignores them and slices for one hotend,
+        as before.
+
         Raises:
             SlicerInputError: 4xx from sidecar (caller-supplied input is bad).
             SlicerApiUnavailableError: connection error or 5xx from sidecar.
@@ -776,6 +786,10 @@ class SlicerApiService:
         if export_3mf:
             data["exportType"] = "3mf"
         _add_layout_flags(data, arrange=arrange, orient=orient)
+        if hotend_rack is not None:
+            data["extruderNozzleCount"] = str(len(hotend_rack.volume_types))
+            data["extruderNozzleVolumeType"] = ",".join(hotend_rack.volume_types)
+            data["extruderNozzleDiameter"] = ",".join(hotend_rack.diameters)
         request_id = _sidecar_request_id(request_id)
         if request_id is not None:
             data["requestId"] = request_id
