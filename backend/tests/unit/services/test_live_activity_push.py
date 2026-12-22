@@ -402,3 +402,42 @@ async def test_printer_name_comes_from_the_database_and_is_cached(monkeypatch):
     push.invalidate()
     assert await push._printer_name(8) == "Kantengriff P1S"
     assert len(calls) == 2
+
+
+@pytest.mark.asyncio
+async def test_start_waits_for_the_finish_time_so_the_activity_runs_on_its_own(monkeypatch):
+    push, client = _push_with_starter(monkeypatch)
+    await push.observe(1, _state("IDLE", progress=0, remaining=0))
+    # the first frames of a print have no remaining time yet: a start now would sit at "0 %" on the lock screen
+    await push.observe(1, _state("RUNNING", progress=0, remaining=0))
+    await push.observe(1, _state("RUNNING", progress=1, remaining=0))
+    client.post.assert_not_called()
+
+    await push.observe(1, _state("RUNNING", progress=2, remaining=170))
+    assert [c.kwargs["json"]["event"] for c in client.post.call_args_list] == ["start"]
+    assert client.post.call_args.kwargs["json"]["content_state"]["timerEndDateInMilliseconds"] > 0
+
+    await push.observe(1, _state("RUNNING", progress=3, remaining=168))
+    assert [c.kwargs["json"]["event"] for c in client.post.call_args_list] == ["start"]
+
+
+@pytest.mark.asyncio
+async def test_start_goes_out_without_a_finish_time_after_the_wait(monkeypatch):
+    push, client = _push_with_starter(monkeypatch)
+    await push.observe(1, _state("IDLE", progress=0, remaining=0))
+    await push.observe(1, _state("RUNNING", progress=0, remaining=0))
+    client.post.assert_not_called()
+    push._pending_start[1] -= la.START_WAIT_S + 1
+    await push.observe(1, _state("RUNNING", progress=4, remaining=0))
+    assert [c.kwargs["json"]["event"] for c in client.post.call_args_list] == ["start"]
+
+
+@pytest.mark.asyncio
+async def test_a_print_that_ends_before_its_finish_time_is_known_starts_nothing(monkeypatch):
+    push, client = _push_with_starter(monkeypatch)
+    await push.observe(1, _state("IDLE", progress=0, remaining=0))
+    await push.observe(1, _state("RUNNING", progress=0, remaining=0))
+    await push.observe(1, _state("IDLE", progress=0, remaining=0))
+    await push.observe(1, _state("RUNNING", progress=0, remaining=90))
+    # the second print is a new transition: it starts once, the first one left nothing pending
+    assert [c.kwargs["json"]["event"] for c in client.post.call_args_list] == ["start"]

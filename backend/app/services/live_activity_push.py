@@ -81,6 +81,9 @@ ATTRIBUTES_TYPE = "LiveActivityAttributes"
 START_STATES = {"printing"}
 # states that mean "this print already has its activity"; preparing is deliberately not one of them
 RUNNING_STATES = {"printing", "paused"}
+# A remotely started activity only keeps moving on its own with a finish time (the bar and countdown then run on
+# the phone). The first status of a print often has no remaining time yet, so the start waits for it, at most this long.
+START_WAIT_S = 180
 _EXT = re.compile(r"(\.gcode)?\.(gcode|3mf|bgcode|stl|step|stp|obj)$", re.IGNORECASE)
 
 
@@ -236,6 +239,8 @@ class LiveActivityPush:
     _sent: dict[tuple[int, int], _Sent] = field(default_factory=dict)
     _client: httpx.AsyncClient | None = None
     _names: dict[int, str] = field(default_factory=dict)
+    # printer id -> when its print began and the start is still waiting for a finish time
+    _pending_start: dict[int, float] = field(default_factory=dict)
 
     def invalidate(self) -> None:
         self._by_printer = None
@@ -320,7 +325,14 @@ class LiveActivityPush:
                 len(self._starters),
                 len(regs),
             )
-            await self._start_missing(printer_id, state, {pid for pid, _ in regs})
+            self._pending_start[printer_id] = time.time()
+        if key in START_STATES and printer_id in self._pending_start:
+            has_eta = (getattr(state, "remaining_time", 0) or 0) > 0
+            if has_eta or time.time() - self._pending_start[printer_id] >= START_WAIT_S:
+                del self._pending_start[printer_id]
+                await self._start_missing(printer_id, state, {pid for pid, _ in regs})
+        elif key not in START_STATES and key != "paused":
+            self._pending_start.pop(printer_id, None)
         if not regs:
             return
         now = time.time()
