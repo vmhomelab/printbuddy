@@ -1923,6 +1923,46 @@ async def _running_print_archive_file(printer_id: int, state) -> Path | None:
     return path if path.is_file() and str(path).endswith(".3mf") else None
 
 
+async def _running_print_thumbnail(printer_id: int) -> Path | None:
+    """Stored slicer thumbnail of the print running on a non-Bambu printer (#115).
+
+    G-code printers (Moonraker, PrusaLink, ...) have no 3MF to fetch over FTP,
+    but the archive of the running print already holds the slicer's thumbnail.
+    The archive Printbuddy bound to the running print wins; when the binding is
+    gone (restart mid-print, print started outside Printbuddy) the newest live
+    ``printing`` archive stands in. Nothing is requested from the printer.
+    """
+    from backend.app.models.archive import PrintArchive
+
+    state = printer_manager.get_status(printer_id)
+    async with database.async_session() as db:
+        archive = None
+        if state is not None:
+            from backend.app.main import running_print_archive
+
+            archive = await running_print_archive(db, printer_id, state, printing_only=True, by_name=True)
+        if archive is None or not archive.thumbnail_path:
+            archive = await db.scalar(
+                select(PrintArchive)
+                .where(
+                    PrintArchive.printer_id == printer_id,
+                    PrintArchive.status == "printing",
+                    PrintArchive.deleted_at.is_(None),
+                    PrintArchive.thumbnail_path.is_not(None),
+                )
+                .order_by(PrintArchive.started_at.desc(), PrintArchive.id.desc())
+                .limit(1)
+            )
+        thumbnail = archive.thumbnail_path if archive else None
+    if not thumbnail:
+        return None
+    base = settings.base_dir.resolve()
+    path = (base / thumbnail).resolve()
+    if not path.is_relative_to(base) or not path.is_file():
+        return None
+    return path
+
+
 @router.get("/{printer_id}/cover")
 async def get_printer_cover(
     printer_id: int,
@@ -1961,6 +2001,10 @@ async def get_printer_cover(
         raise HTTPException(404, "Printer not found")
 
     if not _should_attempt_bambu_ftp_cover(printer):
+        # Only the default view: "top" and "pick" exist in Bambu 3MF files only.
+        thumbnail = await _running_print_thumbnail(printer_id) if view in (None, "default") else None
+        if thumbnail:
+            return FileResponse(thumbnail, headers={"Cache-Control": "no-cache"})
         logger.info("Cover unavailable for non-Bambu provider %s on printer %s", printer.provider, printer_id)
         raise HTTPException(404, "3MF cover extraction is unavailable for this printer provider")
 
