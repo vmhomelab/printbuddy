@@ -73,6 +73,34 @@ def test_bgcode_metadata_and_thumbnail(tmp_path: Path):
     assert meta["_thumbnail_ext"] == ".png"
 
 
+def test_bgcode_stock_prusaslicer_thumbnail(tmp_path: Path):
+    """Stock Prusa profiles write 3 QOI thumbnails and a single 380x285 PNG."""
+    path = tmp_path / "a.bgcode"
+    sizes = [(2, 16, 16), (2, 313, 173), (2, 480, 240), (0, 380, 285)]
+    blocks = [
+        _block(5, struct.pack("<HHH", *size), b"qoif" if size[0] == 2 else PNG_1PX, deflate=False, crc=True)
+        for size in sizes
+    ]
+    path.write_bytes(b"GCDE" + struct.pack("<IH", 1, 1) + b"".join(blocks))
+
+    assert parse_bgcode_metadata(path)["_thumbnail_data"] == PNG_1PX
+
+
+def test_library_bgcode_helper_returns_preview(tmp_path: Path):
+    """The File Manager path gets metadata plus the 380x285 PNG, without raw bytes in the metadata."""
+    from backend.app.api.routes.library import extract_bgcode_file_metadata
+
+    path = tmp_path / "a.bgcode"
+    _write_bgcode(path, crc=True)
+
+    metadata, thumb, ext = extract_bgcode_file_metadata(path)
+
+    assert thumb == PNG_1PX
+    assert ext == ".png"
+    assert "_thumbnail_data" not in metadata
+    assert "_thumbnail_ext" not in metadata
+
+
 def test_bgcode_without_checksums(tmp_path: Path):
     path = tmp_path / "a.bgcode"
     _write_bgcode(path, crc=False)

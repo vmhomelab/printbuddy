@@ -187,6 +187,8 @@ _COMPRESSION_NONE = 0
 _COMPRESSION_DEFLATE = 1
 _THUMB_PNG = 0
 _THUMB_JPG = 1
+# Stock PrusaSlicer profiles write a single PNG, 380x285 (QOI is not decoded).
+_MAX_THUMB_WIDTH = 640
 # Metadata and thumbnails sit before the G-code blocks; never read past this.
 _BGCODE_SCAN_LIMIT = 16 * 1024 * 1024
 _MAX_BLOCK_BYTES = 8 * 1024 * 1024
@@ -266,7 +268,7 @@ def parse_bgcode_metadata(file_path: Path) -> dict:
                             values.setdefault(key.strip().lower(), value.strip())
                 elif block_type == _BLOCK_THUMBNAIL:
                     fmt, width, _height = struct.unpack("<HHH", params)
-                    if fmt not in (_THUMB_PNG, _THUMB_JPG) or width > 300:
+                    if fmt not in (_THUMB_PNG, _THUMB_JPG) or width > _MAX_THUMB_WIDTH:
                         continue
                     if best_thumb is None or width > best_thumb[0]:
                         best_thumb = (width, fmt, payload)
