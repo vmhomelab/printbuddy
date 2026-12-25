@@ -67,7 +67,9 @@ from backend.app.services.filament_requirements import overrides_for_plate
 from backend.app.services.finance_budget import release_budget_reservation, validate_print_budget
 from backend.app.services.print_batch import (
     BatchDispatchError,
+    auto_batch_name,
     dispatch_remaining,
+    duplicate_queue_item,
     load_progress,
     refresh_batch_status,
     refresh_batch_status_for_item,
@@ -310,6 +312,29 @@ async def _is_orders_last_source(db: AsyncSession, item: PrintQueueItem) -> bool
         )
     ).scalar_one_or_none()
     return survivor is None
+
+
+async def _assert_can_queue_item_sources(
+    db: AsyncSession, item: PrintQueueItem, current_user: User | ApiKeyActor | None, printer_scope: PrinterScope
+) -> None:
+    """Apply the ``POST /queue/`` source-file gates to every file *item* may print.
+
+    *item* needs its ``variants`` loaded. A deleted source is refused: a copy
+    of the item could not print it.
+    """
+    if item.archive_id is not None:
+        archive = await db.get(PrintArchive, item.archive_id)
+        if archive is None:
+            raise HTTPException(404, "Archive not found")
+        await _assert_can_queue_archive(archive, current_user, printer_scope)
+    library_file_ids = {item.library_file_id, *(v.library_file_id for v in item.variants)} - {None}
+    for library_file_id in library_file_ids:
+        library_file = (
+            await db.execute(LibraryFile.active().where(LibraryFile.id == library_file_id))
+        ).scalar_one_or_none()
+        if library_file is None:
+            raise HTTPException(404, "Library file not found")
+        _assert_can_queue_library_file(library_file, current_user)
 
 
 async def _assert_can_dispatch_batch_sources(
@@ -1486,10 +1511,9 @@ async def add_to_queue(
             # after and what the resolver prefers when both printers are free.
             first_file = variant_specs[0][1]
             batch_name_base = (first_file.file_metadata or {}).get("print_name") or first_file.filename or "Batch"
-        batch_name_base = batch_name_base.replace(".gcode.3mf", "").replace(".3mf", "")
 
         batch = PrintBatch(
-            name=f"{batch_name_base} ×{quantity}",
+            name=auto_batch_name(batch_name_base, quantity),
             archive_id=data.archive_id,
             library_file_id=data.library_file_id,
             quantity=quantity,
@@ -3073,6 +3097,65 @@ async def resume_model_queue_after_failure(
         len(printer_ids),
     )
     return {"acknowledged": acknowledged, "printers": len(printer_ids)}
+
+
+@router.post("/{item_id}/duplicate", response_model=PrintQueueItemResponse)
+async def duplicate_item(
+    item_id: int,
+    db: AsyncSession = Depends(get_db, scope="function"),
+    current_user: User | None = RequirePermissionIfAuthEnabled(Permission.QUEUE_CREATE),
+    printer_scope: PrinterScope = RequestPrinterScope,
+    review_required: bool = QueueReviewRequired,
+    actor: User | ApiKeyActor | None = RequestActor,
+):
+    """Queue one more copy of a pending item, with the same settings.
+
+    A copy of a batch member joins that batch and raises its target by one; any
+    other copy goes to the end of the queue. Only pending items: a started one
+    has lost its "wait for manual start", so its copy would start by itself.
+    """
+    item = (
+        await db.execute(
+            select(PrintQueueItem).options(selectinload(PrintQueueItem.variants)).where(PrintQueueItem.id == item_id)
+        )
+    ).scalar_one_or_none()
+    if item is None or not printer_scope.allows(item.printer_id):
+        raise HTTPException(404, "Queue item not found")
+    if (
+        actor is not None
+        and item.created_by_id != actor.id
+        and not actor.has_permission(Permission.QUEUE_UPDATE_ALL.value)
+    ):
+        raise HTTPException(403, "You can only duplicate your own queue items")
+    if item.status != "pending":
+        raise HTTPException(400, f"Cannot duplicate item with status '{item.status}'")
+
+    # A copy is a new print, so it must not be a weaker door than POST /queue/.
+    if item.batch_id is not None:
+        await _ensure_batch_in_scope(db, item.batch_id, printer_scope)
+        batch = await _load_batch_for_write(db, item.batch_id, actor, Permission.QUEUE_UPDATE_ALL)
+        if batch.status == "cancelled":
+            raise HTTPException(400, "Cannot add items to a cancelled batch")
+    await _assert_can_queue_item_sources(db, item, actor, printer_scope)
+
+    clone = await duplicate_queue_item(db, item, created_by_id=actor.id if actor else None)
+    try:
+        printer_scope.ensure(clone.printer_id)
+        if clone.printer_id is None:
+            ensure_model_target_allowed(current_user, printer_scope)
+        await _validate_copies_budget(db, [clone], actor)
+    except HTTPException:
+        await db.rollback()
+        raise
+    if review_required:
+        clone.manual_start = True
+
+    await db.commit()
+    await db.refresh(clone)
+    await db.refresh(clone, ["archive", "printer", "library_file", "created_by", "batch", "project"])
+    logger.info("Duplicated queue item %s as %s", item_id, clone.id)
+    await announce_queue_jobs_added(db, [clone.id])
+    return _enrich_response(clone)
 
 
 @router.post("/{item_id}/cancel")

@@ -1756,6 +1756,7 @@ export default {
       startPrint: 'Baskıyı Başlat',
       stopPrint: 'Baskıyı Durdur',
       requeue: 'Yeniden Kuyrukla',
+      duplicate: 'Çoğalt',
     },
     // Bulk edit
     bulkEdit: {
@@ -1804,6 +1805,9 @@ export default {
     toast: {
       cancelled: 'Kuyruk öğesi iptal edildi',
       cancelFailed: 'Öğe iptal edilemedi',
+      duplicated: 'Kopya kuyruğa eklendi',
+      duplicatedInBatch: 'Kopya "{{name}}" grubuna eklendi',
+      duplicateFailed: 'Öğe çoğaltılamadı',
       removed: 'Kuyruk öğesi kaldırıldı',
       keptForOrder: 'Kaldırılmak yerine iptal edildi: yığın siparişinin bu plakayı yeniden kuyruğa alabileceği tek çalışma bu',
       historyKeptForOrders: 'Yığın siparişlerinin hâlâ ihtiyaç duyduğu {{kept}} tanesi korundu.',
@@ -1880,6 +1884,7 @@ export default {
       noEdit: 'Bu kuyruk öğesini düzenleme izniniz yok',
       noCancel: 'Bu kuyruk öğesini iptal etme izniniz yok',
       noRequeue: 'Öğeleri yeniden kuyruklama izniniz yok',
+      noDuplicate: 'Bu kuyruk öğesini çoğaltma izniniz yok',
       noRemove: 'Bu kuyruk öğesini kaldırma izniniz yok',
       noClearHistory: 'Tüm geçmişi temizleme izniniz yok',
       noEditItems: 'Kuyruk öğelerini düzenleme izniniz yok',
