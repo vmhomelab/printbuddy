@@ -1759,6 +1759,7 @@ export default {
       startPrint: 'Starta utskrift',
       stopPrint: 'Stoppa utskrift',
       requeue: 'Lägg tillbaka i kö',
+      duplicate: 'Duplicera',
     },
     // Bulk edit
     bulkEdit: {
@@ -1807,6 +1808,9 @@ export default {
     toast: {
       cancelled: 'Köpost avbruten',
       cancelFailed: 'Kunde inte avbryta post',
+      duplicated: 'Kopian lades till i kön',
+      duplicatedInBatch: 'Kopian lades till i batchen "{{name}}"',
+      duplicateFailed: 'Det gick inte att duplicera objektet',
       removed: 'Köpost borttagen',
       keptForOrder: 'Avbruten istället för borttagen: detta är den enda körningen som dess batchorder kan återställa den här plattan från',
       historyKeptForOrders: 'Behöll {{kept}} som batchordrar fortfarande behöver.',
@@ -1883,6 +1887,7 @@ export default {
       noEdit: 'Du har inte behörighet att redigera denna köpost',
       noCancel: 'Du har inte behörighet att avbryta denna köpost',
       noRequeue: 'Du har inte behörighet att lägga tillbaka poster i kön',
+      noDuplicate: 'Du har inte behörighet att duplicera detta köobjekt',
       noRemove: 'Du har inte behörighet att ta bort denna köpost',
       noClearHistory: 'Du har inte behörighet att rensa all historik',
       noEditItems: 'Du har inte behörighet att redigera köposter',

@@ -8024,6 +8024,9 @@ export const api = {
     }),
   cancelQueueItem: (id: number) =>
     request<{ message: string }>(`/queue/${id}/cancel`, { method: 'POST' }),
+  /** Queue one more copy of a pending item; a batch member's copy joins its batch. */
+  duplicateQueueItem: (id: number) =>
+    request<PrintQueueItem>(`/queue/${id}/duplicate`, { method: 'POST' }),
   stopQueueItem: (id: number) =>
     request<{ message: string }>(`/queue/${id}/stop`, { method: 'POST' }),
   /**

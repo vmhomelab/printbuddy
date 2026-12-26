@@ -1744,6 +1744,7 @@ export default {
       startPrint: 'Iniciar Impressão',
       stopPrint: 'Parar Impressão',
       requeue: 'Reenfileirar',
+      duplicate: 'Duplicar',
     },
     // Bulk edit
     projectLink: {
@@ -1809,6 +1810,9 @@ export default {
     toast: {
       cancelled: 'Item da fila cancelado',
       cancelFailed: 'Falha ao cancelar item',
+      duplicated: 'Cópia adicionada à fila',
+      duplicatedInBatch: 'Cópia adicionada ao lote "{{name}}"',
+      duplicateFailed: 'Falha ao duplicar o item',
       removed: 'Item da fila removido',
       keptForOrder: 'Cancelado em vez de removido: é a única impressão de onde o pedido pode reenfileirar esta placa',
       historyKeptForOrders: '{{kept}} mantidas porque pedidos ainda precisam delas.',
@@ -1884,6 +1888,7 @@ export default {
       noEdit: 'Você não tem permissão para editar este item da fila',
       noCancel: 'Você não tem permissão para cancelar este item da fila',
       noRequeue: 'Você não tem permissão para reenfileirar itens',
+      noDuplicate: 'Você não tem permissão para duplicar este item da fila',
       noRemove: 'Você não tem permissão para remover este item da fila',
       noClearHistory: 'Você não tem permissão para limpar todo o histórico',
       noEditItems: 'Você não tem permissão para editar itens da fila',

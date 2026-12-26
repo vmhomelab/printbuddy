@@ -1744,6 +1744,7 @@ export default {
       startPrint: 'Démarrer',
       stopPrint: 'Arrêter',
       requeue: 'Remettre en file',
+      duplicate: 'Dupliquer',
     },
     // Bulk edit
     projectLink: {
@@ -1809,6 +1810,9 @@ export default {
     toast: {
       cancelled: 'Élément annulé',
       cancelFailed: 'Échec annulation',
+      duplicated: 'Copie ajoutée à la file',
+      duplicatedInBatch: 'Copie ajoutée au lot « {{name}} »',
+      duplicateFailed: 'Échec de la duplication',
       removed: 'Élément retiré',
       keptForOrder: 'Annulé au lieu d\'être retiré : cette impression est la seule dont la commande peut remettre cette plaque en file',
       historyKeptForOrders: '{{kept}} conservées car des commandes en ont encore besoin.',
@@ -1884,6 +1888,7 @@ export default {
       noEdit: 'Pas d\'autorisation de modification',
       noCancel: 'Pas d\'autorisation d\'annulation',
       noRequeue: 'Pas d\'autorisation de remise en file',
+      noDuplicate: 'Pas d\'autorisation de duplication',
       noRemove: 'Pas d\'autorisation de retrait',
       noClearHistory: 'Pas d\'autorisation historique',
       noEditItems: 'Pas d\'autorisation modification groupée',

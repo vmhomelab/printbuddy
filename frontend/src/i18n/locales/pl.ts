@@ -1761,6 +1761,7 @@ export default {
       startPrint: 'Rozpocznij druk',
       stopPrint: 'Zatrzymaj druk',
       requeue: 'Dodaj ponownie do kolejki',
+      duplicate: 'Duplikuj',
     },
     // Bulk edit
     bulkEdit: {
@@ -1809,6 +1810,9 @@ export default {
     toast: {
       cancelled: 'Anulowano element kolejki',
       cancelFailed: 'Nie udało się anulować elementu',
+      duplicated: 'Kopię dodano do kolejki',
+      duplicatedInBatch: 'Kopię dodano do partii „{{name}}”',
+      duplicateFailed: 'Nie udało się zduplikować elementu',
       removed: 'Usunięto element kolejki',
       keptForOrder: 'Anulowano zamiast usunąć: to jedyny przebieg, z którego zamówienie seryjne może ponownie dodać tę płytę do kolejki',
       historyKeptForOrders: 'Zachowano elementy potrzebne jeszcze zamówieniom seryjnym: {{kept}}.',
@@ -1885,6 +1889,7 @@ export default {
       noEdit: 'Nie masz uprawnień do edycji tego elementu kolejki',
       noCancel: 'Nie masz uprawnień do anulowania tego elementu kolejki',
       noRequeue: 'Nie masz uprawnień do ponownego dodawania elementów do kolejki',
+      noDuplicate: 'Nie masz uprawnień do duplikowania tego elementu kolejki',
       noRemove: 'Nie masz uprawnień do usunięcia tego elementu kolejki',
       noClearHistory: 'Nie masz uprawnień do czyszczenia całej historii',
       noEditItems: 'Nie masz uprawnień do edycji elementów kolejki',
