@@ -9,10 +9,14 @@ from sqlalchemy.orm import selectinload
 
 from backend.app.core.database import Base, _create_engine
 from backend.app.models.archive import PrintArchive
+from backend.app.models.finance import CostCenter
 from backend.app.models.print_batch import PrintBatch, PrintBatchPlate
 from backend.app.models.print_queue import PrintQueueItem
 from backend.app.models.printer import Printer
+from backend.app.models.settings import Settings
 from backend.app.services.print_batch import duplicate_queue_item
+from backend.tests.integration.test_printer_scope_1727 import _team_member
+from backend.tests.integration.test_queue_review_1620 import STAFF, STUDENT, _admin_token, _auth, _user
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.integration]
 
@@ -291,3 +295,146 @@ async def test_cancelled_batch_takes_no_copies(async_client, db_session, printer
 
 async def test_unknown_item(async_client):
     assert (await async_client.post("/api/v1/queue/99999/duplicate")).status_code == 404
+
+
+# --- A copy is a new print: the same gates as POST /queue/ ---
+
+
+async def _queue_state(db_session):
+    """Everything a copy writes: queue items, batches and plate targets."""
+    db_session.expire_all()
+    items = select(PrintQueueItem.id, PrintQueueItem.position, PrintQueueItem.batch_id).order_by(PrintQueueItem.id)
+    batches = select(PrintBatch.id, PrintBatch.name, PrintBatch.quantity, PrintBatch.status)
+    targets = select(PrintBatchPlate.batch_id, PrintBatchPlate.plate_id, PrintBatchPlate.quantity_target)
+    return [(await db_session.execute(query)).all() for query in (items, batches, targets)]
+
+
+async def _add_as(async_client, headers, **body):
+    response = await async_client.post("/api/v1/queue/", headers=headers, json=body)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+async def _order_with_a_job_after_it(async_client, headers, archive, **job):
+    """An order's job with another one behind it, so a copy moves that one, raises a target and renames."""
+    order = await async_client.post(
+        "/api/v1/queue/batches",
+        headers=headers,
+        json={
+            "name": f"{archive.print_name} ×2",
+            "archive_id": archive.id,
+            "plates": [{"plate_id": None, "quantity_target": 2}],
+        },
+    )
+    assert order.status_code == 200, order.text
+    member = await _add_as(async_client, headers, archive_id=archive.id, batch_id=order.json()["id"], **job)
+    await _add_as(async_client, headers, archive_id=archive.id, **job)
+    return member
+
+
+async def test_only_own_items_without_update_all(async_client, db_session, printer, archives):
+    admin = await _admin_token(async_client)
+    owner, owner_id = await _user(async_client, admin, "owner", STUDENT)
+    other, _ = await _user(async_client, admin, "other", STUDENT)
+    staff, staff_id = await _user(async_client, admin, "staff", STAFF)
+    item = await _add_as(async_client, _auth(owner), printer_id=printer.id, archive_id=archives[0].id, quantity=2)
+    url = f"/api/v1/queue/{item['id']}/duplicate"
+    before = await _queue_state(db_session)
+
+    refused = await async_client.post(url, headers=_auth(other))
+
+    assert refused.status_code == 403, refused.text
+    assert await _queue_state(db_session) == before
+    for jwt, user_id in ((owner, owner_id), (staff, staff_id)):
+        copy = await async_client.post(url, headers=_auth(jwt))
+        assert copy.status_code == 200, copy.text
+        assert copy.json()["created_by_id"] == user_id
+
+
+async def test_needs_queue_create(async_client, db_session, printer, archives):
+    admin = await _admin_token(async_client)
+    editor, _ = await _user(async_client, admin, "editor", [p for p in STAFF if p != "queue:create"])
+    item = await _add_as(async_client, _auth(admin), printer_id=printer.id, archive_id=archives[0].id)
+    before = await _queue_state(db_session)
+
+    refused = await async_client.post(f"/api/v1/queue/{item['id']}/duplicate", headers=_auth(editor))
+
+    assert refused.status_code == 403, refused.text
+    assert await _queue_state(db_session) == before
+
+
+async def test_copy_waits_for_review_when_the_original_was_released(async_client, db_session, printer, archives):
+    """Staff released this job, not the next one its owner queues (#1620)."""
+    admin = await _admin_token(async_client)
+    student, _ = await _user(async_client, admin, "student", STUDENT)
+    trusted, _ = await _user(async_client, admin, "trusted", [*STAFF, "queue:start_unreviewed"])
+    item = await _add_as(async_client, _auth(student), printer_id=printer.id, archive_id=archives[0].id)
+    row = await db_session.get(PrintQueueItem, item["id"])
+    row.manual_start = False
+    await db_session.commit()
+    url = f"/api/v1/queue/{item['id']}/duplicate"
+
+    waiting = await async_client.post(url, headers=_auth(student))
+    released = await async_client.post(url, headers=_auth(trusted))
+
+    assert (waiting.status_code, released.status_code) == (200, 200), (waiting.text, released.text)
+    assert waiting.json()["manual_start"] is True
+    assert released.json()["manual_start"] is False
+
+
+async def test_item_on_a_printer_out_of_scope_is_missing(async_client, db_session, printer, printer_factory, archives):
+    mine = await printer_factory(name="Mine")
+    admin = await _admin_token(async_client)
+    member, _ = await _team_member(async_client, admin, "member", [mine.id])
+    item = await _add_as(async_client, _auth(admin), printer_id=printer.id, archive_id=archives[0].id, quantity=2)
+    before = await _queue_state(db_session)
+
+    refused = await async_client.post(f"/api/v1/queue/{item['id']}/duplicate", headers=_auth(member))
+
+    assert refused.status_code == 404, refused.text
+    assert await _queue_state(db_session) == before
+
+
+async def test_limited_key_cannot_copy_a_job_for_any_printer(async_client, db_session, printer, archives):
+    """Refused after the copy was made: nothing of it may stay behind."""
+    admin = await _admin_token(async_client)
+    item = await _order_with_a_job_after_it(async_client, _auth(admin), archives[0], target_model="X1C")
+    created = await async_client.post(
+        "/api/v1/api-keys/",
+        headers=_auth(admin),
+        json={"name": "limited", "can_queue": True, "can_manage_library": True, "printer_ids": [printer.id]},
+    )
+    assert created.status_code == 200, created.text
+    before = await _queue_state(db_session)
+
+    refused = await async_client.post(
+        f"/api/v1/queue/{item['id']}/duplicate", headers={"X-API-Key": created.json()["key"]}
+    )
+
+    assert refused.status_code == 400, refused.text
+    assert "specific printer" in refused.json()["detail"]
+    assert await _queue_state(db_session) == before
+
+
+async def test_copy_over_budget_is_refused(async_client, db_session, printer, archives):
+    """The budget holds the two queued jobs, not a third one."""
+    archives[0].cost = 1.25
+    archives[0].filament_used_grams = 50.0
+    center = CostCenter(name="Lab", is_active=True, is_private=False, monthly_budget=3.0)
+    db_session.add_all([Settings(key="billing_enabled", value="true"), center])
+    await db_session.commit()
+    item = await _order_with_a_job_after_it(
+        async_client, {}, archives[0], printer_id=printer.id, cost_center_id=center.id
+    )
+    before = await _queue_state(db_session)
+
+    refused = await async_client.post(f"/api/v1/queue/{item['id']}/duplicate")
+
+    assert refused.status_code == 400, refused.text
+    assert "exceeds available cost center budget" in refused.json()["detail"]
+    assert await _queue_state(db_session) == before
+
+    center.monthly_budget = 4.0
+    await db_session.commit()
+    copy = await _duplicate(async_client, item["id"])
+    assert (copy["cost_center_id"], copy["estimated_cost"]) == (center.id, 1.25)

@@ -3103,7 +3103,7 @@ async def resume_model_queue_after_failure(
 async def duplicate_item(
     item_id: int,
     db: AsyncSession = Depends(get_db, scope="function"),
-    current_user: User | None = RequirePermissionIfAuthEnabled(Permission.QUEUE_CREATE),
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.QUEUE_CREATE),
     printer_scope: PrinterScope = RequestPrinterScope,
     review_required: bool = QueueReviewRequired,
     actor: User | ApiKeyActor | None = RequestActor,
@@ -3142,7 +3142,7 @@ async def duplicate_item(
     try:
         printer_scope.ensure(clone.printer_id)
         if clone.printer_id is None:
-            ensure_model_target_allowed(current_user, printer_scope)
+            ensure_model_target_allowed(actor, printer_scope)
         await _validate_copies_budget(db, [clone], actor)
     except HTTPException:
         await db.rollback()

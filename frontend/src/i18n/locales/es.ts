@@ -1888,7 +1888,7 @@ export default {
       noEdit: 'No tiene permiso para editar este elemento de la cola',
       noCancel: 'No tiene permiso para cancelar este elemento de la cola',
       noRequeue: 'No tiene permiso para volver a encolar elementos',
-      noDuplicate: 'No tienes permiso para duplicar este elemento de la cola',
+      noDuplicate: 'No tiene permiso para duplicar este elemento de la cola',
       noRemove: 'No tiene permiso para eliminar este elemento de la cola',
       noClearHistory: 'No tiene permiso para borrar todo el historial',
       noEditItems: 'No tiene permiso para editar elementos de la cola',

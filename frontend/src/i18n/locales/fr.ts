@@ -1888,7 +1888,7 @@ export default {
       noEdit: 'Pas d\'autorisation de modification',
       noCancel: 'Pas d\'autorisation d\'annulation',
       noRequeue: 'Pas d\'autorisation de remise en file',
-      noDuplicate: 'Vous n’avez pas la permission de dupliquer cet élément de la file',
+      noDuplicate: 'Pas d\'autorisation de duplication',
       noRemove: 'Pas d\'autorisation de retrait',
       noClearHistory: 'Pas d\'autorisation historique',
       noEditItems: 'Pas d\'autorisation modification groupée',
