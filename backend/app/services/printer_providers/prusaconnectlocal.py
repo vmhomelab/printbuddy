@@ -99,11 +99,21 @@ def _raise_for_problem(response: httpx.Response) -> None:
     raise PrusaConnectLocalError(message, status_code=response.status_code, code=code)
 
 
+def _as_dict(value: Any) -> dict[str, Any]:
+    """*value* if it is a dict, else an empty one (the server omits or nulls blocks)."""
+    return value if isinstance(value, dict) else {}
+
+
+def _as_list(value: Any) -> list[Any]:
+    """*value* if it is a list, else an empty one."""
+    return value if isinstance(value, list) else []
+
+
 def summarize_prusa_connect_local_device(device: dict[str, Any]) -> dict[str, Any]:
     """Reduce a Prusa Connect Local device record to what the add-printer UI needs."""
-    state_tree = device.get("state") if isinstance(device.get("state"), dict) else {}
+    state_tree = _as_dict(device.get("state"))
     raw_state = state_tree.get("/state")
-    job = device.get("job") if isinstance(device.get("job"), dict) else {}
+    job = _as_dict(device.get("job"))
     if not raw_state and job.get("running"):
         raw_state = job.get("state")
     serial = str(device.get("serial") or device.get("unit_uid") or "").strip()
@@ -281,7 +291,7 @@ def _optional_float(value: Any) -> float | None:
 
 def summarize_prusa_connect_local_controls(device: dict[str, Any], capabilities: dict[str, Any]) -> dict[str, Any]:
     """Shape a device record plus its capability set for the manual-controls panel."""
-    state_tree = device.get("state") if isinstance(device.get("state"), dict) else {}
+    state_tree = _as_dict(device.get("state"))
     verbs: dict[str, list[dict[str, Any]]] = {}
     for capability in capabilities.get("capabilities") or []:
         key = str(capability.get("key") or "") if isinstance(capability, dict) else ""
@@ -299,13 +309,13 @@ def summarize_prusa_connect_local_controls(device: dict[str, Any], capabilities:
                 if isinstance(argument, dict)
             ]
 
-    tools_block = device.get("tools") if isinstance(device.get("tools"), dict) else {}
-    tool_map = tools_block.get("tools") if isinstance(tools_block.get("tools"), dict) else {}
+    tools_block = _as_dict(device.get("tools"))
+    tool_map = _as_dict(tools_block.get("tools"))
     tools = []
     for index, tool in sorted(tool_map.items(), key=lambda item: int(item[0]) if str(item[0]).isdigit() else 0):
         if not isinstance(tool, dict):
             continue
-        features = tool.get("features") if isinstance(tool.get("features"), dict) else {}
+        features = _as_dict(tool.get("features"))
         package = tool.get("material_package_instance") or {}
         material = (
             ((package.get("package") or {}).get("material") or {}).get("abbreviation")
@@ -447,8 +457,8 @@ class PrusaConnectLocalPrinterClient(PrusaLinkPrinterClient):
         return True
 
     def _apply_device(self, device: dict[str, Any]) -> None:
-        state_tree: dict[str, Any] = device.get("state") if isinstance(device.get("state"), dict) else {}
-        job: dict[str, Any] = device.get("job") if isinstance(device.get("job"), dict) else {}
+        state_tree: dict[str, Any] = _as_dict(device.get("state"))
+        job: dict[str, Any] = _as_dict(device.get("job"))
         connected = bool(device.get("connected"))
 
         self.state.connected = connected
@@ -465,8 +475,8 @@ class PrusaConnectLocalPrinterClient(PrusaLinkPrinterClient):
             self.state.state = _map_prusalink_state(raw_state)
 
         # Temperatures: bed lives at /temperature/*, nozzles under the tool tree.
-        tools = device.get("tools") if isinstance(device.get("tools"), dict) else {}
-        tool_map = tools.get("tools") if isinstance(tools.get("tools"), dict) else {}
+        tools = _as_dict(device.get("tools"))
+        tool_map = _as_dict(tools.get("tools"))
         active_tool = next(
             (tool for tool in tool_map.values() if isinstance(tool, dict) and tool.get("active")),
             next((tool for tool in tool_map.values() if isinstance(tool, dict)), {}),
@@ -551,7 +561,7 @@ class PrusaConnectLocalPrinterClient(PrusaLinkPrinterClient):
             return all(self.send_command("send_gcode", {"gcode": line}) for line in lines)
         if result.get("stopped"):
             return False
-        steps = result.get("steps") if isinstance(result.get("steps"), list) else []
+        steps = _as_list(result.get("steps"))
         return all(isinstance(step, dict) and step.get("status") == "accepted" for step in steps)
 
     # ----------------------------------------------------------------- files
@@ -667,7 +677,7 @@ class PrusaConnectLocalPrinterClient(PrusaLinkPrinterClient):
     def start_print(self, filename: str, plate_id: int = 1, **kwargs: Any) -> bool:  # noqa: ARG002
         device_path = self._device_file_path(filename, kwargs.get("storage"))
         result = self._json("post", self._device_path("/print"), json={"path": device_path}, timeout=60.0)
-        command = result.get("command") if isinstance(result.get("command"), dict) else {}
+        command = _as_dict(result.get("command"))
         return bool(command.get("ok", True))
 
     # ------------------------------------------------------------- extras
