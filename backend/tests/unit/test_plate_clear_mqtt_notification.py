@@ -273,3 +273,40 @@ class TestEmitFanOut:
             await manager._emit_plate_clear_change(7, True)
 
         assert notify.await_count == 1
+
+
+class TestNonBambuStatusPayload:
+    """Providers other than Bambu have no ``left_aux_fan_speed`` /
+    ``exhaust_fan_present``. The relay must still publish their status (#118)."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "state_cls_path",
+        [
+            "backend.app.services.printer_providers.moonraker.MoonrakerPrinterState",
+            "backend.app.services.printer_providers.prusalink.PrusaLinkPrinterState",
+            "backend.app.services.printer_providers.octoprint.OctoPrintPrinterState",
+            "backend.app.services.printer_providers.prusaconnect.PrusaConnectMobilePrinterState",
+            "backend.app.services.printer_providers.elegoo_sdcp.ElegooSDCPPrinterState",
+        ],
+    )
+    async def test_publishes_status_for_non_bambu_state(self, state_cls_path):
+        import importlib
+
+        module_path, cls_name = state_cls_path.rsplit(".", 1)
+        state = getattr(importlib.import_module(module_path), cls_name)()
+        state.connected = True
+        state.state = "RUNNING"
+        assert not hasattr(state, "left_aux_fan_speed")
+
+        relay = _relay()
+        await relay.on_printer_status(1, state, "Voron", "SERIAL001")
+
+        published = _published(relay)
+        assert published, "no status published for non-Bambu printer"
+        topic, payload, retain = published[0]
+        assert topic == "printbuddy/printers/SERIAL001/status"
+        assert payload["state"] == "RUNNING"
+        assert payload["left_aux_fan_speed"] is None
+        assert payload["exhaust_fan_present"] is False
+        assert retain is True
