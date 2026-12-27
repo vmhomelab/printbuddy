@@ -14,6 +14,7 @@ import httpx
 
 from backend.app.services.bambu_mqtt import FilaSwitchState, NozzleInfo, PrintOptions
 from backend.app.services.printer_providers._http_common import serialized_status_update
+from backend.app.services.printer_providers.base import PrinterClientBase
 
 logger = logging.getLogger(__name__)
 
@@ -803,7 +804,7 @@ _WEBCAM_CACHE_TTL_SECONDS = 600.0
 _MOONRAKER_OBJECTS_CACHE_TTL_SECONDS = 300.0
 
 
-class MoonrakerPrinterClient:
+class MoonrakerPrinterClient(PrinterClientBase):
     """Minimal Klipper/Mainsail provider backed by Moonraker.
 
     Mainsail is a UI; the printer control API is normally Moonraker. This first
