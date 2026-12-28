@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased, selectinload
 
 from backend.app.api.routes.library_variants import normalize_model_name, resolve_variant_model
+from backend.app.api.routes.settings import get_setting, setting_is_true
 from backend.app.core.auth import (
     ApiKeyActor,
     QueueReviewRequired,
@@ -3108,11 +3109,14 @@ async def duplicate_item(
     review_required: bool = QueueReviewRequired,
     actor: User | ApiKeyActor | None = RequestActor,
 ):
-    """Queue one more copy of a pending item, with the same settings.
+    """Queue one more copy of a pending or printing item, with the same settings.
 
     A copy of a batch member joins that batch and raises its target by one; any
-    other copy goes to the end of the queue. Only pending items: a started one
-    has lost its "wait for manual start", so its copy would start by itself.
+    other copy goes to the end of the queue. Starting a job clears its "wait for
+    manual start", so nobody can tell any more whether it had one. The copy of a
+    printing item therefore always waits for a person: at the plate confirmation
+    of its printer, or for a manual start where that check is off or the copy may
+    go to another printer of the model, which could be ready right now.
     """
     item = (
         await db.execute(
@@ -3127,8 +3131,9 @@ async def duplicate_item(
         and not actor.has_permission(Permission.QUEUE_UPDATE_ALL.value)
     ):
         raise HTTPException(403, "You can only duplicate your own queue items")
-    if item.status != "pending":
+    if item.status not in ("pending", "printing"):
         raise HTTPException(400, f"Cannot duplicate item with status '{item.status}'")
+    started = item.status == "printing"
 
     # A copy is a new print, so it must not be a weaker door than POST /queue/.
     if item.batch_id is not None:
@@ -3147,6 +3152,10 @@ async def duplicate_item(
     except HTTPException:
         await db.rollback()
         raise
+    if started:
+        clone.scheduled_time = None
+        if clone.printer_id is None or not setting_is_true(await get_setting(db, "require_plate_clear")):
+            clone.manual_start = True
     if review_required:
         clone.manual_start = True
 

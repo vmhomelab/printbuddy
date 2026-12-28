@@ -1636,7 +1636,7 @@ describe('QueuePage', () => {
       expect(cancelButtons.length).toBeGreaterThan(0);
     });
 
-    it('duplicates a pending item, alone or in a batch', async () => {
+    it('duplicates a pending or printing item, alone or in a batch', async () => {
       const duplicated: number[] = [];
       server.use(
         ...serveQueue([
@@ -1653,14 +1653,16 @@ describe('QueuePage', () => {
       render(<QueuePage />);
       await screen.findByText('Test Print 1');
 
-      // Neither the printing nor the completed item has one; the batch is collapsed.
-      await user.click(screen.getByTitle('Duplicate'));
+      // The printing item comes first; the completed one has none and the batch is collapsed.
+      expect(screen.getAllByTitle('Duplicate')).toHaveLength(2);
+      await user.click(screen.getAllByTitle('Duplicate')[0]);
       expect(await screen.findByText('Copy added to the queue')).toBeInTheDocument();
+      await user.click(screen.getAllByTitle('Duplicate')[1]);
 
       await user.click(screen.getByTitle('Expand batch'));
-      await user.click(screen.getAllByTitle('Duplicate')[1]);
+      await user.click(screen.getAllByTitle('Duplicate')[2]);
       expect(await screen.findByText('Copy added to batch "Parts ×2"')).toBeInTheDocument();
-      expect(duplicated).toEqual([1, 4]);
+      expect(duplicated).toEqual([2, 1, 4]);
     });
 
     it('shows stop button for printing items', async () => {

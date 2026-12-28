@@ -1,6 +1,7 @@
-"""Integration tests for duplicating a pending queue item."""
+"""Integration tests for duplicating a pending or printing queue item."""
 
 import asyncio
+from datetime import datetime, timezone
 
 import pytest
 from sqlalchemy import select, update
@@ -52,7 +53,8 @@ async def archives(db_session):
 
 async def _add(async_client, printer, archive, **extra):
     response = await async_client.post(
-        "/api/v1/queue/", json={"printer_id": printer.id, "archive_id": archive.id, "manual_start": True, **extra}
+        "/api/v1/queue/",
+        json={"printer_id": printer and printer.id, "archive_id": archive.id, "manual_start": True, **extra},
     )
     assert response.status_code == 200, response.text
     return response.json()
@@ -272,8 +274,8 @@ async def test_simultaneous_copies_while_the_scheduler_starts_a_member(test_engi
             await engine.dispose()
 
 
-@pytest.mark.parametrize("status", ["printing", "completed", "cancelled"])
-async def test_only_pending_items(async_client, db_session, printer, archives, status):
+@pytest.mark.parametrize("status", ["completed", "failed", "cancelled"])
+async def test_only_pending_or_printing_items(async_client, db_session, printer, archives, status):
     item = await _add(async_client, printer, archives[0])
     row = await db_session.get(PrintQueueItem, item["id"])
     row.status = status
@@ -282,6 +284,75 @@ async def test_only_pending_items(async_client, db_session, printer, archives, s
     response = await async_client.post(f"/api/v1/queue/{item['id']}/duplicate")
 
     assert response.status_code == 400
+
+
+async def _start(db_session, item_id):
+    """Put an item in the state a dispatch leaves it in."""
+    row = await db_session.get(PrintQueueItem, item_id)
+    row.status = "printing"
+    row.manual_start = False
+    row.scheduled_time = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    await db_session.commit()
+
+
+async def _columns(db_session, item_id):
+    table = PrintQueueItem.__table__
+    return dict((await db_session.execute(select(table).where(table.c.id == item_id))).mappings().one())
+
+
+@pytest.mark.parametrize("plate_check", ["true", "false", None])
+async def test_copy_of_a_printing_item_waits_for_a_person(async_client, db_session, printer, archives, plate_check):
+    """At the plate confirmation or, where that is off, for a manual start."""
+    item = await _add(async_client, printer, archives[0], bed_levelling=False)
+    waiting = await _add(async_client, printer, archives[1])
+    await _start(db_session, item["id"])
+    if plate_check is not None:
+        db_session.add(Settings(key="require_plate_clear", value=plate_check))
+        await db_session.commit()
+    running = await _columns(db_session, item["id"])
+
+    copy = await _duplicate(async_client, item["id"])
+
+    assert copy["status"] == "pending"
+    assert copy["manual_start"] is (plate_check != "true")
+    assert copy["scheduled_time"] is None
+    assert copy["bed_levelling"] == item["bed_levelling"]
+    assert [i for i, _, _ in await _pending(db_session)] == [waiting["id"], copy["id"]]
+    assert await _columns(db_session, item["id"]) == running  # the running job is untouched
+
+
+async def test_copy_of_a_printing_any_model_job_waits_for_a_start(async_client, db_session, printer, archives):
+    """It may go to another printer of the model, where no plate has to be confirmed."""
+    db_session.add(Settings(key="require_plate_clear", value="true"))
+    await db_session.commit()
+    item = await _add(async_client, None, archives[0], target_model="X1C")
+    await _start(db_session, item["id"])
+    row = await db_session.get(PrintQueueItem, item["id"])
+    row.printer_id = printer.id  # the scheduler's pick
+    await db_session.commit()
+
+    copy = await _duplicate(async_client, item["id"])
+
+    assert (copy["printer_id"], copy["target_model"]) == (None, "X1C")
+    assert copy["manual_start"] is True
+
+
+async def test_copy_of_the_last_batch_member_while_it_prints(async_client, db_session, printer, archives):
+    """No pending member is left to follow, so it goes to the end, still in the batch."""
+    first = await _add(async_client, printer, archives[0], quantity=2)
+    batch_id = first["batch_id"]
+    other = await _add(async_client, printer, archives[1])
+    for member_id, _, member_batch in await _pending(db_session):
+        if member_batch == batch_id:
+            await _start(db_session, member_id)
+
+    copy = await _duplicate(async_client, first["id"])
+
+    assert await _pending(db_session) == [
+        (other["id"], other["archive_id"], None),
+        (copy["id"], first["archive_id"], batch_id),
+    ]
+    assert (await db_session.get(PrintBatch, batch_id)).quantity == 3
 
 
 async def test_cancelled_batch_takes_no_copies(async_client, db_session, printer, archives):
