@@ -17,6 +17,7 @@ from backend.app.services.printer_providers._http_common import (
     minutes_from_seconds,
     serialized_status_update,
 )
+from backend.app.services.printer_providers.base import PrinterClientBase
 
 logger = logging.getLogger(__name__)
 
@@ -218,7 +219,7 @@ def _prusalink_digest_auth(username: str | None, password: str | None) -> httpx.
     return httpx.DigestAuth(username or "maker", password)
 
 
-class PrusaLinkPrinterClient(PolledLifecycleMixin):
+class PrusaLinkPrinterClient(PolledLifecycleMixin, PrinterClientBase):
     """Prusa printer provider backed by the PrusaLink HTTP API.
 
     Printbuddy stores the PrusaLink password / API key in ``auth_token`` and an
