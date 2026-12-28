@@ -96,7 +96,7 @@ from backend.app.utils.threemf_tools import (
     plate_bed_temperature,
     select_plate_gcode_name,
 )
-from backend.app.utils.tray_ids import AmsType, h3c_global_tray, unit_ams_type
+from backend.app.utils.tray_ids import h3c_global_tray, is_rack_ams, unit_ams_type
 
 logger = logging.getLogger(__name__)
 
@@ -2170,6 +2170,25 @@ class PrintScheduler:
                     if not printer_connected:
                         plugs = await self._get_smart_plugs(db, item.printer_id)
                         auto_on_plugs = [p for p in plugs if p.auto_on and p.enabled]
+                        if (
+                            auto_on_plugs
+                            and require_plate_clear
+                            and printer_manager.is_awaiting_plate_clear(item.printer_id)
+                        ):
+                            # Same gate as the model-based branch: it would boot
+                            # into IDLE and then be held for the plate, and
+                            # switching it off by hand would be undone on the
+                            # next pass. Confirming the plate works while the
+                            # printer is off (#2864) and lets it wake.
+                            await hold_for_printer(
+                                item,
+                                item.printer_id,
+                                "offline, not powering on before the plate is confirmed",
+                                self._pinned_hold_reason(
+                                    item.printer_id, printer_label(item.printer_id), require_plate_clear
+                                ),
+                            )
+                            continue
                         if auto_on_plugs:
                             logger.info("Printer %s offline, attempting to power on via smart plug(s)", item.printer_id)
                             # Power on using the plug that actually feeds the printer, and
@@ -4721,8 +4740,8 @@ class PrintScheduler:
                     # Calculate global tray ID
                     # AMS-HT units have IDs starting at 128 with a single tray
                     global_tray_id = ams_id if ams_id >= 128 else ams_id * 4 + tray_id
-                    # The H3C's AMS 3H (unit 32, nine trays): Studio's 28 + slot
-                    if unit_ams_type(ams_id, ams_unit.get("info")) == AmsType.ZMULTI_A:
+                    # A rack AMS (the H3C's AMS 3H, unit 32; the P3C's AMS 3P, unit 33): Studio's 28 / 37 + slot
+                    if is_rack_ams(unit_ams_type(ams_id, ams_unit.get("info"))):
                         global_tray_id = h3c_global_tray(ams_id, tray_id) or global_tray_id
 
                     filaments.append(
@@ -5308,11 +5327,11 @@ class PrintScheduler:
 
     @staticmethod
     def _pinned_hold_reason(printer_id: int, printer_name: str, require_plate_clear: bool) -> str:
-        """Why a connected, non-idle printer cannot take this job, for the queue row (#3074).
+        """Why a non-idle printer cannot take this job, for the queue row (#3074).
 
-        Only ever asked about a printer :meth:`_is_printer_idle` has just refused
-        and that the fixed-printer branch has already found connected, so the two
-        offline cases answer at their own exits and never arrive here.
+        Asked about a connected printer :meth:`_is_printer_idle` has just refused,
+        and about an offline one that stays off until its plate is confirmed. The
+        other offline cases answer at their own exits and never arrive here.
 
         The default is the model-based branch's ``Busy:`` wording, which
         :meth:`_is_busy_only` reads as "resolves itself, stay quiet". That is also

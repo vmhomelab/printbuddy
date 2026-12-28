@@ -48,7 +48,7 @@ class RecordingCapture:
         self._gate = gate
         self.started = asyncio.Event()
 
-    async def __call__(self, url, camera_type, timeout, snapshot_url):
+    async def __call__(self, url, camera_type, timeout, snapshot_url, headers=None):
         self.calls.append((url, camera_type, snapshot_url, timeout))
         self.started.set()
         if self._gate is not None:

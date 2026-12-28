@@ -5,6 +5,7 @@ import logging
 import time
 from collections import defaultdict, deque
 from datetime import datetime, timedelta, timezone
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse
@@ -33,6 +34,8 @@ from backend.app.schemas.notification import (
     AppMessageResult,
     LiveActivityEnd,
     LiveActivityRegister,
+    LiveActivityStartEnd,
+    LiveActivityStartRegister,
     NotificationLogResponse,
     NotificationLogStats,
     NotificationProviderCreate,
@@ -392,9 +395,17 @@ async def register_app_device(
     Idempotent per push token: calling it again updates the device name and
     the event toggles instead of creating a duplicate provider.
     """
-    config = {"push_token": device.push_token, "device_name": device.device_name, "platform": device.platform}
+    config: dict[str, Any] = {
+        "push_token": device.push_token,
+        "device_name": device.device_name,
+        "platform": device.platform,
+    }
     if device.app_server_id:
         config["app_server_id"] = device.app_server_id
+    if device.sounds:
+        config["sounds"] = device.sounds
+    if device.printer_sounds:
+        config["printer_sounds"] = device.printer_sounds
     name = f"Printbuddy App ({device.device_name})"
     provider = await _find_app_device(db, device.push_token)
     if provider is not None:
@@ -402,6 +413,8 @@ async def register_app_device(
         previous = _stored_config(provider)
         if isinstance(previous.get("live_activities"), dict):
             config["live_activities"] = previous["live_activities"]
+        if isinstance(previous.get("live_activity_start"), dict):
+            config["live_activity_start"] = previous["live_activity_start"]
     if provider is None:
         provider = NotificationProvider(provider_type=ProviderType.PRINTBUDDY_APP.value, enabled=True)
         provider.printers = []
@@ -445,6 +458,53 @@ async def register_live_activity(
     await db.commit()
     live_activity_push.invalidate()
     return {"registered": True, "relay": relay_url_for(reg) is not None}
+
+
+@router.post("/app-devices/live-activity/push-to-start")
+async def register_live_activity_start(
+    body: LiveActivityStartRegister,
+    db: AsyncSession = Depends(get_db, scope="function"),
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.NOTIFICATIONS_CREATE),
+):
+    """The phone's push-to-start token: the server starts the Live Activity when a print begins.
+
+    The app sends it again whenever iOS rotates it. Needs the phone to be registered for push
+    (``/app-devices``) and a relay that understands the ``start`` event.
+    """
+    from backend.app.services.live_activity_push import live_activity_push, relay_url_for, valid_relay_url
+
+    if body.relay_url and not valid_relay_url(body.relay_url):
+        raise HTTPException(status_code=422, detail="relay_url must be https to a public host")
+    provider = await _find_app_device(db, body.push_token)
+    if provider is None:
+        raise HTTPException(status_code=404, detail="This phone is not registered for notifications")
+    config = _stored_config(provider)
+    reg = body.model_dump(exclude={"push_token"})
+    config["live_activity_start"] = reg
+    provider.config = json.dumps(config)
+    await db.commit()
+    live_activity_push.invalidate()
+    return {"registered": True, "relay": relay_url_for(reg) is not None}
+
+
+@router.post("/app-devices/live-activity/push-to-start/end")
+async def end_live_activity_start(
+    body: LiveActivityStartEnd,
+    db: AsyncSession = Depends(get_db, scope="function"),
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.NOTIFICATIONS_CREATE),
+):
+    """The user turned remote Live Activity start off: forget the push-to-start token."""
+    from backend.app.services.live_activity_push import live_activity_push
+
+    provider = await _find_app_device(db, body.push_token)
+    if provider is None:
+        return {"removed": False}
+    config = _stored_config(provider)
+    removed = config.pop("live_activity_start", None) is not None
+    provider.config = json.dumps(config)
+    await db.commit()
+    live_activity_push.invalidate()
+    return {"removed": removed}
 
 
 @router.post("/app-devices/live-activity/end")

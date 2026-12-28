@@ -61,6 +61,7 @@ def test_starts_timelapse_when_external_camera_enabled():
         "snapshot",
         snapshot_url="http://camera.local:5000/snapshot.jpg",
         rotation=0,
+        headers=None,
     )
 
 

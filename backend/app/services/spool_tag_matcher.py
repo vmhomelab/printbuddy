@@ -705,6 +705,31 @@ async def auto_assign_spool(
         await db.delete(old)
         await db.flush()
 
+    # A spool is physically in one slot. The RFID tag just read here says it is in
+    # this one, so its row on another slot of the same printer is a ghost (#111):
+    # that slot's hover card would keep showing this spool's name, colour and fill
+    # instead of what its own tray reports. Other printers are left alone -- one
+    # tag read is no proof the spool left them.
+    ghosts = await db.execute(
+        select(SpoolAssignment).where(
+            SpoolAssignment.spool_id == spool.id,
+            SpoolAssignment.printer_id == printer_id,
+            or_(SpoolAssignment.ams_id != ams_id, SpoolAssignment.tray_id != tray_id),
+        )
+    )
+    for ghost in ghosts.scalars().all():
+        logger.info(
+            "Spool %d moved to AMS%d-T%d — dropping its previous assignment on AMS%d-T%d (printer %d)",
+            spool.id,
+            ams_id,
+            tray_id,
+            ghost.ams_id,
+            ghost.tray_id,
+            printer_id,
+        )
+        await db.delete(ghost)
+    await db.flush()
+
     assignment = SpoolAssignment(
         spool_id=spool.id,
         printer_id=printer_id,

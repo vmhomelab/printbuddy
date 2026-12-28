@@ -8,13 +8,14 @@ by. Studio derives it from the unit's AMS type, bits 0-3 of its hex ``info``
     AMS / AMS Lite / AMS 2 Pro (1, 2, 3)   ams_id * 4 + slot
     A2L AMS Lite (5)                       24 + slot
     AMS 3H (6, ZMULTI_A)                   28 + slot
-    AMS-B (7, ZMULTI_B)                    37 + slot
+    AMS 3P (7, ZMULTI_B)                   37 + slot
     AMS-HT (4, N3S, units 128-135)         ams_id
     external input                         its vir_slot id, 254 / 255
 
-On a printer with a direct-connected nozzle rack (the H3C) each hotend has its
-own external input, vir_slot 247-255, and input ``v`` feeds hotend ``255 - v``
-(``DevAmsTray::get_nozzle_addr_id``); rack AMS slot ``k`` feeds hotend ``k``.
+On a printer with a direct-connected nozzle rack (the H3C, the P3C) each hotend
+has its own external input, vir_slot 247-255 (the P3C's seven 249-255), and
+input ``v`` feeds hotend ``255 - v`` (``DevAmsTray::get_nozzle_addr_id``);
+rack AMS slot ``k`` feeds hotend ``k``.
 
 A slot is stored as ``(ams_id, tray_id)``, every external input under ams_id
 255 (tray_id 0 = 254, 1 = 255, 2-8 = 247-253). The A2L's AMS Lite is stored as
@@ -38,16 +39,28 @@ class AmsType(IntEnum):
     N3S = 4  # AMS-HT
     AMS_LITE_MIXED = 5  # the A2L's AMS Lite
     ZMULTI_A = 6  # AMS 3H (H3C)
-    ZMULTI_B = 7  # AMS-B
+    ZMULTI_B = 7  # AMS 3P (P3C)
 
 
 RACK_AMS_TYPES = frozenset({AmsType.ZMULTI_A, AmsType.ZMULTI_B})
 RACK_TRAY_BASE: Mapping[AmsType, int] = {AmsType.ZMULTI_A: 28, AmsType.ZMULTI_B: 37}
-RACK_SLOT_COUNT = 9  # one slot per hotend of the H3C's rack
+# One slot per hotend of the rack: the H3C's AMS 3H has nine, the P3C's AMS 3P
+# seven (Studio's default_nozzle_count in printers/N10.json, N11.json).
+RACK_SLOT_COUNTS: Mapping[int, int] = {AmsType.ZMULTI_A: 9, AmsType.ZMULTI_B: 7}
+RACK_SLOT_COUNT = max(RACK_SLOT_COUNTS.values())  # the most any rack AMS has
 AMS_LITE_MIXED_TRAY_BASE = 24
-# The H3C reports its AMS 3H as unit 32; tells the type when ``info`` is missing.
+# The H3C reports its AMS 3H as unit 32, the P3C its AMS 3P as unit 33; they
+# tell the type when ``info`` is missing.
 AMS3H_UNIT_ID = 32
-_AMS3H_TRAY_IDS = range(RACK_TRAY_BASE[AmsType.ZMULTI_A], RACK_TRAY_BASE[AmsType.ZMULTI_A] + RACK_SLOT_COUNT)
+AMS3P_UNIT_ID = 33
+RACK_UNIT_IDS: Mapping[AmsType, int] = {AmsType.ZMULTI_A: AMS3H_UNIT_ID, AmsType.ZMULTI_B: AMS3P_UNIT_ID}
+RACK_UNIT_ID_SET = frozenset(RACK_UNIT_IDS.values())  # 32, 33
+_AMS3H_TRAY_IDS = range(
+    RACK_TRAY_BASE[AmsType.ZMULTI_A], RACK_TRAY_BASE[AmsType.ZMULTI_A] + RACK_SLOT_COUNTS[AmsType.ZMULTI_A]
+)
+_AMS3P_TRAY_IDS = range(
+    RACK_TRAY_BASE[AmsType.ZMULTI_B], RACK_TRAY_BASE[AmsType.ZMULTI_B] + RACK_SLOT_COUNTS[AmsType.ZMULTI_B]
+)
 
 AMS_HT_IDS = range(128, 136)
 _REGULAR_WIRE_AMS_IDS = range(4)  # the regular units (ams_id << 8) | slot names
@@ -94,8 +107,22 @@ def ams_type_from_info(info: object) -> AmsType | None:
 
 
 def is_rack_ams(ams_type: object) -> bool:
-    """Whether ``ams_type`` is a rack AMS (AMS 3H / AMS-B): one slot per hotend."""
+    """Whether ``ams_type`` is a rack AMS (AMS 3H / AMS 3P): one slot per hotend."""
     return ams_type in RACK_AMS_TYPES
+
+
+def rack_slot_count(ams_type: object) -> int:
+    """How many slots a rack AMS of ``ams_type`` has (9 for the AMS 3H, 7 for the AMS 3P), else 0."""
+    return RACK_SLOT_COUNTS.get(ams_type, 0) if isinstance(ams_type, int) else 0
+
+
+def is_rack_tray_id(tray_id: object) -> bool:
+    """Whether ``tray_id`` names a rack AMS slot: the AMS 3H's 28-36 or the AMS 3P's 37-43."""
+    return (
+        isinstance(tray_id, int)
+        and not isinstance(tray_id, bool)
+        and (tray_id in _AMS3H_TRAY_IDS or tray_id in _AMS3P_TRAY_IDS)
+    )
 
 
 def is_ams_ht_id(ams_id: object) -> bool:
@@ -104,7 +131,7 @@ def is_ams_ht_id(ams_id: object) -> bool:
 
 
 def unit_ams_type(ams_id: int, info: object = None) -> AmsType:
-    """The AMS type of unit ``ams_id``: from ``info``, else the id (128-135 AMS-HT, 32 AMS 3H, else AMS)."""
+    """The AMS type of unit ``ams_id``: from ``info``, else the id (128-135 AMS-HT, 32 AMS 3H, 33 AMS 3P, else AMS)."""
     if is_ams_ht_id(ams_id):
         return AmsType.N3S
     from_info = ams_type_from_info(info)
@@ -114,6 +141,8 @@ def unit_ams_type(ams_id: int, info: object = None) -> AmsType:
         return AmsType.N3S
     if ams_id == AMS3H_UNIT_ID:
         return AmsType.ZMULTI_A
+    if ams_id == AMS3P_UNIT_ID:
+        return AmsType.ZMULTI_B
     return AmsType.AMS
 
 
@@ -139,14 +168,14 @@ def legacy_tray_index(ams_id: int, slot: int) -> int:
 
 
 def unit_label(ams_id: int, ams_type: AmsType | int | None = None) -> str:
-    """Short name of AMS unit ``ams_id`` for alerts and logs: "AMS-A", "HT-A", "AMS 3H"."""
+    """Short name of AMS unit ``ams_id`` for alerts and logs: "AMS-A", "HT-A", "AMS 3H", "AMS 3P"."""
     kind = unit_ams_type(ams_id) if ams_type is None else ams_type
     if kind == AmsType.N3S:
         return f"HT-{chr(65 + (ams_id - 128))}"
     if kind == AmsType.ZMULTI_A:
         return "AMS 3H"
     if kind == AmsType.ZMULTI_B:
-        return f"AMS {ams_id}"
+        return "AMS 3P"
     return f"AMS-{chr(65 + ams_id)}"
 
 
@@ -245,11 +274,16 @@ class TrayLayout:
     @classmethod
     def ams3h(cls) -> TrayLayout:
         """An H3C's layout (its AMS 3H as unit 32), for when its own AMS data is not at hand."""
-        return cls(units=((AMS3H_UNIT_ID, AmsType.ZMULTI_A),), rack=True)
+        return cls.rack_printer(AmsType.ZMULTI_A)
 
     @classmethod
-    def from_state(cls, state: object, ams3h_model: bool = False) -> TrayLayout:
-        """Layout of a printer's live state; with no AMS data, ``ams3h_model`` (``printer_models.has_ams3h``) gives ``ams3h()``."""
+    def rack_printer(cls, rack_ams: AmsType) -> TrayLayout:
+        """A rack printer's layout from its model's rack AMS (unit 32 / 33), for when its own AMS data is not at hand."""
+        return cls(units=((RACK_UNIT_IDS[rack_ams], rack_ams),), rack=True)
+
+    @classmethod
+    def from_state(cls, state: object, rack_ams: AmsType | None = None) -> TrayLayout:
+        """Layout of a printer's live state; with no AMS data, ``rack_ams`` (``printer_models.model_rack_ams``) gives ``rack_printer()``."""
         raw = getattr(state, "raw_data", None) if state is not None else None
         layout = cls()
         if isinstance(raw, Mapping):
@@ -262,8 +296,8 @@ class TrayLayout:
             layout = cls.from_units(
                 units if isinstance(units, list) else None, vt_trays if isinstance(vt_trays, list) else None
             )
-        if ams3h_model and not layout.units:
-            return cls.ams3h()
+        if rack_ams is not None and not layout.units:
+            return cls.rack_printer(rack_ams)
         return layout
 
     def ams_type(self, ams_id: int) -> AmsType:
@@ -301,16 +335,17 @@ class TrayLayout:
         """``(ams_id, slot)`` of a listed rack AMS's slot, else None."""
         for uid, kind in self.rack_units:
             base = RACK_TRAY_BASE[kind]
-            if base <= tray_id < base + RACK_SLOT_COUNT:
+            if base <= tray_id < base + rack_slot_count(kind):
                 return uid, tray_id - base
         return None
 
     def slot_key(self, tray_id: int) -> tuple[int, int]:
         """The ``(ams_id, tray_id)`` global tray ``tray_id`` is stored under.
 
-        247-255 are only ever external inputs. 28-36 are the AMS 3H's, as in
-        Studio, unless the printer lists a rack AMS or a regular unit 7, so a
-        stored AMS 3H slot keeps its key without live data.
+        247-255 are only ever external inputs. 28-36 are the AMS 3H's and
+        37-43 the AMS 3P's, as in Studio, unless the printer lists a rack AMS
+        (or, for the AMS 3H's, a regular unit 7), so a stored rack slot keeps
+        its key without live data.
         """
         if tray_id in RACK_EXTERNAL_IDS:
             return EXTERNAL_AMS_ID, external_slot_index(tray_id)
@@ -321,6 +356,8 @@ class TrayLayout:
             return rack
         if tray_id in _AMS3H_TRAY_IDS and not self.rack_units and not any(uid == 7 for uid, _ in self.units):
             return AMS3H_UNIT_ID, tray_id - _AMS3H_TRAY_IDS.start
+        if tray_id in _AMS3P_TRAY_IDS and not self.rack_units:
+            return AMS3P_UNIT_ID, tray_id - _AMS3P_TRAY_IDS.start
         return tray_id // 4, tray_id % 4
 
     def tray_from_slot_key(self, ams_id: int, tray_id: int) -> int:
@@ -332,14 +369,16 @@ class TrayLayout:
         return self.global_tray_id(ams_id, tray_id)
 
     def raw_slot_to_global(self, raw: int) -> int | None:
-        """A rack printer's ``tray_now`` / ``tray_tar`` / ``tray_pre`` (the H3C reports the raw slot 0-8).
+        """A rack printer's ``tray_now`` / ``tray_tar`` / ``tray_pre`` (the H3C reports the raw slot 0-8, the P3C 0-6).
 
         None unless the printer has exactly one rack AMS and ``raw`` is one of its slots.
         """
         racks = self.rack_units
-        if len(racks) != 1 or not 0 <= raw < RACK_SLOT_COUNT:
+        if len(racks) != 1:
             return None
         uid, kind = racks[0]
+        if not 0 <= raw < rack_slot_count(kind):
+            return None
         return global_tray_id(uid, raw, kind)
 
 
@@ -369,7 +408,7 @@ def decode_wire_slot(value: object, layout: TrayLayout | None = None) -> int | N
     if ams_id in _REGULAR_WIRE_AMS_IDS:
         return layout.global_tray_id(ams_id, slot & 0x03)
     kind = layout.ams_type(ams_id)
-    if is_rack_ams(kind) and slot < RACK_SLOT_COUNT:
+    if is_rack_ams(kind) and slot < rack_slot_count(kind):
         return global_tray_id(ams_id, slot, kind)
     return None
 
@@ -391,56 +430,69 @@ def mapped_trays_with_slot(mapping_raw: object, local_slot: int) -> dict[int, in
 
 
 # ---------------------------------------------------------------------------
-# Printbuddy: H3C-only conversions.
+# Printbuddy: rack-printer (H3C, P3C) conversions.
 #
 # Printbuddy keeps its own ``ams_id * 4 + slot`` arithmetic for every printer.
-# These two helpers are the H3C branch of it: callers ask them first when the
-# printer is an H3C (``printer_models.has_ams3h``) and fall back to their
-# unchanged code when they return None, so no other printer is affected.
+# These two helpers are the rack branch of it: callers ask them first when the
+# printer has a rack AMS (``printer_models.has_ams3h``) and fall back to their
+# unchanged code when they return None, so no other printer is affected. The
+# names predate the P3C; they cover its AMS 3P (unit 33) the same way.
 # ---------------------------------------------------------------------------
 AMS3H_TRAY_BASE = RACK_TRAY_BASE[AmsType.ZMULTI_A]  # 28
+AMS3P_TRAY_BASE = RACK_TRAY_BASE[AmsType.ZMULTI_B]  # 37
 
 
 def h3c_global_tray(ams_id: object, tray_id: object) -> int | None:
-    """Global tray id of an H3C slot stored as ``(ams_id, tray_id)``, else None.
+    """Global tray id of a rack-printer slot stored as ``(ams_id, tray_id)``, else None.
 
-    The AMS 3H ``(32, k)`` is ``28 + k``; an external input ``(255, k)`` is its
-    vir_slot id (``k`` 0 = 254, 1 = 255, 2-8 = 247-253).
+    The AMS 3H ``(32, k)`` is ``28 + k`` (k 0-8) and the AMS 3P ``(33, k)`` is
+    ``37 + k`` (k 0-6); an external input ``(255, k)`` is its vir_slot id
+    (``k`` 0 = 254, 1 = 255, 2-8 = 247-253).
     """
     a, t = _as_int(ams_id), _as_int(tray_id)
     if a is None or t is None or not 0 <= t < RACK_SLOT_COUNT:
         return None
     if a == AMS3H_UNIT_ID:
         return AMS3H_TRAY_BASE + t
+    if a == AMS3P_UNIT_ID:
+        return AMS3P_TRAY_BASE + t if t < RACK_SLOT_COUNTS[AmsType.ZMULTI_B] else None
     if a == EXTERNAL_AMS_ID:
         return external_tray_id(t)
     return None
 
 
 def h3c_slot_key(global_tray: object) -> tuple[int, int] | None:
-    """``(ams_id, tray_id)`` an H3C stores global tray ``global_tray`` under, else None.
+    """``(ams_id, tray_id)`` a rack printer stores global tray ``global_tray`` under, else None.
 
-    28-36 -> ``(32, 0-8)``; the per-hotend inputs 247-253 -> ``(255, 2-8)``.
-    254/255 and everything else are left to the caller's usual decoding.
+    28-36 -> ``(32, 0-8)``; 37-43 -> ``(33, 0-6)``; the per-hotend inputs
+    247-253 -> ``(255, 2-8)``. 254/255 and everything else are left to the
+    caller's usual decoding.
     """
     g = _as_int(global_tray)
     if g is None:
         return None
     if g in _AMS3H_TRAY_IDS:
         return AMS3H_UNIT_ID, g - AMS3H_TRAY_BASE
+    if g in _AMS3P_TRAY_IDS:
+        return AMS3P_UNIT_ID, g - AMS3P_TRAY_BASE
     if RACK_EXTERNAL_IDS.start <= g < EXTERNAL_DEPUTY_ID:
         return EXTERNAL_AMS_ID, external_slot_index(g)
     return None
 
 
 def rack_ams_fields(ams_data: dict) -> dict:
-    """``ams_type`` / ``dry_zone_slots`` of an H3C's AMS 3H unit for the status API; {} for any other unit."""
+    """``ams_type`` / ``dry_zone_slots`` of a rack AMS unit (AMS 3H / AMS 3P) for the status API; {} for any other unit.
+
+    The AMS 3P has no drying zones, so its ``dry_zone_slots`` stays empty.
+    """
     try:
         ams_id = int(ams_data.get("id", 0))
     except (TypeError, ValueError):
         return {}
     kind = unit_ams_type(ams_id, ams_data.get("info"))
-    if kind != AmsType.ZMULTI_A:
+    if not is_rack_ams(kind):
         return {}
+    if kind == AmsType.ZMULTI_B:
+        return {"ams_type": int(kind), "dry_zone_slots": []}
     slots = [s for s in ams_data.get("dry_zone_slots") or [] if isinstance(s, int) and 0 <= s < 9]
     return {"ams_type": int(kind), "dry_zone_slots": slots}

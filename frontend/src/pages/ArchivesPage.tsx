@@ -284,7 +284,7 @@ function useArchivePrintFile(archive: Archive, printerProvider: string | undefin
     !archive.file_path &&
     !!printerProvider &&
     MOONRAKER_PROVIDERS.has(printerProvider) &&
-    /\.b?gcode$/i.test(archive.filename || '');
+    /\.(b?gcode|gcode\.3mf)$/i.test(archive.filename || '');
   const hasPrintFile = !!archive.file_path || canFetch;
 
   const withPrintFile = async (open: () => void) => {

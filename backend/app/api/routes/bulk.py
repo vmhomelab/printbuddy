@@ -20,6 +20,7 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.api.routes.firmware import FirmwareUpdateInfo, _checks_enabled, _not_checked, _printer_update_info
+from backend.app.api.routes.ha_selects import Surface as HASelectSurface, _state as _select_state, _visible_selects
 from backend.app.api.routes.ha_sensors import _card_sensors, _reading
 from backend.app.api.routes.library import _folders_by_archive
 from backend.app.api.routes.print_queue import _QUEUE_ITEM_LOADS, _enrich_response
@@ -43,6 +44,7 @@ from backend.app.core.permissions import Permission
 from backend.app.core.printer_scope import PrinterScope
 from backend.app.models.print_queue import PrintQueueItem
 from backend.app.models.printer import Printer
+from backend.app.models.printer_ha_select import PrinterHASelect
 from backend.app.models.printer_ha_sensor import PrinterHASensor
 from backend.app.models.slot_preset import SlotPresetMapping
 from backend.app.models.smart_plug import SmartPlug
@@ -50,6 +52,7 @@ from backend.app.models.user import User
 from backend.app.schemas.library import FolderResponse
 from backend.app.schemas.print_queue import PrintQueueItemResponse
 from backend.app.schemas.printer import PrinterStatus
+from backend.app.schemas.printer_ha_select import PrinterHASelectState
 from backend.app.schemas.printer_ha_sensor import PrinterHASensorReading
 from backend.app.schemas.smart_plug import SmartPlugResponse
 from backend.app.services.firmware_check import get_firmware_service
@@ -156,6 +159,23 @@ async def get_sensor_readings_by_printers(
         for sensor in await _card_sensors(db, PrinterHASensor.printer_id.in_(wanted)):
             readings[sensor.printer_id].append(_reading(sensor))
     return readings
+
+
+@router.get("/ha-select-states", response_model=dict[int, list[PrinterHASelectState]])
+async def get_select_states_by_printers(
+    ids: str = Query(..., description="Comma-separated printer ids"),
+    surface: HASelectSurface | None = Query(None, description="Optional UI surface filter (card or camera)"),
+    db: AsyncSession = Depends(get_db, scope="function"),
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.SMART_PLUGS_READ),
+    printer_scope: PrinterScope = RequestPrinterScope,
+):
+    """``GET /ha-selects/by-printer/{printer_id}/states`` for several printers, keyed by printer id."""
+    wanted = [i for i in parse_id_list(ids) if printer_scope.allows(i)]
+    states: dict[int, list[PrinterHASelectState]] = {i: [] for i in wanted}
+    if wanted:
+        for item in await _visible_selects(db, PrinterHASelect.printer_id.in_(wanted), surface=surface):
+            states[item.printer_id].append(_select_state(item))
+    return states
 
 
 @router.get("/firmware-updates", response_model=list[FirmwareUpdateInfo])

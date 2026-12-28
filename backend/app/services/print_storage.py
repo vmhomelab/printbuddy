@@ -40,6 +40,7 @@ for installs whose archives work fine today.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 # The scheme that means "uploaded to external storage, reachable over FTPS".
@@ -207,6 +208,134 @@ def ftp_probe_paths(filename: str) -> list[str]:
     walk the list over a single connection, against the sweep's ~110.
     """
     return [f"{directory}{filename}" for directory in _PROBE_DIRECTORIES]
+
+
+def _is_valid_3mf_filename(name: str) -> bool:
+    if not name or len(name) > _MAX_PROBE_FILENAME_LENGTH:
+        return False
+    if name.startswith(".") or "/" in name or "\\" in name:
+        return False
+    if any(character < " " or character == "\x7f" for character in name):
+        return False
+    return name.lower().endswith(".3mf")
+
+
+def _extract_brtc_internal_filename(path: str) -> str | None:
+    """Validate authority and every segment of a ``brtc://emmc/...`` or ``brtc://internal/...`` path."""
+    if not path or path.endswith("/") or "\\" in path:
+        return None
+    if any(character < " " or character == "\x7f" for character in path):
+        return None
+    host, slash, rest = path.partition("/")
+    if not slash or host.lower() not in ("emmc", "internal"):
+        return None
+    raw_segments = rest.split("/")
+    if not raw_segments or not raw_segments[-1]:
+        return None
+    segments = [seg for seg in raw_segments if seg]
+    if not segments or any(seg in (".", "..") or seg.startswith(".") for seg in segments):
+        return None
+    filename = segments[-1].strip()
+    if not _is_valid_3mf_filename(filename):
+        return None
+    return filename
+
+
+def internal_remote_path_from_url(project_url: str | None) -> str | None:
+    """Resolve an internal-storage dispatch URL to a validated printer path.
+
+    ``brtc://emmc/Cube.gcode.3mf`` -> ``/userdata/model/history/Cube.gcode.3mf``
+    ``file:///userdata/model/history/Cube.gcode.3mf`` -> ``/userdata/model/history/Cube.gcode.3mf``
+
+    Returns ``None`` for external-storage URLs, unrecognized schemes, non-internal
+    ``brtc://`` hosts (e.g. ``brtc://udisk/``), directory-form URLs with a trailing
+    slash, bare ``.gcode`` jobs, or any path containing traversal segments or
+    control characters.
+    """
+    if not isinstance(project_url, str) or not project_url:
+        return None
+    scheme, separator, path = project_url.partition("://")
+    if not separator:
+        return None
+    scheme_lower = scheme.lower()
+    if scheme_lower == _LOCAL_FILE_SCHEME:
+        if not path.startswith(_INTERNAL_FILE_PREFIXES) or path.endswith("/") or "\\" in path:
+            return None
+        if any(character < " " or character == "\x7f" for character in path):
+            return None
+        raw_segments = path.split("/")
+        if not raw_segments[-1]:
+            return None
+        segments = [seg for seg in raw_segments if seg]
+        if not segments or any(seg in (".", "..") for seg in segments):
+            return None
+        if not _is_valid_3mf_filename(segments[-1]):
+            return None
+        return "/" + "/".join(segments)
+
+    if scheme_lower == "brtc":
+        filename = _extract_brtc_internal_filename(path)
+        if not filename:
+            return None
+        return f"/userdata/model/history/{filename}"
+
+    return None
+
+
+def internal_download_candidates(
+    project_url: str | None,
+    fallback_filenames: Iterable[str] = (),
+) -> tuple[list[str], list[str]]:
+    """Return ``(filenames, remote_paths)`` for a TCP 6000 internal-storage fallback.
+
+    Classifies dispatch URLs explicitly rather than reusing the FTPS helper:
+    - ``brtc://emmc/<name>.3mf`` or ``brtc://internal/<name>.3mf`` ->
+      ``([name], [])`` so the tunnel client checks ``/userdata/model/history/<name>``
+      and may match against internal eMMC ``LIST_INFO``.
+    - ``file:///userdata/.../<name>.3mf`` (validated) -> ``([], [exact_path])``
+      so the tunnel client requests ONLY that exact path and never substitutes
+      a same-named file from ``/userdata/model/history/``.
+    - External URLs (``ftp://``, ``file:///media/...``), unrecognized schemes,
+      bare ``.gcode`` jobs, or invalid/traversal internal paths -> ``([], [])``.
+    - Missing dispatch URL (``None`` / ``""``, e.g. mid-print restart recovery
+      or empty external slot with no captured dispatch) -> validated ``.3mf``
+      basenames from *fallback_filenames*.
+    """
+    if project_url is None or project_url == "":
+        names: list[str] = []
+        seen: set[str] = set()
+        for raw in fallback_filenames:
+            if not isinstance(raw, str):
+                continue
+            cleaned = raw.strip()
+            if _is_valid_3mf_filename(cleaned) and cleaned not in seen:
+                seen.add(cleaned)
+                names.append(cleaned)
+        return (names, [])
+
+    if not isinstance(project_url, str):
+        return ([], [])
+
+    scheme, separator, path = project_url.partition("://")
+    if not separator:
+        return ([], [])
+
+    scheme_lower = scheme.lower()
+    if scheme_lower == "brtc":
+        name = _extract_brtc_internal_filename(path)
+        if not name:
+            return ([], [])
+        return ([name], [])
+
+    if scheme_lower == _LOCAL_FILE_SCHEME:
+        if not path.startswith(_INTERNAL_FILE_PREFIXES):
+            return ([], [])
+        rpath = internal_remote_path_from_url(project_url)
+        if not rpath:
+            return ([], [])
+        return ([], [rpath])
+
+    return ([], [])
 
 
 def external_storage_present(state: object | None) -> bool:

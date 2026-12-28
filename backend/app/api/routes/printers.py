@@ -6,17 +6,21 @@ import secrets
 import tempfile
 import uuid
 import zipfile
-from pathlib import Path
+from datetime import datetime, timezone
+from pathlib import Path, PurePosixPath
 from types import SimpleNamespace
+from typing import Any
 
 import httpx
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, Response
 from PIL import Image, UnidentifiedImageError
+from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.background import BackgroundTask
 
+from backend.app.api.routes._url_safety import assert_safe_lan_service_url
 from backend.app.core import database
 from backend.app.core.auth import (
     RequestPrinterScope,
@@ -81,9 +85,23 @@ from backend.app.services.bambu_ftp import (
     list_files_result_async,
     upload_file_async,
 )
+from backend.app.services.bambu_tunnel import (
+    TunnelTransientError,
+    download_internal_3mf_async,
+    is_internal_storage_path,
+    list_internal_models_async,
+    probe_tunnel_capability_async,
+    sanitize_internal_path,
+    supports_tunnel_media,
+)
 from backend.app.services.hms_actions import HMSAction
 from backend.app.services.pause_eta import next_pause
-from backend.app.services.print_storage import ftp_probe_paths, print_file_reachable_over_ftp
+from backend.app.services.print_storage import (
+    ftp_probe_paths,
+    internal_download_candidates,
+    print_file_reachable_over_ftp,
+    probe_filename_from_url,
+)
 from backend.app.services.printer_diagnostic import run_connection_diagnostic
 from backend.app.services.printer_file_cache import printer_file_cache
 from backend.app.services.printer_manager import (
@@ -121,6 +139,18 @@ from backend.app.services.printer_media import (
 )
 from backend.app.services.printer_providers.factory import create_printer_client, normalize_provider
 from backend.app.services.printer_providers.moonraker import create_moonraker_client
+from backend.app.services.printer_providers.prusaconnectlocal import (
+    PRUSA_CONNECT_LOCAL_CONTROL_VERBS,
+    PrusaConnectLocalError,
+    PrusaConnectLocalPrinterClient,
+    build_prusa_connect_local_base_url,
+    list_prusa_connect_local_cameras,
+    list_prusa_connect_local_devices,
+    pick_prusa_connect_local_camera,
+    prusa_connect_local_camera_options,
+    prusa_connect_local_serial,
+    summarize_prusa_connect_local_device,
+)
 from backend.app.services.slicer_filament_resolver import _ORCA_PROFILE_ID, lookup_orca_filament_id
 from backend.app.services.slot_nozzle import reports_two_nozzles, resolve_slot_nozzle
 from backend.app.utils.filament_finish import different_finish, finish_generic_id
@@ -135,12 +165,17 @@ from backend.app.utils.filament_types import is_material_name, printer_filament_
 from backend.app.utils.fts_routing import slot_extruder
 from backend.app.utils.http import build_content_disposition, download_error_response, safe_download_filename
 from backend.app.utils.kprofile_lookup import build_slot_k_resolver
-from backend.app.utils.printer_models import MAX_CHAMBER_TEMP_C, aux_fan_sides, has_ams3h, uses_exhaust_fan_label
+from backend.app.utils.printer_models import MAX_CHAMBER_TEMP_C, aux_fan_sides, model_rack_ams, uses_exhaust_fan_label
 from backend.app.utils.tray_ids import (
-    AMS3H_UNIT_ID,
+    RACK_UNIT_ID_SET,
+    RACK_UNIT_IDS,
+    AmsType,
     external_tray_id,
     h3c_global_tray,
     h3c_slot_key,
+    is_rack_tray_id,
+    unit_ams_type,
+    unit_label,
 )
 
 logger = logging.getLogger(__name__)
@@ -210,7 +245,7 @@ def _safe_prusalink_firmware_upload_path(directory: str, filename: str) -> str:
 
 
 def _remote_path_with_filename(remote_path: str, filename: str) -> str:
-    parent = str(Path(remote_path).parent).replace(".", "/")
+    parent = str(PurePosixPath(remote_path).parent).replace(".", "/")
     normalized_dir = "/" + parent.strip("/") if parent.strip("/") else ""
     return f"{normalized_dir}/{filename}"
 
@@ -289,7 +324,7 @@ def _provider_file_matches_path(entry: dict, remote_path: str) -> bool:
 
 def _provider_file_entry(provider_client, remote_path: str, *, storage: str | None = None) -> dict | None:
     try:
-        files = provider_client.list_files(str(Path(remote_path).parent).replace(".", "/"), storage=storage)
+        files = provider_client.list_files(str(PurePosixPath(remote_path).parent).replace(".", "/"), storage=storage)
     except Exception as exc:  # noqa: BLE001 - reconciliation is best-effort after a side-effecting upload timeout
         logger.warning(
             "Could not reconcile printer upload state after provider exception: %s",
@@ -441,6 +476,7 @@ async def create_printer(
         provider=printer_data.provider,
         api_url=printer_data.api_url,
         auth_token=printer_data.auth_token,
+        provider_options=printer_data.provider_options if printer_data.provider == "prusaconnectlocal" else None,
     )
     if not test_result.get("success"):
         if printer_data.provider == "bambu":
@@ -481,6 +517,11 @@ async def create_printer(
                         "missing_permissions": missing_permissions,
                     },
                 )
+        elif printer_data.provider == "prusaconnectlocal":
+            failure_message = (
+                "Could not reach the printer through Prusa Connect Local. Verify the server IP/port, "
+                "the API key and that the selected device is known to the server. The printer was not added."
+            )
         else:
             failure_message = (
                 "Could not connect to Moonraker. Verify the IP/hostname, Moonraker URL "
@@ -538,6 +579,193 @@ async def create_printer(
         await printer_manager.connect_printer(printer)
 
     return printer
+
+
+class PrusaConnectLocalDiscoverRequest(BaseModel):
+    host: str = Field(..., min_length=1, max_length=253)
+    port: int | None = Field(default=None, ge=1, le=65535)
+    api_url: str | None = Field(default=None, max_length=500)
+    api_key: str = Field(..., min_length=1, max_length=500)
+
+
+@router.post("/prusa-connect-local/discover")
+async def discover_prusa_connect_local_printers(
+    body: PrusaConnectLocalDiscoverRequest,
+    _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_CREATE),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """List the printers a Prusa Connect Local server knows about.
+
+    The add-printer dialog calls this with the server address and API key, shows
+    the devices as a checklist and then creates one Printbuddy printer per
+    selected device.
+    """
+    host = body.host.strip()
+    if body.port and not body.api_url:
+        host = f"{host.split(':', 1)[0]}:{body.port}"
+    try:
+        base_url = build_prusa_connect_local_base_url(host, body.api_url)
+        # The server is on the LAN by design; the shared guard still refuses
+        # cloud metadata and other dangerous destinations.
+        assert_safe_lan_service_url(base_url, label="Prusa Connect Local URL")
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    try:
+        devices = await asyncio.to_thread(list_prusa_connect_local_devices, base_url, body.api_key)
+    except PrusaConnectLocalError as exc:
+        status = 401 if exc.status_code in {401, 403} else 502
+        raise HTTPException(status, str(exc)) from exc
+    except (httpx.HTTPError, ValueError) as exc:
+        logger.warning("Prusa Connect Local discovery failed for %s: %s", base_url, type(exc).__name__)
+        raise HTTPException(502, f"Could not reach Prusa Connect Local at {base_url}: {type(exc).__name__}") from exc
+
+    existing_result = await db.execute(select(Printer.serial_number, Printer.provider_options))
+    existing_serials: set[str] = set()
+    existing_device_ids: set[str] = set()
+    for serial_number, provider_options in existing_result.all():
+        existing_serials.add(str(serial_number or "").upper())
+        try:
+            options = json.loads(provider_options) if provider_options else {}
+        except (TypeError, ValueError):
+            options = {}
+        if isinstance(options, dict) and options.get("pcl_device_id"):
+            existing_device_ids.add(str(options["pcl_device_id"]))
+
+    try:
+        cameras = await asyncio.to_thread(list_prusa_connect_local_cameras, base_url, body.api_key)
+    except (PrusaConnectLocalError, httpx.HTTPError, ValueError) as exc:
+        # A key that may read printers but not cameras still adds the printers.
+        logger.info("Prusa Connect Local camera lookup failed for %s: %s", base_url, type(exc).__name__)
+        cameras = []
+
+    printers = []
+    for device in devices:
+        summary = summarize_prusa_connect_local_device(device)
+        if not summary["id"]:
+            continue
+        summary["camera"] = pick_prusa_connect_local_camera(
+            [camera for camera in cameras if camera["device_id"] == summary["id"]]
+        )
+        summary["printbuddy_serial"] = prusa_connect_local_serial(summary["id"], summary["serial"])
+        summary["already_added"] = (
+            summary["id"] in existing_device_ids or summary["printbuddy_serial"].upper() in existing_serials
+        )
+        printers.append(summary)
+    return {"api_url": base_url.rstrip("/"), "printers": printers}
+
+
+class PrusaConnectLocalCommandRequest(BaseModel):
+    verb: str = Field(..., min_length=1, max_length=64)
+    args: dict[str, str | int | float | bool] = Field(default_factory=dict)
+
+
+async def _prusa_connect_local_printer(
+    printer_id: int, db: AsyncSession
+) -> tuple[Printer, PrusaConnectLocalPrinterClient]:
+    result = await db.execute(select(Printer).where(Printer.id == printer_id))
+    printer = result.scalar_one_or_none()
+    if not printer:
+        raise HTTPException(404, "Printer not found")
+    client = _provider_for_printer(printer)
+    if not isinstance(client, PrusaConnectLocalPrinterClient):
+        raise HTTPException(400, "Printer is not a Prusa Connect Local printer")
+    return printer, client
+
+
+def _prusa_connect_local_options(printer: Printer) -> dict:
+    try:
+        options = json.loads(printer.provider_options) if printer.provider_options else {}
+    except (TypeError, ValueError):
+        options = {}
+    return options if isinstance(options, dict) else {}
+
+
+def _prusa_connect_local_camera_summary(printer: Printer) -> dict | None:
+    options = _prusa_connect_local_options(printer)
+    if not options.get("pcl_camera"):
+        return None
+    return {
+        "name": options["pcl_camera"],
+        "stream": options.get("pcl_camera_stream") is not False,
+        "snapshot": options.get("pcl_camera_snapshot") is not False,
+        "overridden": bool(printer.external_camera_enabled and printer.external_camera_url),
+    }
+
+
+def _prusa_connect_local_http_error(exc: Exception) -> HTTPException:
+    if isinstance(exc, PrusaConnectLocalError):
+        status = exc.status_code if exc.status_code in {400, 401, 403, 404, 409, 422} else 502
+        return HTTPException(status, str(exc))
+    return HTTPException(502, f"Could not reach Prusa Connect Local: {type(exc).__name__}")
+
+
+@router.get("/{printer_id}/prusa-connect-local/controls")
+async def get_prusa_connect_local_controls(
+    printer_id: int,
+    _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_READ),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """Live values and the control verbs Prusa Connect Local resolved for this printer."""
+    printer, client = await _prusa_connect_local_printer(printer_id, db)
+    try:
+        snapshot = await asyncio.to_thread(client.get_control_snapshot)
+    except (PrusaConnectLocalError, httpx.HTTPError, ValueError) as exc:
+        raise _prusa_connect_local_http_error(exc) from exc
+    snapshot["camera"] = _prusa_connect_local_camera_summary(printer)
+    return snapshot
+
+
+@router.post("/{printer_id}/prusa-connect-local/camera/detect")
+async def detect_prusa_connect_local_camera(
+    printer_id: int,
+    _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_UPDATE),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """Look up the camera Prusa Connect Local declares for this printer and use it.
+
+    Covers printers added before their camera was declared on the server. A
+    camera that disappeared from the server is removed from the printer too.
+    """
+    printer, client = await _prusa_connect_local_printer(printer_id, db)
+    if not client.device_id:
+        raise HTTPException(400, "No Prusa Connect Local device is selected for this printer")
+    try:
+        cameras = await asyncio.to_thread(
+            list_prusa_connect_local_cameras, client.base_url, client.api_key, device_id=client.device_id
+        )
+    except (PrusaConnectLocalError, httpx.HTTPError, ValueError) as exc:
+        raise _prusa_connect_local_http_error(exc) from exc
+
+    camera = pick_prusa_connect_local_camera(cameras)
+    options = {**_prusa_connect_local_options(printer), **prusa_connect_local_camera_options(camera)}
+    printer.provider_options = json.dumps({key: value for key, value in options.items() if value is not None})
+    await db.commit()
+    await db.refresh(printer)
+    return {
+        "camera": _prusa_connect_local_camera_summary(printer),
+        "webrtc_only": [item["name"] for item in cameras if item["watch"] and not (item["stream"] or item["snapshot"])],
+    }
+
+
+@router.post("/{printer_id}/prusa-connect-local/commands")
+async def send_prusa_connect_local_command(
+    printer_id: int,
+    body: PrusaConnectLocalCommandRequest,
+    _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """Send one manual-control verb; Prusa Connect Local validates the arguments."""
+    verb = body.verb.removeprefix("core.command.")
+    if verb not in PRUSA_CONNECT_LOCAL_CONTROL_VERBS:
+        raise HTTPException(400, f"Verb {verb!r} is not available in the controls panel")
+    _printer, client = await _prusa_connect_local_printer(printer_id, db)
+    try:
+        accepted = await asyncio.to_thread(client.send_command, verb, body.args or None)
+    except (PrusaConnectLocalError, httpx.HTTPError, ValueError) as exc:
+        raise _prusa_connect_local_http_error(exc) from exc
+    if not accepted:
+        raise HTTPException(409, f"The printer refused {verb}")
+    return {"success": True, "verb": verb}
 
 
 @router.get("/moonraker-webcams/discover")
@@ -1695,6 +1923,46 @@ async def _running_print_archive_file(printer_id: int, state) -> Path | None:
     return path if path.is_file() and str(path).endswith(".3mf") else None
 
 
+async def _running_print_thumbnail(printer_id: int) -> Path | None:
+    """Stored slicer thumbnail of the print running on a non-Bambu printer (#115).
+
+    G-code printers (Moonraker, PrusaLink, ...) have no 3MF to fetch over FTP,
+    but the archive of the running print already holds the slicer's thumbnail.
+    The archive Printbuddy bound to the running print wins; when the binding is
+    gone (restart mid-print, print started outside Printbuddy) the newest live
+    ``printing`` archive stands in. Nothing is requested from the printer.
+    """
+    from backend.app.models.archive import PrintArchive
+
+    state = printer_manager.get_status(printer_id)
+    async with database.async_session() as db:
+        archive = None
+        if state is not None:
+            from backend.app.main import running_print_archive
+
+            archive = await running_print_archive(db, printer_id, state, printing_only=True, by_name=True)
+        if archive is None or not archive.thumbnail_path:
+            archive = await db.scalar(
+                select(PrintArchive)
+                .where(
+                    PrintArchive.printer_id == printer_id,
+                    PrintArchive.status == "printing",
+                    PrintArchive.deleted_at.is_(None),
+                    PrintArchive.thumbnail_path.is_not(None),
+                )
+                .order_by(PrintArchive.started_at.desc(), PrintArchive.id.desc())
+                .limit(1)
+            )
+        thumbnail = archive.thumbnail_path if archive else None
+    if not thumbnail:
+        return None
+    base = settings.base_dir.resolve()
+    path = (base / thumbnail).resolve()
+    if not path.is_relative_to(base) or not path.is_file():
+        return None
+    return path
+
+
 @router.get("/{printer_id}/cover")
 async def get_printer_cover(
     printer_id: int,
@@ -1733,6 +2001,10 @@ async def get_printer_cover(
         raise HTTPException(404, "Printer not found")
 
     if not _should_attempt_bambu_ftp_cover(printer):
+        # Only the default view: "top" and "pick" exist in Bambu 3MF files only.
+        thumbnail = await _running_print_thumbnail(printer_id) if view in (None, "default") else None
+        if thumbnail:
+            return FileResponse(thumbnail, headers={"Cache-Control": "no-cache"})
         logger.info("Cover unavailable for non-Bambu provider %s on printer %s", printer.provider, printer_id)
         raise HTTPException(404, "3MF cover extraction is unavailable for this printer provider")
 
@@ -1871,7 +2143,10 @@ async def _produce_cover_image(
     temp_path = settings.archive_dir / "temp" / f"cover_{printer_id}_{temp_filename}"
     temp_path.parent.mkdir(parents=True, exist_ok=True)
 
-    storage = print_file_reachable_over_ftp(printer_manager.get_status(printer_id))
+    state = printer_manager.get_status(printer_id)
+    current_project_url = getattr(state, "current_project_url", None)
+    storage = print_file_reachable_over_ftp(state)
+    url_filename = probe_filename_from_url(current_project_url)
 
     # Cache check (#972): the archive-metadata flow in main.py may have already
     # downloaded this 3MF during the print-start handler. Reusing that file
@@ -1879,14 +2154,14 @@ async def _produce_cover_image(
     # socket (which produces the 425 errors that feed the retry storm).
     #
     # The dispatch's own filename is a candidate too: it is what the archive
-    # flow's probe cached the file under, and it does not always survive the
-    # trip through subtask_name (#2856).
+    # flow's probe (or TCP 6000 internal-storage download) cached the file
+    # under, and it does not always survive the trip through subtask_name (#2856).
     downloaded = False
     using_cached = False
 
     def _cached_source() -> Path | None:
         """The 3MF another flow has already published for this print, if any."""
-        for candidate_name in (*possible_filenames, storage.probe_filename):
+        for candidate_name in (*possible_filenames, storage.probe_filename, url_filename):
             if not candidate_name:
                 continue
             cached = get_cached_3mf(printer_id, candidate_name)
@@ -1927,14 +2202,12 @@ async def _produce_cover_image(
         # single connection, and it is the only way this endpoint ever recovers
         # a cover for a print the archive flow did not see start.
         max_retries = 2
-        if not storage.reachable:
-            if not storage.probe_filename:
-                _cover_404_cache.setdefault(printer_id, set()).add(cache_key)
-                raise HTTPException(
-                    404,
-                    f"The print file for '{subtask_name}' is not on storage Printbuddy can read over FTPS "
-                    f"({storage.reason}), so it has no cover to extract.",
-                )
+        # Retry logic for transient FTP failures
+        last_error = None
+        ftps_blocked = False
+        run_ftps = storage.reachable or bool(storage.probe_filename)
+
+        if not storage.reachable and storage.probe_filename:
             remote_paths = ftp_probe_paths(storage.probe_filename)
             # The dispatch's name is the authoritative one — a print whose
             # subtask_name has been normalized or truncated would otherwise be
@@ -1945,64 +2218,103 @@ async def _produce_cover_image(
             # here, so a retry storm on top of a hunch is exactly what #2780 was.
             max_retries = 0
 
-        logger.info(
-            f"Trying to download cover for '{subtask_name}' from {printer.ip_address} (trying {len(remote_paths)} paths)"
-        )
+        if run_ftps:
+            logger.info(
+                f"Trying to download cover for '{subtask_name}' from {printer.ip_address} (trying {len(remote_paths)} paths)"
+            )
 
-        # Retry logic for transient FTP failures
-        last_error = None
-
-        for attempt in range(max_retries + 1):
-            if attempt:
-                # Look again before spending another transfer. The entry check
-                # above only settles the race when the two flows do not
-                # overlap, and on a P1S at print start they overlap for
-                # minutes: a reported run had the archive flow publish the file
-                # 42 seconds into this endpoint's 2.5-minute retry sequence,
-                # and the third attempt still pulled its own 5 MB copy of it
-                # over the same socket the printer was serving the print from
-                # (#2957).
-                cached = _cached_source()
-                if cached:
-                    logger.info(
-                        "Cover picked up the 3MF another flow finished downloading (%s) — skipping retry %s",
-                        cached,
-                        attempt + 1,
+            for attempt in range(max_retries + 1):
+                if attempt:
+                    # Look again before spending another transfer. The entry check
+                    # above only settles the race when the two flows do not
+                    # overlap, and on a P1S at print start they overlap for
+                    # minutes: a reported run had the archive flow publish the file
+                    # 42 seconds into this endpoint's 2.5-minute retry sequence,
+                    # and the third attempt still pulled its own 5 MB copy of it
+                    # over the same socket the printer was serving the print from
+                    # (#2957).
+                    cached = _cached_source()
+                    if cached:
+                        logger.info(
+                            "Cover picked up the 3MF another flow finished downloading (%s) — skipping retry %s",
+                            cached,
+                            attempt + 1,
+                        )
+                        temp_path = cached
+                        downloaded = True
+                        using_cached = True
+                        break
+                if ftps_handshake_blocked(printer.ip_address):
+                    # Nothing to retry over FTPS: the printer is not completing a
+                    # TLS handshake on port 990, so no path and no attempt reaches
+                    # it (#2780). Record it and let any eligible TCP 6000 fallback
+                    # run first; if that also misses (or is ineligible, as on
+                    # explicit ftp:// jobs), preserve the 503 response below.
+                    ftps_blocked = True
+                    break
+                try:
+                    downloaded = bool(
+                        await download_file_try_paths_async(
+                            printer.ip_address,
+                            printer.access_code,
+                            remote_paths,
+                            temp_path,
+                            printer_model=printer.model,
+                        )
                     )
-                    temp_path = cached
+                    if downloaded:
+                        break
+                except Exception as e:
+                    last_error = e
+                    if attempt < max_retries:
+                        logger.warning("FTP download attempt %s failed: %s, retrying...", attempt + 1, e)
+                        await asyncio.sleep(0.5 * (attempt + 1))  # Brief backoff
+                    else:
+                        logger.error("FTP download failed after %s attempts: %s", max_retries + 1, e)
+
+        # Fallback to Bambu's local TCP port 6000 tunnel when the print file is
+        # on internal eMMC (or unknown destination after FTPS missed/failed).
+        # Explicit ftp:// jobs return empty candidates and still report FTPS errors.
+        tunnel_error: Exception | None = None
+        if not downloaded:
+            tunnel_names, tunnel_paths = internal_download_candidates(current_project_url, possible_filenames)
+            if tunnel_names or tunnel_paths:
+                tunnel_temp_filename = tunnel_names[0] if tunnel_names else Path(tunnel_paths[0]).name
+                # Short generated local name so concurrent cover views own separate
+                # staging files and long remote basenames never hit 255-byte FS limits.
+                tunnel_temp_path = settings.archive_dir / "temp" / f"cover_{printer_id}_{secrets.token_hex(8)}.3mf"
+                try:
+                    tunnel_hit = await download_internal_3mf_async(
+                        printer.ip_address,
+                        printer.access_code,
+                        tunnel_names,
+                        tunnel_temp_path,
+                        remote_paths=tunnel_paths,
+                        printer_model=printer.model,
+                        raise_on_transient=True,
+                    )
+                except Exception as e:
+                    logger.debug("Cover TCP 6000 internal 3MF lookup failed for %s: %s", tunnel_temp_filename, e)
+                    tunnel_error = e
+                    tunnel_hit = None
+                if tunnel_hit:
+                    temp_filename = Path(tunnel_hit).name or tunnel_temp_filename
+                    temp_path = tunnel_temp_path
                     downloaded = True
-                    using_cached = True
-                    break
-            if ftps_handshake_blocked(printer.ip_address):
-                # Nothing to retry: the printer is not completing a TLS
-                # handshake on port 990, so no path and no attempt reaches it
-                # (#2780). Report the real cause instead of the 404 below,
-                # which would read as "this print has no cover".
-                raise HTTPException(
-                    503,
-                    f"Printer {printer.ip_address} is not answering its file service over TLS. "
-                    "Printbuddy will try again shortly.",
-                )
-            try:
-                downloaded = await download_file_try_paths_async(
-                    printer.ip_address,
-                    printer.access_code,
-                    remote_paths,
-                    temp_path,
-                    printer_model=printer.model,
-                )
-                if downloaded:
-                    break
-            except Exception as e:
-                last_error = e
-                if attempt < max_retries:
-                    logger.warning("FTP download attempt %s failed: %s, retrying...", attempt + 1, e)
-                    await asyncio.sleep(0.5 * (attempt + 1))  # Brief backoff
-                else:
-                    logger.error("FTP download failed after %s attempts: %s", max_retries + 1, e)
+                    logger.info("Cover downloaded 3MF from internal storage over TCP 6000 (%s)", tunnel_hit)
+
+        if ftps_blocked and not downloaded:
+            raise HTTPException(
+                503,
+                f"Printer {printer.ip_address} is not answering its file service over TLS. "
+                "Printbuddy will try again shortly.",
+            )
 
         if last_error and not downloaded:
             raise HTTPException(503, f"FTP download temporarily unavailable: {last_error}")
+
+        if tunnel_error and not downloaded:
+            raise HTTPException(503, f"Printer internal storage temporarily unavailable over TCP 6000: {tunnel_error}")
 
         if not downloaded:
             # Remember this failure so subsequent requests for the same print
@@ -2175,6 +2487,32 @@ async def _load_printer_or_404(printer_id: int) -> Printer:
     return printer
 
 
+_BAMBU_STORAGE_EXTERNAL = "external"
+_BAMBU_STORAGE_INTERNAL = "internal"
+_BAMBU_INTERNAL_PREFIXES = {
+    "/": "/userdata/",
+    "/history": "/userdata/model/history/",
+    "/userdata/model/history": "/userdata/model/history/",
+    "/bbl": "/userdata/model/bbl/",
+    "/userdata/model/bbl": "/userdata/model/bbl/",
+}
+
+
+def _normalize_bambu_storage(storage: str | None) -> str | None:
+    if storage is None:
+        return None
+    normalized = storage.strip().lower()
+    if not normalized:
+        return None
+    if normalized not in {_BAMBU_STORAGE_EXTERNAL, _BAMBU_STORAGE_INTERNAL}:
+        raise HTTPException(400, f"Unsupported Bambu printer storage: {storage}")
+    return normalized
+
+
+def _is_bambu_internal_request(storage: str | None, path: str | None = None) -> bool:
+    return _normalize_bambu_storage(storage) == _BAMBU_STORAGE_INTERNAL or is_internal_storage_path(path)
+
+
 @router.get("/{printer_id}/files")
 async def list_printer_files(
     printer_id: int,
@@ -2189,7 +2527,37 @@ async def list_printer_files(
     provider_client = _provider_for_printer(printer)
     if provider_client is not None:
         provider_files = await asyncio.to_thread(provider_client.list_files, path, storage=storage)
-        files = [_normalize_provider_file_entry(f) for f in provider_files]
+        files: list[dict[str, Any]] = [_normalize_provider_file_entry(f) for f in provider_files]
+    elif _normalize_bambu_storage(storage) == _BAMBU_STORAGE_INTERNAL:
+        if not supports_tunnel_media(printer.model):
+            raise HTTPException(400, "This printer model does not support internal storage browsing")
+        normalized_path = "/" if path in ("", "/") else path.rstrip("/")
+        prefix = _BAMBU_INTERNAL_PREFIXES.get(normalized_path)
+        if prefix is None:
+            raise HTTPException(400, f"Unsupported internal storage path: {path}")
+        tunnel_listing = await list_internal_models_async(
+            printer.ip_address,
+            printer.access_code,
+            printer_model=printer.model,
+        )
+        files = []
+        for item in tunnel_listing.files:
+            if not item.path.startswith(prefix):
+                continue
+            entry: dict[str, Any] = {
+                "name": item.name,
+                "is_directory": False,
+                "size": item.size,
+                "path": item.path,
+            }
+            if item.mtime is not None:
+                try:
+                    entry["mtime"] = datetime.fromtimestamp(item.mtime, tz=timezone.utc).isoformat()
+                except (OverflowError, OSError, ValueError):
+                    pass
+            files.append(entry)
+        if not tunnel_listing.available:
+            warnings.append("listing_timed_out" if tunnel_listing.timed_out else "printer_unavailable")
     else:
         listing = await list_files_result_async(
             printer.ip_address,
@@ -2198,7 +2566,7 @@ async def list_printer_files(
             printer_model=printer.model,
         )
         files = listing.files
-        if not listing.available:
+        if not (listing.available or listing.missing):
             # Slow is not gone: a large folder on a slow card can outlast the wait (TO-C13).
             warnings.append("listing_timed_out" if listing.timed_out else "printer_unavailable")
         # Add full path to each file
@@ -2231,7 +2599,10 @@ async def upload_printer_file(
     if not printer:
         raise HTTPException(404, "Printer not found")
 
+    provider_client = _provider_for_printer(printer)
     remote_path = _safe_remote_upload_path(path, file.filename or "upload.gcode")
+    if provider_client is None and (_is_bambu_internal_request(storage, path) or is_internal_storage_path(remote_path)):
+        raise HTTPException(400, "Internal printer storage is read-only")
     suffix = Path(remote_path).suffix or ".gcode"
     with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
         tmp_path = Path(tmp.name)
@@ -2239,7 +2610,6 @@ async def upload_printer_file(
             tmp.write(chunk)
 
     try:
-        provider_client = _provider_for_printer(printer)
         reconciled = False
         expected_size = tmp_path.stat().st_size
         if provider_client is not None:
@@ -2493,6 +2863,11 @@ async def start_printer_file(
             start_options["ams_mapping"] = ams_mapping
         success = await asyncio.to_thread(provider_client.start_print, path, **start_options)
     else:
+        if _is_bambu_internal_request(storage, path):
+            raise HTTPException(
+                400,
+                "Direct printing from internal storage is not supported yet; use Add to Queue instead.",
+            )
         success = printer_manager.start_print(printer_id, path)
 
     if not success:
@@ -2602,6 +2977,35 @@ async def _download_printer_file_bytes(printer, path: str) -> bytes:
         if provider_data is None:
             raise HTTPException(404, f"File not found: {path}")
         return provider_data
+
+    if is_internal_storage_path(path):
+        safe_path = sanitize_internal_path(path)
+        if not safe_path or not supports_tunnel_media(printer.model):
+            raise HTTPException(404, f"File not found: {path}")
+
+        async def fetch_internal() -> bytes:
+            with tempfile.TemporaryDirectory(prefix="printbuddy-tunnel-") as tmp_dir:
+                local_path = Path(tmp_dir) / "model.3mf"
+                try:
+                    tunnel_hit = await download_internal_3mf_async(
+                        printer.ip_address,
+                        printer.access_code,
+                        [Path(safe_path).name],
+                        local_path,
+                        remote_paths=[safe_path],
+                        printer_model=printer.model,
+                        timeout=min(float(MAX_PRINTER_ZIP_PREPARE_SECONDS), 600.0),
+                        raise_on_transient=True,
+                    )
+                except TunnelTransientError as exc:
+                    if "timed out" in str(exc).lower():
+                        raise HTTPException(504, f"Downloading {path} from the printer timed out") from exc
+                    raise HTTPException(502, f"Could not download {path} from the printer") from exc
+                if not tunnel_hit or not local_path.is_file():
+                    raise HTTPException(404, f"File not found: {path}")
+                return await asyncio.to_thread(local_path.read_bytes)
+
+        return await printer_file_cache.get(printer.id, safe_path, fetch_internal)
 
     async def fetch() -> bytes:
         try:
@@ -3038,6 +3442,9 @@ async def delete_printer_file(
             raise HTTPException(500, f"Failed to delete file: {path}")
         return {"status": "deleted", "path": path}
 
+    if _is_bambu_internal_request(storage, path):
+        raise HTTPException(400, "Internal printer storage is read-only")
+
     from backend.app.services.bambu_ftp import DeleteResult
 
     result = await delete_file_async(printer.ip_address, printer.access_code, path, printer_model=printer.model)
@@ -3079,9 +3486,47 @@ async def get_printer_storage(
                 "storages": storages,
             }
 
-    storage_info = await get_storage_info_async(printer.ip_address, printer.access_code, printer_model=printer.model)
+    if provider_client is None and supports_tunnel_media(printer.model):
+        storage_info, tunnel_cap = await asyncio.gather(
+            get_storage_info_async(printer.ip_address, printer.access_code, printer_model=printer.model),
+            probe_tunnel_capability_async(printer.ip_address, printer.access_code, printer_model=printer.model),
+        )
+    else:
+        storage_info = await get_storage_info_async(
+            printer.ip_address, printer.access_code, printer_model=printer.model
+        )
+        tunnel_cap = None
 
-    return storage_info or {"used_bytes": None, "free_bytes": None}
+    storage_response: dict[str, Any] = dict(storage_info) if storage_info else {"used_bytes": None, "free_bytes": None}
+    if (
+        tunnel_cap is not None
+        and tunnel_cap.supported
+        and tunnel_cap.has_internal_storage
+        and tunnel_cap.allow_internal_model_download is True
+    ):
+        storage_response["storages"] = [
+            {
+                "id": _BAMBU_STORAGE_EXTERNAL,
+                "type": _BAMBU_STORAGE_EXTERNAL,
+                "name": "External (USB/SD)",
+                "path": "/",
+                "available": True,
+                "read_only": False,
+                "used_bytes": storage_response.get("used_bytes"),
+                "free_bytes": storage_response.get("free_bytes"),
+            },
+            {
+                "id": _BAMBU_STORAGE_INTERNAL,
+                "type": _BAMBU_STORAGE_INTERNAL,
+                "name": "Internal (eMMC)",
+                "path": "/",
+                "available": True,
+                "read_only": True,
+                "used_bytes": None,
+                "free_bytes": None,
+            },
+        ]
+    return storage_response
 
 
 # ============================================
@@ -3473,8 +3918,8 @@ def _slot_preset_key(ams_id: int, tray_id: int) -> int:
     # the unit itself. Regular AMS and external (255) use ams_id*4+tray_id.
     if 128 <= ams_id <= 135:
         return ams_id
-    # The H3C's AMS 3H (unit 32) is keyed by Studio's 28 + slot.
-    if ams_id == AMS3H_UNIT_ID:
+    # A rack AMS (the H3C's AMS 3H 32, the P3C's AMS 3P 33) is keyed by Studio's 28 / 37 + slot.
+    if ams_id in RACK_UNIT_ID_SET:
         return h3c_global_tray(ams_id, tray_id) or ams_id * 4 + tray_id
     return ams_id * 4 + tray_id
 
@@ -5791,8 +6236,8 @@ async def _apply_pa_after_refresh(printer_id: int, ams_id: int, slot_id: int):
 # a2l-am-unit-16. An AMS-HT holds one tray, numbered by its unit id 128-135, as
 # the printer's tray_now reports it. All are valid alongside the regular 0-15.
 _LOAD_TRAY_ID_ERROR = (
-    "tray_id must be 0..15 (AMS slot), 24..27 (A2L AMS-Lite), 28..36 (H3C AMS 3H), 128..135 (AMS-HT), "
-    "254 (external / Ext-L), or 255 (Ext-R)"
+    "tray_id must be 0..15 (AMS slot), 24..27 (A2L AMS-Lite), 28..36 (H3C AMS 3H), 37..43 (P3C AMS 3P), "
+    "128..135 (AMS-HT), 254 (external / Ext-L), or 255 (Ext-R)"
 )
 
 
@@ -5801,10 +6246,30 @@ def _is_valid_load_tray_id(tray_id: int) -> bool:
     return (
         tray_id in range(16)
         or tray_id in range(24, 28)
-        or tray_id in range(28, 37)  # H3C AMS 3H
+        or is_rack_tray_id(tray_id)  # H3C AMS 3H 28-36, P3C AMS 3P 37-43
         or tray_id in range(128, 136)
         or tray_id in (254, 255)
     )
+
+
+_RACK_PRINTER_NAMES = {AmsType.ZMULTI_A: "H3C", AmsType.ZMULTI_B: "P3C"}
+
+
+def _rack_slot_of_printer(tray_id: int | None, model: str | None) -> tuple[int, int] | None:
+    """``(ams_id, slot)`` of a rack AMS slot id on a printer that has that unit, else None.
+
+    A rack AMS slot id (the AMS 3H's 28-36, the AMS 3P's 37-43) names nothing on
+    any other printer, which is refused rather than sent as a command.
+    """
+    if tray_id is None or not is_rack_tray_id(tray_id):
+        return None
+    key = h3c_slot_key(tray_id)
+    own_ams = model_rack_ams(model)
+    if key is None or own_ams is None or RACK_UNIT_IDS[own_ams] != key[0]:
+        unit = unit_label(key[0]) if key is not None else "rack AMS"
+        owner = _RACK_PRINTER_NAMES.get(unit_ams_type(key[0])) if key is not None else None
+        raise HTTPException(400, f"tray_id {tray_id} names an {unit} slot, which only an {owner or 'H3C / P3C'} has")
+    return key
 
 
 @router.post("/{printer_id}/ams/load")
@@ -5846,23 +6311,24 @@ async def ams_load(
     if not printer:
         raise HTTPException(404, "Printer not found")
 
-    # 28-36 are AMS 3H slots, and only an H3C has one.
-    ams3h_slot = h3c_slot_key(tray_id) if has_ams3h(printer.model) and tray_id in range(28, 37) else None
-    if tray_id in range(28, 37) and ams3h_slot is None:
-        raise HTTPException(400, "tray_id 28..36 names an AMS 3H slot, which only an H3C has")
+    # 28-36 are AMS 3H slots (an H3C), 37-43 AMS 3P slots (a P3C).
+    rack_slot = _rack_slot_of_printer(tray_id, printer.model)
+    rack_name = unit_label(rack_slot[0]) if rack_slot is not None else ""
 
     client = printer_manager.get_client(printer_id)
     if not client:
         raise HTTPException(400, "Printer not connected")
 
-    # An AMS 3H slot has nothing to feed until the AMS has pulled its filament
-    # in at the inlet; Studio offers no Load before that.
-    if ams3h_slot is not None and not client.rack_tray_has_filament(tray_id):
-        raise HTTPException(
-            409,
-            f"AMS 3H slot {ams3h_slot[1] + 1} has no filament. Push the filament into the slot's inlet "
-            "until the AMS pulls it in, then load it.",
+    # A rack AMS slot has nothing to feed until it reports a filament: the AMS
+    # 3H once it has pulled the filament in at the inlet, the AMS 3P once a
+    # spool is set for the slot. Studio offers no Load before that.
+    if rack_slot is not None and not client.rack_tray_has_filament(tray_id):
+        hint = (
+            "Push the filament into the slot's inlet until the AMS pulls it in, then load it."
+            if rack_name == "AMS 3H"
+            else "Put a spool in the slot and set its filament, then load it."
         )
+        raise HTTPException(409, f"{rack_name} slot {rack_slot[1] + 1} has no filament. {hint}")
 
     success = await run_client_call(client, client.ams_load_filament, tray_id, extruder_id=extruder_id)
     if not success:
@@ -5881,8 +6347,8 @@ async def ams_load(
 
     if getattr(client, "is_qidi_box", lambda: False)() is True and tray_id in range(16):
         target = f"QIDI Box slot {tray_id // 4 + 1}{'ABCD'[tray_id % 4]}"
-    elif ams3h_slot is not None:
-        target = f"AMS 3H slot {ams3h_slot[1] + 1}"
+    elif rack_slot is not None:
+        target = f"{rack_name} slot {rack_slot[1] + 1}"
     elif tray_id == 254:
         target = "external spool"
     elif tray_id == 255:
@@ -5921,6 +6387,9 @@ async def ams_unload(
     if not printer:
         raise HTTPException(404, "Printer not found")
 
+    # A rack AMS slot id (AMS 3H 28-36, AMS 3P 37-43) names nothing on another printer.
+    _rack_slot_of_printer(tray_id, printer.model)
+
     client = printer_manager.get_client(printer_id)
     if not client:
         raise HTTPException(400, "Printer not connected")
@@ -5955,11 +6424,13 @@ async def ams_unload(
     if tray_id is not None and provider in {"klipper", "mainsail", "fluidd"}:
         target = f"CFS T{tray_id // 4 + 1} slot {tray_id % 4 + 1}"
         return {"success": True, "message": f"Unloading filament from {target}"}
-    if has_ams3h(printer.model):
-        # The AMS 3H can't rewind: the printer retracts, the rest is pulled by hand.
+    rack_ams = model_rack_ams(printer.model)
+    if rack_ams is not None:
+        # Neither rack AMS can rewind: the printer retracts, the rest is pulled by hand.
+        rack_name = unit_label(RACK_UNIT_IDS[rack_ams], rack_ams)
         return {
             "success": True,
-            "message": "Unloading filament. The AMS 3H can't rewind: pull the filament out of the slot by hand.",
+            "message": f"Unloading filament. The {rack_name} can't rewind: pull the filament out of the slot by hand.",
         }
     return {"success": True, "message": "Unloading filament"}
 

@@ -1,5 +1,5 @@
 import { useQuery, useQueries, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Loader2, Plus, Plug, AlertTriangle, RotateCcw, Bell, Download, RefreshCw, ExternalLink, Globe, Droplets, Thermometer, FileText, Edit2, Pencil, Send, CheckCircle, XCircle, History, Trash2, Zap, TrendingUp, Calendar, DollarSign, Power, PowerOff, Key, Copy, Database, X, Shield, Printer, Cylinder, Wifi, Home, Video, Users, Lock, Unlock, ChevronDown, Save, Mail, Flame, Layers, ListOrdered, Code, Search, Settings as SettingsIcon, ScanEye, Cog, QrCode, Workflow, UploadCloud, MonitorPlay, Info } from 'lucide-react';
+import { Loader2, Plus, Plug, AlertTriangle, RotateCcw, Bell, Download, RefreshCw, ExternalLink, Globe, Droplets, Thermometer, FileText, Edit2, Pencil, Send, CheckCircle, XCircle, History, Trash2, Zap, TrendingUp, Calendar, DollarSign, Power, PowerOff, Key, Copy, Database, X, Shield, Printer, Cylinder, Wifi, Home, Video, Users, Lock, Unlock, ChevronDown, Save, Mail, Flame, Layers, ListOrdered, Code, Search, Settings as SettingsIcon, ScanEye, Cog, QrCode, Workflow, UploadCloud, MonitorPlay, Info, SlidersHorizontal } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../api/client';
@@ -18,7 +18,7 @@ import {
 import { describeHASensorReading, iconForHASensor } from '../utils/haSensorDisplay';
 import { SECRET_PLACEHOLDER, secretsToReenter, selectPlaceholderOnFocus } from '../utils/secrets';
 import { PreheatFilamentTargetsEditor } from '../components/PreheatFilamentTargetsEditor';
-import type { Printer as PrinterInfo, APIKey, AppSettings, AppSettingsUpdate, PrinterHASensor, LocationHASensor, LocationHASensorReading, SmartPlug, SmartPlugStatus, NotificationProvider, NotificationTemplate, UpdateStatus, SelfUpdateJob, GitHubBackupStatus, CloudAuthStatus, UserCreate, UserUpdate, UserResponse, StorageUsageResponse, CalibrationMode } from '../api/client';
+import type { Printer as PrinterInfo, APIKey, AppSettings, AppSettingsUpdate, PrinterHASensor, PrinterHASelect, LocationHASensor, LocationHASensorReading, SmartPlug, SmartPlugStatus, NotificationProvider, NotificationTemplate, UpdateStatus, SelfUpdateJob, GitHubBackupStatus, CloudAuthStatus, UserCreate, UserUpdate, UserResponse, StorageUsageResponse, CalibrationMode } from '../api/client';
 import { Card, CardContent, CardDensityProvider, CardHeader } from '../components/Card';
 import { SlicerPipelinesPanel } from '../components/SlicerPipelinesPanel';
 import { MobilePairingQR } from '../components/MobilePairingQR';
@@ -31,6 +31,7 @@ import { Button } from '../components/Button';
 import { SmartPlugCard } from '../components/SmartPlugCard';
 import { AddSmartPlugModal } from '../components/AddSmartPlugModal';
 import { HASensorModal } from '../components/HASensorModal';
+import { HASelectModal } from '../components/HASelectModal';
 import { LocationHASensorModal } from '../components/LocationHASensorModal';
 import { LocationSensorOptionsModal } from '../components/LocationSensorOptionsModal';
 import { NotificationProviderCard } from '../components/NotificationProviderCard';
@@ -55,6 +56,7 @@ import { PrinterAccessSettings } from '../components/PrinterAccessSettings';
 import { TwoFactorSettings } from '../components/TwoFactorSettings';
 import { AdminDisableTwoFactor } from '../components/AdminDisableTwoFactor';
 import { cameraTestSuccessMessage } from '../utils/cameraTestMessage';
+import { supportsNozzleOffsetCali } from '../utils/printerModel';
 import { OIDCProviderSettings } from '../components/OIDCProviderSettings';
 import { SecurityStatusCard } from '../components/SecurityStatusCard';
 import { APIBrowser } from '../components/APIBrowser';
@@ -112,6 +114,7 @@ registerSettingsSearch({ labelKey: 'settings.fileManager', tab: 'general', keywo
 registerSettingsSearch({ labelKey: 'settings.updates', tab: 'general', keywords: 'updates version firmware beta check', anchor: 'card-updates' });
 registerSettingsSearch({ labelKey: 'settings.dataManagement', tab: 'general', keywords: 'data reset clear logs notifications preferences', anchor: 'card-data' });
 registerSettingsSearch({ labelKey: 'settings.smartPlugs', tab: 'plugs', keywords: 'smart plug energy power automation tapo kasa tplink shelly', anchor: 'card-plugs' });
+registerSettingsSearch({ labelKey: 'haSelects.sectionTitle', tab: 'plugs', keywords: 'home assistant select input_select dropdown option camera lens printer', anchor: 'card-ha-selects' });
 registerSettingsSearch({ labelKey: 'haSensors.sectionTitle', tab: 'sensors', keywords: 'home assistant sensor printer temperature humidity alert notify block print', anchor: 'card-ha-sensors' });
 registerSettingsSearch({ labelKey: 'locationHaSensors.sectionTitle', tab: 'sensors', keywords: 'home assistant sensor location storage box temperature humidity battery alert notify', anchor: 'card-location-sensors' });
 registerSettingsSearch({ labelKey: 'settings.providers', tab: 'notifications', keywords: 'telegram discord email notification providers webhook', anchor: 'card-providers' });
@@ -318,6 +321,8 @@ export function SettingsPage() {
   const [editingPlug, setEditingPlug] = useState<SmartPlug | null>(null);
   const [showHASensorModal, setShowHASensorModal] = useState(false);
   const [editingHASensor, setEditingHASensor] = useState<PrinterHASensor | null>(null);
+  const [showHASelectModal, setShowHASelectModal] = useState(false);
+  const [editingHASelect, setEditingHASelect] = useState<PrinterHASelect | null>(null);
   const [showLocationHASensorModal, setShowLocationHASensorModal] = useState(false);
   const [editingLocationHASensor, setEditingLocationHASensor] = useState<LocationHASensor | null>(null);
   const [showLocationSensorOptionsModal, setShowLocationSensorOptionsModal] = useState(false);
@@ -649,6 +654,18 @@ export function SettingsPage() {
   const { data: haSensors } = useQuery({
     queryKey: ['haSensors'],
     queryFn: () => api.getHASensors(),
+  });
+
+  const {
+    data: haSelects,
+    isLoading: haSelectsLoading,
+    isError: haSelectsError,
+    error: haSelectsErrorObj,
+    refetch: refetchHASelects,
+  } = useQuery({
+    queryKey: ['haSelects'],
+    queryFn: () => api.getHASelects(),
+    enabled: activeTab === 'plugs' && hasPermission('smart_plugs:read'),
   });
 
   // Not polled — this is the sensor list (for the badge count and the
@@ -1265,7 +1282,8 @@ export function SettingsPage() {
       // admin may change it, and the detected value is saved like an edit.
       const settingsWithExternalUrl = {
         ...settings,
-        external_url: settings.external_url || (isAdmin ? window.location.origin : settings.external_url),
+        external_url:
+          settings.external_url || (isAdmin && !settings.external_url_from_env ? window.location.origin : settings.external_url),
       };
       // The baseline is the raw server row, not this adjusted copy: a detected
       // external_url has to read as a local change so it still gets persisted.
@@ -1343,15 +1361,27 @@ export function SettingsPage() {
     },
   });
 
+  const [pendingWallclockTimestamps, setPendingWallclockTimestamps] = useState<Record<number, boolean>>({});
+
   const updatePrinterMutation = useMutation({
-    mutationFn: ({ id, data }: { id: number; data: Partial<{ external_camera_url: string | null; external_camera_type: string | null; external_camera_enabled: boolean; external_camera_snapshot_url: string | null; camera_rotation: number; camera_light_auto: boolean }> }) =>
+    mutationFn: ({ id, data }: { id: number; data: Partial<{ external_camera_url: string | null; external_camera_type: string | null; external_camera_enabled: boolean; external_camera_snapshot_url: string | null; external_camera_use_wallclock_timestamps: boolean; camera_rotation: number; camera_light_auto: boolean }> }) =>
       api.updatePrinter(id, data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['printers'] });
       showToast(t('settings.toast.cameraSettingsSaved'), 'success');
+      return queryClient.invalidateQueries({ queryKey: ['printers'] });
     },
     onError: (error: Error) => {
       showToast(`Failed to update printer: ${error.message}`, 'error');
+    },
+    onSettled: (_data, _error, variables) => {
+      if (variables.data.external_camera_use_wallclock_timestamps !== undefined) {
+        setPendingWallclockTimestamps((prev) => {
+          if (!(variables.id in prev)) return prev;
+          const next = { ...prev };
+          delete next[variables.id];
+          return next;
+        });
+      }
     },
   });
 
@@ -1836,12 +1866,17 @@ export function SettingsPage() {
     }, 800);
   };
 
-  const handleUpdatePrinterCamera = (printerId: number, updates: { type?: string; enabled?: boolean; rotation?: number; lightAuto?: boolean }) => {
-    const data: Partial<{ external_camera_type: string | null; external_camera_enabled: boolean; camera_rotation: number; camera_light_auto: boolean }> = {};
+  const handleUpdatePrinterCamera = (printerId: number, updates: { type?: string; enabled?: boolean; rotation?: number; lightAuto?: boolean; useWallclockTimestamps?: boolean }) => {
+    const data: Partial<{ external_camera_type: string | null; external_camera_enabled: boolean; external_camera_use_wallclock_timestamps: boolean; camera_rotation: number; camera_light_auto: boolean }> = {};
     if (updates.type !== undefined) data.external_camera_type = updates.type || null;
     if (updates.enabled !== undefined) data.external_camera_enabled = updates.enabled;
     if (updates.rotation !== undefined) data.camera_rotation = updates.rotation;
     if (updates.lightAuto !== undefined) data.camera_light_auto = updates.lightAuto;
+    const { useWallclockTimestamps } = updates;
+    if (useWallclockTimestamps !== undefined) {
+      data.external_camera_use_wallclock_timestamps = useWallclockTimestamps;
+      setPendingWallclockTimestamps((prev) => ({ ...prev, [printerId]: useWallclockTimestamps }));
+    }
     updatePrinterMutation.mutate({ id: printerId, data });
   };
 
@@ -3283,17 +3318,30 @@ export function SettingsPage() {
               <div>
                 <label className="block text-sm text-bambu-gray mb-1">
                   {t('settings.printbuddyUrl')}
+                  {localSettings.external_url_from_env && (
+                    <span className="ml-2 text-xs text-bambu-green">
+                      {t('settings.environmentManagedLabel')}
+                    </span>
+                  )}
                 </label>
-                <input
-                  type="text"
-                  value={localSettings.external_url ?? ''}
-                  onChange={(e) => updateSetting('external_url', e.target.value)}
-                  placeholder="http://192.168.1.100:8000"
-                  disabled={!isAdmin}
-                  title={!isAdmin ? t('settings.adminOnlySetting') : undefined}
-                  className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none disabled:opacity-50"
-                />
+                <div className="relative">
+                  <input
+                    type="text"
+                    value={localSettings.external_url ?? ''}
+                    onChange={(e) => updateSetting('external_url', e.target.value)}
+                    placeholder="http://192.168.1.100:8000"
+                    disabled={!isAdmin || localSettings.external_url_from_env}
+                    title={!isAdmin ? t('settings.adminOnlySetting') : undefined}
+                    className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none disabled:opacity-50"
+                  />
+                  {localSettings.external_url_from_env && (
+                    <Lock className="absolute right-3 top-2.5 w-4 h-4 text-bambu-gray" />
+                  )}
+                </div>
                 {!isAdmin && <p className="text-xs text-bambu-gray mt-1">{t('settings.adminOnlySetting')}</p>}
+                {localSettings.external_url_from_env && (
+                  <p className="text-xs text-bambu-gray mt-1">{t('settings.externalUrlFromEnvReadOnly')}</p>
+                )}
                 <p className="text-xs text-bambu-gray mt-1">
                   {t('settings.externalUrlHint')}
                 </p>
@@ -4187,6 +4235,109 @@ export function SettingsPage() {
               </CardContent>
             </Card>
           )}
+
+          <div id="card-ha-selects" className="mt-8">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-lg font-semibold text-white flex items-center gap-2">
+                <SlidersHorizontal className="w-5 h-5 text-bambu-green" />
+                {t('haSelects.sectionTitle')}
+              </h2>
+              <Button
+                className="whitespace-nowrap"
+                disabled={!printers?.length || !hasPermission('smart_plugs:create')}
+                onClick={() => {
+                  setEditingHASelect(null);
+                  setShowHASelectModal(true);
+                }}
+              >
+                <Plus className="w-4 h-4" />
+                {t('haSelects.add')}
+              </Button>
+            </div>
+
+            {haSelectsLoading ? (
+              <div className="flex justify-center py-8">
+                <Loader2 className="w-6 h-6 text-bambu-green animate-spin" />
+              </div>
+            ) : haSelectsError ? (
+              <Card>
+                <CardContent className="py-6">
+                  <div className="flex flex-col items-center text-center gap-3 text-bambu-gray">
+                    <AlertTriangle className="w-8 h-8 text-red-400" />
+                    <p className="text-sm text-red-400">
+                      {(haSelectsErrorObj as Error)?.message || t('haSelects.loadError')}
+                    </p>
+                    <Button size="sm" variant="secondary" onClick={() => refetchHASelects()}>
+                      {t('common.retry')}
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
+            ) : haSelects && haSelects.length > 0 ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {haSelects.map((item) => {
+                  const printer = printers?.find((p) => p.id === item.printer_id);
+                  return (
+                    <Card key={item.id}>
+                      <CardContent className="py-4">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="text-white font-medium truncate">{item.name}</div>
+                            <div className="text-xs text-bambu-gray truncate">{item.entity_id}</div>
+                            <div className="text-xs text-bambu-gray mt-1">
+                              {printer?.name ?? t('haSelects.unknownPrinter')}
+                            </div>
+                          </div>
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            disabled={!hasPermission('smart_plugs:update') && !hasPermission('smart_plugs:delete')}
+                            onClick={() => {
+                              setEditingHASelect(item);
+                              setShowHASelectModal(true);
+                            }}
+                          >
+                            {t('common.edit')}
+                          </Button>
+                        </div>
+                        <div className="flex flex-wrap gap-1 mt-3">
+                          {item.last_state && (
+                            <span className="px-2 py-0.5 text-xs rounded bg-bambu-green/15 text-bambu-green">
+                              {item.last_state}
+                            </span>
+                          )}
+                          {item.last_options && (
+                            <span className="px-2 py-0.5 text-xs rounded bg-bambu-dark-tertiary text-bambu-gray">
+                              {t('haSelects.optionCount', { count: item.last_options.length })}
+                            </span>
+                          )}
+                          {item.show_in_camera_view && (
+                            <span className="px-2 py-0.5 text-xs rounded bg-blue-100 dark:bg-blue-500/20 text-blue-700 dark:text-blue-400">
+                              {t('haSelects.badgeCamera')}
+                            </span>
+                          )}
+                          {!item.show_on_printer_card && (
+                            <span className="px-2 py-0.5 text-xs rounded bg-bambu-dark-tertiary text-bambu-gray">
+                              {t('haSelects.badgeHidden')}
+                            </span>
+                          )}
+                        </div>
+                      </CardContent>
+                    </Card>
+                  );
+                })}
+              </div>
+            ) : (
+              <Card>
+                <CardContent className="py-8">
+                  <div className="text-center text-bambu-gray">
+                    <SlidersHorizontal className="w-12 h-12 mx-auto mb-3 opacity-30" />
+                    <p className="text-sm">{t('haSelects.empty')}</p>
+                  </div>
+                </CardContent>
+              </Card>
+            )}
+          </div>
         </div>
       )}
 
@@ -5020,6 +5171,30 @@ export function SettingsPage() {
                                 </div>
                               </div>
                             )}
+                            {printer.external_camera_type === 'rtsp' && (
+                              <div className="flex items-center gap-2 pt-1 text-xs text-bambu-gray">
+                                <label
+                                  className={`flex items-center gap-2 ${pendingWallclockTimestamps[printer.id] !== undefined ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={pendingWallclockTimestamps[printer.id] ?? Boolean(printer.external_camera_use_wallclock_timestamps)}
+                                    disabled={pendingWallclockTimestamps[printer.id] !== undefined}
+                                    onChange={(e) => handleUpdatePrinterCamera(printer.id, { useWallclockTimestamps: e.target.checked })}
+                                    className="w-3.5 h-3.5 rounded border-bambu-dark-tertiary bg-bambu-dark-secondary accent-bambu-green disabled:cursor-not-allowed"
+                                  />
+                                  <span>{t('settings.cameraUseWallclockTimestamps', 'Use wallclock as timestamps')}</span>
+                                </label>
+                                <button
+                                  type="button"
+                                  title={t('settings.cameraUseWallclockTimestampsHelp')}
+                                  aria-label={t('settings.cameraUseWallclockTimestampsHelp')}
+                                  className="inline-flex items-center cursor-help text-bambu-gray hover:text-white focus:outline-none focus-visible:ring-1 focus-visible:ring-bambu-green rounded"
+                                >
+                                  <Info className="w-3 h-3" aria-hidden="true" />
+                                </button>
+                              </div>
+                            )}
                           </div>
                             )}
                           </div>
@@ -5633,10 +5808,10 @@ export function SettingsPage() {
                 { key: 'default_vibration_cali' as const, label: t('settings.defaultVibrationCali', 'Vibration Calibration'), desc: t('settings.defaultVibrationCaliDesc', 'Reduce ringing artifacts'), fallback: true, dualNozzleOnly: false, tristate: false },
                 { key: 'default_layer_inspect' as const, label: t('settings.defaultLayerInspect', 'First Layer Inspection'), desc: t('settings.defaultLayerInspectDesc', 'AI inspection of first layer'), fallback: false, dualNozzleOnly: false, tristate: false },
                 { key: 'default_timelapse' as const, label: t('settings.defaultTimelapse', 'Timelapse'), desc: t('settings.defaultTimelapseDesc', 'Record Bambu printer-side timelapse video'), fallback: false, dualNozzleOnly: false, tristate: false },
-                { key: 'default_nozzle_offset_cali' as const, label: t('settings.defaultNozzleOffsetCali', 'Nozzle Offset Calibration'), desc: t('settings.defaultNozzleOffsetCaliDesc', 'Calibrate nozzle offsets between extruders'), fallback: true, dualNozzleOnly: true, tristate: true },
+                { key: 'default_nozzle_offset_cali' as const, label: t('settings.defaultNozzleOffsetCali', 'Nozzle Offset Calibration'), desc: t('settings.defaultNozzleOffsetCaliDesc', 'Calibrate the offsets between hotends'), fallback: true, dualNozzleOnly: true, tristate: true },
                 { key: 'default_confirm_outcome' as const, label: t('settings.defaultConfirmOutcome', 'Ask for Outcome'), desc: t('settings.defaultConfirmOutcomeDesc', 'Ask whether the print came out well after it completes'), fallback: false, dualNozzleOnly: false, tristate: false },
               ]
-              .filter(({ dualNozzleOnly }) => !dualNozzleOnly || (printers || []).some(p => p.nozzle_count === 2))
+              .filter(({ dualNozzleOnly }) => !dualNozzleOnly || (printers || []).some(p => supportsNozzleOffsetCali(p.model, p.nozzle_count)))
               .map(({ key, label, desc, fallback, tristate }) => (
                 <div key={key} className="flex items-center justify-between rounded-lg border border-bambu-dark-tertiary/70 bg-bambu-dark/35 px-3 py-2">
                   <div className="flex-1 mr-4">
@@ -7110,6 +7285,17 @@ export function SettingsPage() {
           onClose={() => {
             setShowHASensorModal(false);
             setEditingHASensor(null);
+          }}
+        />
+      )}
+
+      {showHASelectModal && (
+        <HASelectModal
+          select={editingHASelect}
+          printers={printers ?? []}
+          onClose={() => {
+            setShowHASelectModal(false);
+            setEditingHASelect(null);
           }}
         />
       )}

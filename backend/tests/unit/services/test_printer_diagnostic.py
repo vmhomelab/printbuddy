@@ -91,6 +91,7 @@ class _Env:
         report_messages_since_connect: int | None = 5,
         connect_error: str | None = None,
         file_found: str | None = None,
+        internal_file_found: str | None = None,
     ):
         self.ports = ports or _port_probe()
         # What the FTPS probe reports: "ok", "closed" or "no_tls" (#2780).
@@ -122,6 +123,8 @@ class _Env:
         # socket timeout.
         self.file_found = file_found
         self.find_remote_file = AsyncMock(return_value=file_found)
+        self.internal_file_found = internal_file_found
+        self.find_internal_3mf = AsyncMock(return_value=internal_file_found)
         self._stack = ExitStack()
 
     def __enter__(self):
@@ -154,6 +157,7 @@ class _Env:
         )
         self._stack.enter_context(patch(f"{MOD}.printer_manager", manager))
         self._stack.enter_context(patch(f"{MOD}.find_remote_file_async", new=self.find_remote_file))
+        self._stack.enter_context(patch(f"{MOD}.find_internal_3mf_async", new=self.find_internal_3mf))
         return self
 
     def __exit__(self, *exc):
@@ -729,6 +733,25 @@ class TestExternalStorageCheck:
             result = await run_connection_diagnostic("192.168.1.50", printer=_printer(model="H2D"))
         assert _statuses(result)["external_storage"] == "pass"
 
+    async def test_the_internal_storage_warning_yields_to_tcp6000_download_support(self):
+        """Firmware advertising allow_internal_model_download over TCP 6000 (e.g. H3C)
+        lets Printbuddy fetch the 3MF directly from internal eMMC even when FTPS
+        does not mirror it."""
+        state = _state(
+            store_to_sdcard=True,
+            sdcard=True,
+            sdcard_reported=True,
+            last_project_url="brtc://emmc/S3_super_slim.gcode.3mf",
+        )
+        with _Env(
+            state=state,
+            file_found=None,
+            internal_file_found="/userdata/model/history/S3_super_slim.gcode.3mf",
+        ) as env:
+            result = await run_connection_diagnostic("192.168.1.50", printer=_printer(model="H3C"))
+        assert _statuses(result)["external_storage"] == "pass"
+        env.find_internal_3mf.assert_awaited_once()
+
     async def test_the_file_being_there_outranks_the_toggle(self):
         """Same printer with the toggle off. The check exists to say whether
         Printbuddy can read the print file, and the probe just proved it can --
@@ -758,7 +781,21 @@ class TestExternalStorageCheck:
         with _Env(state=state, ftps="no_tls") as env:
             result = await run_connection_diagnostic("192.168.1.50", printer=_printer(model="H2C"))
         env.find_remote_file.assert_not_awaited()
+        env.find_internal_3mf.assert_awaited_once()
         assert _statuses(result)["external_storage"] == "warn"
+
+    async def test_tcp6000_probe_still_passes_external_storage_when_ftps_is_down(self):
+        state = _state(
+            store_to_sdcard=True,
+            sdcard=True,
+            sdcard_reported=True,
+            last_project_url="brtc://emmc/Benchy.gcode.3mf",
+        )
+        with _Env(state=state, ftps="no_tls", internal_file_found="/userdata/model/history/Benchy.gcode.3mf") as env:
+            result = await run_connection_diagnostic("192.168.1.50", printer=_printer(model="H3C"))
+        env.find_remote_file.assert_not_awaited()
+        env.find_internal_3mf.assert_awaited_once()
+        assert _statuses(result)["external_storage"] == "pass"
 
     async def test_a_probe_that_cannot_run_leaves_the_warning_in_place(self):
         """ "Could not check" must not read as "the file is fine" -- the check

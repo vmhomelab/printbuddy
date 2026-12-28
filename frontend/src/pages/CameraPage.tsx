@@ -10,6 +10,7 @@ import { useStreamTokenSync } from '../hooks/useCameraStreamToken';
 import { ChamberLight } from '../components/icons/ChamberLight';
 import { SkipObjectsModal, SkipObjectsIcon } from '../components/SkipObjectsModal';
 import { CameraDiagnoseModal } from '../components/CameraDiagnoseModal';
+import { CameraHASelectControls } from '../components/PrinterHASelectRow';
 import { appAssetPath } from '../utils/assetPaths';
 import { useStreamImgRef } from '../hooks/useStreamImgRef';
 import { useCameraViewerId } from '../hooks/useCameraViewerId';
@@ -775,6 +776,7 @@ function CameraView({ onPoppedIn }: { onPoppedIn: () => void }) {
               {t('camera.snapshot')}
             </button>
           </div>
+          <CameraHASelectControls printerId={id} />
           <button
             onClick={() => chamberLightMutation.mutate(!status?.chamber_light)}
             disabled={!status?.connected || chamberLightMutation.isPending || !hasPermission('printers:control')}

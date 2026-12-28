@@ -24,6 +24,7 @@ export const PRINTER_MODEL_GROUPS: PrinterModelOptionGroup[] = [
       { value: 'P1P', label: 'P1P' },
       { value: 'P1S', label: 'P1S' },
       { value: 'P2S', label: 'P2S' },
+      { value: 'P3C', label: 'P3C' },
     ],
   },
   {

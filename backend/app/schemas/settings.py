@@ -326,6 +326,10 @@ class AppSettings(BaseModel):
     external_url: str = Field(
         default="", description="External URL where Printbuddy is accessible (for notification images)"
     )
+    external_url_from_env: bool = Field(
+        default=False,
+        description="Whether the External URL is set via the PRINTBUDDY_EXTERNAL_URL environment variable",
+    )
 
     # Directory holding the user's docker-compose.yml, shown in the update
     # instructions so the printed command can be pasted from anywhere (#2664).

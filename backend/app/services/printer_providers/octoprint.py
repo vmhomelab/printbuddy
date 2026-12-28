@@ -15,6 +15,7 @@ from backend.app.services.printer_providers._http_common import (
     minutes_from_seconds,
     serialized_status_update,
 )
+from backend.app.services.printer_providers.base import PrinterClientBase
 
 logger = logging.getLogger(__name__)
 
@@ -179,7 +180,7 @@ def _flatten_files(entries: Any) -> list[dict[str, Any]]:
     return files
 
 
-class OctoPrintPrinterClient(PolledLifecycleMixin):
+class OctoPrintPrinterClient(PolledLifecycleMixin, PrinterClientBase):
     """Printer provider backed by the OctoPrint REST API.
 
     Printbuddy stores the OctoPrint API key in ``auth_token``. OctoPrint itself

@@ -29,17 +29,6 @@
 
 ---
 
-> [!WARNING]
-> **This repository is still under active development**
->
-> Printbuddy is not ready for public production use yet. Features may be incomplete, unstable, or subject to breaking changes without notice.
->
-> Use it for testing, development, and tinkering only.
->
-> You can check the current status of different features in the [projects tab](https://github.com/users/vmhomelab/projects/4/views/1)
-
----
-
 ## What is Printbuddy?
 
 **Printbuddy** is a modern, self-hosted dashboard with a broader goal:
@@ -52,6 +41,7 @@ Current state:
 
 - Bambu Lab support from the original foundation ✅
   - Bambu Lab H3C with AMS 3H ⌛ (Experimental, not tested on hardware)
+  - Bambu Lab P3C with AMS 3P ⌛ (Experimental, not tested on hardware)
 - Prusa support via PrusaLink ✅ (Prusa Connect available, not tested)
 - Klipper (open firmware) via Moonraker – Klipper, Mainsail and Fluidd ✅
   - capability-based chamber, light and part-fan control (e.g. QIDI Q2)
@@ -239,7 +229,7 @@ Planned providers:
 | `klipper` / `mainsail` / `fluidd` | Moonraker-backed Klipper printer status and control (incl. chamber/light/fan capabilities, multi-tool, K2 CFS) | Implemented ✅ |
 | `prusalink` | PrusaLink (local HTTP API) | Implemented ✅ |
 | `prusaconnect` | Prusa Connect (cloud) | Implemented, not tested ⌛ |
-| `pcl` | Prusa Connect Local (hosted server) | Implemented, in testing ⌛ |
+| `prusaconnectlocal` | Prusa Connect Local (self-hosted server) | Implemented, in testing ⌛ |
 | `elegoo_sdcp` | Elegoo SDCP (e.g. Centauri Carbon / CC1) | Implemented, in testing ⌛ |
 | `octoprint` | OctoPrint REST API (Marlin / RepRap printers) | Implemented, in testing ⌛ |
 

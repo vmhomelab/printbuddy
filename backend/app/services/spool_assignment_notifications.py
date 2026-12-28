@@ -11,20 +11,21 @@ from backend.app.services.notification_service import notification_service
 from backend.app.services.printer_manager import printer_manager
 from backend.app.utils.printer_models import has_ams3h
 from backend.app.utils.tray_ids import (
-    AMS3H_UNIT_ID,
-    RACK_SLOT_COUNT,
-    AmsType,
+    AMS3P_UNIT_ID,
+    RACK_UNIT_ID_SET,
     h3c_global_tray,
     h3c_slot_key,
+    is_rack_ams,
     unit_ams_type,
 )
 
 
 def _global_tray_from_assignment(ams_id: int, tray_id: int) -> int:
     """Convert an assignment tuple to Printbuddy global tray ID."""
-    # H3C: its AMS 3H (32, 0-8) and per-hotend inputs (255, 2-8); no other
-    # printer stores either key, so the rest keeps its arithmetic.
-    if (ams_id == AMS3H_UNIT_ID or (ams_id == 255 and tray_id >= 2)) and (
+    # Rack printers: the AMS 3H (32, 0-8) / AMS 3P (33, 0-6) and per-hotend
+    # inputs (255, 2-8); no other printer stores either key, so the rest keeps
+    # its arithmetic.
+    if (ams_id in RACK_UNIT_ID_SET or (ams_id == 255 and tray_id >= 2)) and (
         h3c_tray := h3c_global_tray(ams_id, tray_id)
     ) is not None:
         return h3c_tray
@@ -38,14 +39,14 @@ def _global_tray_from_assignment(ams_id: int, tray_id: int) -> int:
 def _slot_label_from_global_tray(global_tray_id: int, ams3h: bool = False) -> str:
     """Return a human-readable slot label from a global tray ID.
 
-    ``ams3h``: the printer is an H3C — its AMS 3H slots read "3H-n" and its
-    per-hotend external inputs "Ext-n".
+    ``ams3h``: the printer has a rack AMS (H3C, P3C) — its AMS 3H slots read
+    "3H-n", its AMS 3P slots "3P-n" and its per-hotend external inputs "Ext-n".
     """
     if ams3h and 247 <= global_tray_id <= 255:
         # One external input per hotend, numbered like Bambu Studio's "Ext-n".
         return f"Ext-{255 - global_tray_id + 1}"
     if ams3h and (h3c_key := h3c_slot_key(global_tray_id)) is not None:
-        return f"3H-{h3c_key[1] + 1}"
+        return f"{'3P' if h3c_key[0] == AMS3P_UNIT_ID else '3H'}-{h3c_key[1] + 1}"
     if global_tray_id == 254:
         return "Ext-L"
     if global_tray_id == 255:
@@ -92,8 +93,8 @@ def _tray_profile_and_color_for_global_id(state: PrinterState | None, global_tra
                 continue
             tray_id = int(tray.get("id", -1))
             candidate = ams_id if ams_id >= 128 else (ams_id * 4 + tray_id)
-            if unit_ams_type(ams_id, ams.get("info")) == AmsType.ZMULTI_A:
-                candidate = h3c_global_tray(ams_id, tray_id) or candidate  # H3C's AMS 3H
+            if is_rack_ams(unit_ams_type(ams_id, ams.get("info"))):
+                candidate = h3c_global_tray(ams_id, tray_id) or candidate  # AMS 3H / AMS 3P
             if candidate == global_tray_id:
                 profile = tray.get("tray_sub_brands") or tray.get("tray_type") or "Unknown"
                 color = tray.get("tray_color") or "Unknown"
@@ -131,8 +132,8 @@ def _decode_mqtt_mapping_to_global_trays(mapping_raw: object) -> list[int]:
             decoded.append(ams_hw_id)
         elif ams_hw_id in (254, 255):
             decoded.append(255 if slot == 255 else 254)
-        elif ams_hw_id == AMS3H_UNIT_ID and slot < RACK_SLOT_COUNT:
-            global_id = h3c_global_tray(ams_hw_id, slot)  # H3C's AMS 3H: 28 + slot
+        elif ams_hw_id in RACK_UNIT_ID_SET:
+            global_id = h3c_global_tray(ams_hw_id, slot)  # AMS 3H: 28 + slot, AMS 3P: 37 + slot
             if global_id is not None:
                 decoded.append(global_id)
         elif 247 <= ams_hw_id <= 253:
@@ -201,7 +202,7 @@ async def _send_missing_assignment_notification(
 ) -> None:
     """Describe the unassigned trays and push them to the UI and the providers.
 
-    ``ams3h``: the printer is an H3C, whose AMS 3H slots get their own labels.
+    ``ams3h``: the printer has a rack AMS (H3C, P3C), whose slots get their own labels.
     """
     state = printer_manager.get_status(printer_id)
     missing_slots = []

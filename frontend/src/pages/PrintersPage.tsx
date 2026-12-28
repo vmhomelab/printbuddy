@@ -206,6 +206,7 @@ import { AiDetectionModal } from '../components/AiDetectionModal';
 import { aiDetectionClass, OCTOEVERYWHERE_USAGE_LIMIT, type AiDetection } from '../utils/aiDetection';
 import { PrinterQueueWidget } from '../components/PrinterQueueWidget';
 import { PrinterHASensorRow } from '../components/PrinterHASensorRow';
+import { PrinterHASelectRow } from '../components/PrinterHASelectRow';
 import { AMSHistoryModal } from '../components/AMSHistoryModal';
 import { AmsBackupModal } from '../components/AmsBackupModal';
 import { HeaterHistoryModal } from '../components/HeaterHistoryModal';
@@ -222,10 +223,11 @@ import { FileUploadModal } from '../components/FileUploadModal';
 import { PrintModal } from '../components/PrintModal';
 import { PrinterInfoModal } from '../components/PrinterInfoModal';
 import { FeedDirectionModal } from '../components/FeedDirectionModal';
+import { PrusaConnectLocalAddSection } from '../components/PrusaConnectLocalAddSection';
 import { plateCheckFailureText } from '../utils/plateCheck';
 import { amsHasLoadedTray, getAmsLabel, getEmptySlotKind, getGlobalTrayId, toolSlotSpoolmanKey, getTrayFilamentSpoolId, getFillBarColor, getSpoolmanFillLevel, getFallbackSpoolTag, installedNozzleDiameters, isAmsHtUnit, isBambuLabSpool, trayForSlot, resolveSlotNozzleDiameter, resolveSlotExtruder, formatSlotLabel, slotPresetDescribesTray, FTS_INLET_SIDE, resolveLoadedFilamentInfo, resolveTrayFillLevel } from '../utils/amsHelpers';
 import { MAX_CHAMBER_TEMP_C, getPrinterImage, getWifiStrength, filterCompatibleQueueItems, isPrinterCurrentlyDispatchable, IDLE_PRINTER_STATES, getDefaultPrinterImage, getPrinterDisplayImage } from '../utils/printer';
-import { RACK_EXTERNAL_MIN, externalSlotIndex, isAms3hUnit, isH3cModel, rackExternalLabel } from '../utils/trayIds';
+import { AMS3P_SLOT_COUNT, RACK_EXTERNAL_MIN, externalSlotIndex, isAms3hUnit, isAms3pUnit, isRackAmsUnit, isRackPrinterModel, rackExternalLabel, rackSlotCount } from '../utils/trayIds';
 import { LocationLockButton, LocationLockBadge } from '../components/LocationFilter';
 import { useLocationFilter } from '../hooks/useLocationFilter';
 import { ReportFailureModal } from '../components/ReportFailureModal';
@@ -233,6 +235,7 @@ import { FilamentSlotCircle } from '../components/FilamentSlotCircle';
 import { Collapsible } from '../components/Collapsible';
 import { ConnectionDiagnosticModal, DiagnosticChecklist } from '../components/ConnectionDiagnostic';
 import { KlipperControlPanel } from '../components/KlipperControlPanel';
+import { PrusaConnectLocalControlPanel } from '../components/PrusaConnectLocalControlPanel';
 import { getColorName, parseFilamentColor, isLightColor } from '../utils/colors';
 import { getPrinterFileRuleSet, isPrintableForProvider } from '../utils/printerFileRules';
 import type { CameraViewMode } from '../api/client';
@@ -630,7 +633,7 @@ function octoPrintHost(url: string): string {
 function isPrusaPrinter(printer: Pick<Printer, 'provider' | 'model'>): boolean {
   const provider = printer.provider?.toLowerCase();
   const model = printer.model?.toLowerCase() ?? '';
-  return provider === 'prusalink' || provider === 'prusaconnect' || model.startsWith('prusa ');
+  return provider === 'prusalink' || provider === 'prusaconnect' || provider === 'prusaconnectlocal' || model.startsWith('prusa ');
 }
 
 function PrinterModelSelect({
@@ -647,7 +650,7 @@ function PrinterModelSelect({
   provider?: PrinterCreate['provider'];
 }) {
   const { t } = useTranslation();
-  const visibleGroups = provider === 'prusalink' || provider === 'prusaconnect'
+  const visibleGroups = provider === 'prusalink' || provider === 'prusaconnect' || provider === 'prusaconnectlocal'
     ? PRINTER_MODEL_GROUPS
         .map((group) => {
           if (group.label === 'Prusa') return group;
@@ -1687,6 +1690,8 @@ function TemperatureIndicator({ temp, goodThreshold = 28, fairThreshold = 35, on
 
 // The nine slots of the H3C's AMS 3H.
 const AMS3H_SLOT_INDEXES = [0, 1, 2, 3, 4, 5, 6, 7, 8];
+// The seven slots of the P3C's AMS 3P.
+const AMS3P_SLOT_INDEXES = Array.from({ length: AMS3P_SLOT_COUNT }, (_, slot) => slot);
 
 // How long to wait for an AMS to report a live drying cycle after the printer
 // acked the start command (#2533). Firmware moves to DryStatus 1 (Checking)
@@ -2311,6 +2316,7 @@ const MODELS_WITH_CHAMBER_FAN: ReadonlySet<string> = new Set([
   'H2D Pro',
   'H2C',
   'H2S',
+  'P3C',
 ]);
 
 // On the P2S/X2D, the enclosure fan (big_fan2 / airduct part id 3) is a
@@ -2319,9 +2325,11 @@ const MODELS_WITH_CHAMBER_FAN: ReadonlySet<string> = new Set([
 // re-tasks between part-cooling and chamber-filter recirculation). Bambu's own
 // firmware/UI and Bambu Studio (FAN_CHAMBER_0_IDX -> "Exhaust") label it
 // "Exhaust" on these models. Other enclosed models (X1/P1S/H2*) keep "Chamber".
+// Studio's P3C file (N11) names part 3 "Exhaust" too (#90).
 const MODELS_WITH_EXHAUST_LABEL: ReadonlySet<string> = new Set([
   'P2S',
   'X2D',
+  'P3C',
 ]);
 
 // Models whose aux fan (airduct part 2) is the LEFT one and part 10 the right
@@ -4423,7 +4431,9 @@ function PrinterCard({
     status?.connected && viewMode === 'expanded' && ((amsData?.length ?? 0) > 0 || (status.vt_tray?.length ?? 0) > 0) ? 'filaments' : null,
     smartPlug && viewMode === 'expanded' ? 'smart-plug' : null,
     viewMode === 'expanded' ? 'actions' : null,
-    (printer.provider === 'klipper' || printer.provider === 'mainsail' || printer.provider === 'fluidd' || printer.provider === 'octoprint') && !isPrusaModelPrinter && viewMode === 'expanded' ? 'manual-controls' : null,
+    ((printer.provider === 'klipper' || printer.provider === 'mainsail' || printer.provider === 'fluidd' || printer.provider === 'octoprint') && !isPrusaModelPrinter) || printer.provider === 'prusaconnectlocal'
+      ? (viewMode === 'expanded' ? 'manual-controls' : null)
+      : null,
   ].filter((sectionId): sectionId is PrinterCardSectionId => sectionId !== null);
 
   if (shouldHide) {
@@ -5329,7 +5339,7 @@ function PrinterCard({
 
               {/* Enclosure Door Badge — models with an actual door sensor.
                   P1S has an enclosure door but no sensor; P1P has no enclosure at all. */}
-              {status?.connected && ['X1C', 'X1', 'X1E', 'X2D', 'P2S', 'H2D', 'H2D Pro', 'H2C', 'H2S', 'H3C'].includes(printer.model ?? '') && (
+              {status?.connected && ['X1C', 'X1', 'X1E', 'X2D', 'P2S', 'H2D', 'H2D Pro', 'H2C', 'H2S', 'H3C', 'P3C'].includes(printer.model ?? '') && (
                 <span
                   className={`flex items-center px-2 py-1 rounded-full text-xs ${
                     status.door_open
@@ -6226,7 +6236,7 @@ function PrinterCard({
                   <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-2">
                     {/* Left: Secondary controls */}
                     <div className="flex flex-wrap items-center gap-2 min-w-0">
-                      {((isBambuProvider && !isPrusaModelPrinter) || isElegooSDCPProvider || (isMoonrakerProvider && status.chamber_light_supported === true)) && (
+                      {((isBambuProvider && !isPrusaModelPrinter) || isElegooSDCPProvider || ((isMoonrakerProvider || printer.provider === 'prusaconnectlocal') && status.chamber_light_supported === true)) && (
                         <button
                           onClick={() => chamberLightMutation.mutate(!status.chamber_light)}
                           disabled={!status.connected || chamberLightMutation.isPending || !hasPermission('printers:control')}
@@ -6241,8 +6251,8 @@ function PrinterCard({
                         </button>
                       )}
 
-                      {/* Airduct Mode (P2S / X2D / H2* / H3C, an H2D Pro stored as "H2D Pro", #3335) */}
-                      {(['P2S', 'X2D', 'H2D', 'H2D Pro', 'H2C', 'H2S', 'H3C'].includes(printer.model ?? '')) && (() => {
+                      {/* Airduct Mode (P2S / X2D / H2* / H3C / P3C, an H2D Pro stored as "H2D Pro", #3335) */}
+                      {(['P2S', 'X2D', 'H2D', 'H2D Pro', 'H2C', 'H2S', 'H3C', 'P3C'].includes(printer.model ?? '')) && (() => {
                         const isHeating = status.airduct_mode === 1;
                         const Icon = isHeating ? Flame : Snowflake;
                         const color = isHeating ? 'text-orange-600 dark:text-orange-400' : 'text-sky-600 dark:text-sky-400';
@@ -6662,9 +6672,9 @@ function PrinterCard({
                   minWidth,
                 };
               };
-              // H3C: one external input per hotend (247-255) on its one extruder.
-              const isRackPrinter = isH3cModel(printer.model)
-                || amsData.some((unit) => isAms3hUnit(unit))
+              // H3C / P3C: one external input per hotend (247-255) on its one extruder.
+              const isRackPrinter = isRackPrinterModel(printer.model)
+                || amsData.some((unit) => isRackAmsUnit(unit))
                 || status.vt_tray.some((vt) => (vt.id ?? 254) >= RACK_EXTERNAL_MIN && (vt.id ?? 254) < 254);
 
               const getAmsExtruderId = (ams: AMSUnit) => {
@@ -6685,12 +6695,15 @@ function PrinterCard({
                       const isSnapmakerU1Unit = ams.module_type === 'snapmaker_u1';
                       const amsDisplayLabel = isSnapmakerU1Unit ? 'Spools' : (isK2CfsLikeUnit ? `CFS T${ams.id + 1}` : (ams.name || getAmsLabel(ams.id)));
                       const sideBadge = amsSideBadge(ams.id, amsExtruderMap, amsSwitchInlet, ftsInstalled);
-                      // H3C: its AMS 3H is one unit with nine slots, each feeding its own hotend.
+                      // H3C: its AMS 3H is one unit with nine slots, each feeding its own hotend;
+                      // the P3C's AMS 3P likewise with seven (no dryer).
                       const isAms3h = isAms3hUnit(ams);
+                      const isAms3p = isAms3pUnit(ams);
+                      const amsSlotCount = isAms3h || isAms3p ? rackSlotCount(ams) : 4;
                       const amsDryZoneSlots = isAms3h ? (ams.dry_zone_slots ?? []) : [];
 
                       return (
-                        <div key={ams.id} style={getAmsCardStyle(isAms3h ? 9 : 4)} className="min-w-0 p-2 bg-bambu-dark rounded-[10px] space-y-1">
+                        <div key={ams.id} style={getAmsCardStyle(amsSlotCount)} className="min-w-0 p-2 bg-bambu-dark rounded-[10px] space-y-1">
                             {/* Header: Label + Stats (no icon) */}
                             <div className="flex w-full min-h-7 items-center justify-between gap-2 rounded-lg bg-bambu-dark-secondary px-2 py-1">
                               <div className="flex min-w-0 flex-1 items-center gap-1.5">
@@ -6855,8 +6868,8 @@ function PrinterCard({
                                 )}
                               </div>
                             )}
-                            {/* Slots grid: 4 columns - always render 4 slots */}
-                            <div className="grid w-full gap-1" style={slotGridStyle(isAms3h ? 9 : 4)}>
+                            {/* Slots grid: 4 columns - always render 4 slots (nine on the AMS 3H, seven on the AMS 3P) */}
+                            <div className="grid w-full gap-1" style={slotGridStyle(amsSlotCount)}>
                               {isSnapmakerU1Unit && (
                                 <>
                                   <div className="col-span-2 text-center text-[9px] uppercase tracking-wider text-bambu-gray font-semibold">
@@ -6867,7 +6880,7 @@ function PrinterCard({
                                   </div>
                                 </>
                               )}
-                              {(isAms3h ? AMS3H_SLOT_INDEXES : [0, 1, 2, 3]).map((slotIdx) => {
+                              {(isAms3h ? AMS3H_SLOT_INDEXES : isAms3p ? AMS3P_SLOT_INDEXES : [0, 1, 2, 3]).map((slotIdx) => {
                                 // Find tray data for this slot (may be undefined if data incomplete)
                                 const tray = trayForSlot(ams.tray, slotIdx);
                                 const isCfsUnit = ams.module_type === 'cfs' || isK2CfsLikeUnit;
@@ -6882,7 +6895,7 @@ function PrinterCard({
                                 const emptyKind = getEmptySlotKind(tray);
                                 // Check if this is the currently loaded tray
                                 // Global tray ID = ams.id * 4 + slot index (for standard AMS;
-                                // the H3C's AMS 3H is 28 + slot)
+                                // the H3C's AMS 3H is 28 + slot, the P3C's AMS 3P 37 + slot)
                                 const globalTrayId = getGlobalTrayId(ams.id, slotIdx, false);
                                 const isActive = isSnapmakerU1Unit ? tray?.active === true : effectiveTrayNow === globalTrayId;
                                 // Runout guidance (#2587): the slot the paused print now
@@ -7165,7 +7178,9 @@ function PrinterCard({
                                         actions={isSlotAssignmentOnlyUnit ? undefined : renderAmsSlotActions({
                                           amsId: ams.id,
                                           slotId: slotIdx,
-                                          loadTrayId: ams.id * 4 + slotIdx,
+                                          // A rack AMS slot is Studio's 28 / 37 + slot; ams.id * 4 + slot
+                                          // would land in the AMS-HT range (32 * 4 = 128).
+                                          loadTrayId: isAms3h || isAms3p ? globalTrayId : ams.id * 4 + slotIdx,
                                           isRefreshing,
                                         })}
                                         spoolman={{
@@ -7283,7 +7298,9 @@ function PrinterCard({
                                         actions={isSlotAssignmentOnlyUnit ? undefined : renderAmsSlotActions({
                                           amsId: ams.id,
                                           slotId: slotIdx,
-                                          loadTrayId: ams.id * 4 + slotIdx,
+                                          // A rack AMS slot is Studio's 28 / 37 + slot; ams.id * 4 + slot
+                                          // would land in the AMS-HT range (32 * 4 = 128).
+                                          loadTrayId: isAms3h || isAms3p ? globalTrayId : ams.id * 4 + slotIdx,
                                           isRefreshing,
                                         })}
                                         configureSlot={{
@@ -8206,6 +8223,7 @@ function PrinterCard({
               a printer can have an enclosure door contact without having a plug,
               and nesting it there would hide the row on exactly those setups. */}
           <PrinterHASensorRow printerId={printer.id} />
+          <PrinterHASelectRow printerId={printer.id} />
           <div className="pt-4">
             <div className="mb-3 h-[2px] bg-bambu-dark-tertiary" />
             <div className="flex items-center justify-between gap-2">
@@ -8260,7 +8278,7 @@ function PrinterCard({
                     onClose={() => setCameraMenuAnchor(null)}
                   />
                 )}
-                {(isBambuProvider || printer.provider === 'prusalink' || isMoonrakerProvider || isOctoPrintProvider) && (
+                {(isBambuProvider || printer.provider === 'prusalink' || printer.provider === 'prusaconnectlocal' || isMoonrakerProvider || isOctoPrintProvider) && (
                   <Button
                     variant="secondary"
                     size="sm"
@@ -8356,6 +8374,33 @@ function PrinterCard({
             <KlipperControlPanel
               printer={printer}
               status={status}
+              showToast={showToast}
+            />
+          </Collapsible>
+          </SortablePrinterCardSection>
+        )}
+
+        {/* Prusa Connect Local controls (capability-driven, mirrors the PCL controls page) */}
+        {printer.provider === 'prusaconnectlocal' && viewMode === 'expanded' && (
+          <SortablePrinterCardSection layoutEditing={layoutEditing} id="manual-controls" title="Manual controls" order={getCardSectionOrder('manual-controls')}>
+          <Collapsible
+            defaultOpen={false}
+            className="mt-4 pt-3 border-t border-bambu-dark-tertiary"
+            summaryClassName="rounded-lg border border-bambu-dark-tertiary bg-bambu-dark/50 px-3 py-2 hover:bg-bambu-dark transition-colors"
+            summary={
+              <div className="flex items-center gap-2 min-w-0">
+                <SlidersHorizontal className="w-4 h-4 text-bambu-green flex-shrink-0" />
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-white truncate">{t('printers.prusaConnectLocal.controls.title')}</p>
+                  <p className="text-[10px] text-bambu-gray truncate">{t('printers.prusaConnectLocal.controls.subtitle')}</p>
+                </div>
+              </div>
+            }
+          >
+            <PrusaConnectLocalControlPanel
+              printer={printer}
+              canControl={hasPermission('printers:control')}
+              canUpdate={hasPermission('printers:update')}
               showToast={showToast}
             />
           </Collapsible>
@@ -9315,10 +9360,12 @@ function PrinterCard({
 export function AddPrinterModal({
   onClose,
   onAdd,
+  onBulkAdded,
   existingSerials,
 }: {
   onClose: () => void;
   onAdd: (data: PrinterCreate) => void;
+  onBulkAdded?: (printers: Printer[], errors: string[]) => void;
   existingSerials: string[];
 }) {
   const { t } = useTranslation();
@@ -9393,7 +9440,8 @@ export function AddPrinterModal({
   const isMoonrakerProvider = form.provider === 'klipper' || form.provider === 'mainsail' || form.provider === 'fluidd';
   const isPrusaLinkProvider = form.provider === 'prusalink';
   const isPrusaConnectProvider = form.provider === 'prusaconnect';
-  const isPrusaProvider = isPrusaLinkProvider || isPrusaConnectProvider;
+  const isPrusaConnectLocalProvider = form.provider === 'prusaconnectlocal';
+  const isPrusaProvider = isPrusaLinkProvider || isPrusaConnectProvider || isPrusaConnectLocalProvider;
   const isElegooSDCPProvider = form.provider === 'elegoo_sdcp';
   const isOctoPrintProvider = form.provider === 'octoprint';
   const isHttpProvider = isMoonrakerProvider || isPrusaProvider || isElegooSDCPProvider || isOctoPrintProvider;
@@ -9758,6 +9806,7 @@ export function AddPrinterModal({
                 >
                   <option value="prusalink">PrusaLink (local network)</option>
                   <option value="prusaconnect">Connect Mobile API (Prusa cloud)</option>
+                  <option value="prusaconnectlocal">Prusa Connect Local (self-hosted server)</option>
                 </select>
               </div>
             )}
@@ -9981,6 +10030,41 @@ export function AddPrinterModal({
             )}
           </div>
           )}
+          {isPrusaConnectLocalProvider ? (
+            <div className="space-y-4">
+              <PrusaConnectLocalAddSection
+                location={form.location}
+                autoArchive={form.auto_archive}
+                reconnectIntervalSeconds={form.reconnect_interval_seconds}
+                onAdded={(printers, errors) => onBulkAdded?.(printers, errors)}
+              />
+              <div>
+                <label className="block text-sm text-bambu-gray mb-1">{t('printers.modal.locationGroup')}</label>
+                <input
+                  type="text"
+                  className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none"
+                  value={form.location || ''}
+                  onChange={(e) => setForm({ ...form, location: e.target.value })}
+                  placeholder={t('printers.modal.locationPlaceholder')}
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  id="pcl_auto_archive"
+                  checked={form.auto_archive}
+                  onChange={(e) => setForm({ ...form, auto_archive: e.target.checked })}
+                  className="rounded border-bambu-dark-tertiary bg-bambu-dark text-bambu-green focus:ring-bambu-green"
+                />
+                <label htmlFor="pcl_auto_archive" className="text-sm text-bambu-gray">
+                  {t('printers.modal.autoArchiveLabel')}
+                </label>
+              </div>
+              <Button type="button" variant="secondary" onClick={onClose} className="w-full">
+                {t('common.close')}
+              </Button>
+            </div>
+          ) : (
           <form onSubmit={handleAddSubmit} className="space-y-4">
             <div>
               <label className="block text-sm text-bambu-gray mb-1">
@@ -10283,6 +10367,7 @@ export function AddPrinterModal({
               </div>
             )}
           </form>
+          )}
         </CardContent>
       </Card>
     </div>
@@ -12512,6 +12597,17 @@ export function PrintersPage() {
         <AddPrinterModal
           onClose={() => setShowAddModal(false)}
           onAdd={(data) => addMutation.mutate(data)}
+          onBulkAdded={(created, errors) => {
+            queryClient.invalidateQueries({ queryKey: ['printers'] });
+            queryClient.invalidateQueries({ queryKey: ['maintenanceOverview'] });
+            if (created.length > 0) {
+              showToast(t('printers.prusaConnectLocal.addedCount', { count: created.length }), errors.length ? 'warning' : 'success');
+            }
+            if (errors.length > 0 && created.length === 0) {
+              showToast(errors[0], 'error');
+            }
+            if (errors.length === 0 && created.length > 0) setShowAddModal(false);
+          }}
           existingSerials={printers?.map(p => p.serial_number) || []}
         />
       )}

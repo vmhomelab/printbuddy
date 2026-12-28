@@ -212,19 +212,47 @@ def normalize_str_setting(key: str, value: object) -> str:
     raise HTTPException(400, f"{key} must be a string; got {type(value).__name__}")
 
 
-async def get_external_base_url(db: AsyncSession) -> str:
-    """Base URL for links Printbuddy hands to the outside world (no trailing slash).
+EXTERNAL_URL_ENV = "PRINTBUDDY_EXTERNAL_URL"
 
-    ``external_url`` is optional and has no default, so anything that must be
-    absolute — a login link in an e-mail, the one-tap outcome verdict links
-    (#1898), whose Telegram/ntfy buttons are dropped for a relative URL — falls
-    back to APP_URL and finally to the dev origin.
+
+def get_external_url_from_env() -> str:
+    """The External URL pinned by ``PRINTBUDDY_EXTERNAL_URL`` (#92), else ``""``.
+
+    No trailing slash. A blank value counts as unset.
     """
     import os
 
-    external_url = await get_setting(db, "external_url")
-    if external_url:
-        return external_url.rstrip("/")
+    return os.environ.get(EXTERNAL_URL_ENV, "").strip().rstrip("/")
+
+
+async def get_configured_external_url(db: AsyncSession) -> str:
+    """The External URL an operator configured, or ``""`` when there is none.
+
+    ``PRINTBUDDY_EXTERNAL_URL`` wins over the ``external_url`` setting so an
+    env-managed deployment cannot be overridden by a value saved in the UI
+    (#92). No APP_URL / dev-origin fallback here: callers that must degrade
+    (photo links, QR codes) need to know that nothing was configured.
+    """
+    env_url = get_external_url_from_env()
+    if env_url:
+        return env_url
+    return ((await get_setting(db, "external_url")) or "").strip().rstrip("/")
+
+
+async def get_external_base_url(db: AsyncSession) -> str:
+    """Base URL for links Printbuddy hands to the outside world (no trailing slash).
+
+    ``PRINTBUDDY_EXTERNAL_URL`` and ``external_url`` are optional and have no
+    default, so anything that must be absolute — a login link in an e-mail, the
+    one-tap outcome verdict links (#1898), whose Telegram/ntfy buttons are
+    dropped for a relative URL — falls back to APP_URL and finally to the dev
+    origin.
+    """
+    import os
+
+    configured = await get_configured_external_url(db)
+    if configured:
+        return configured
     return os.environ.get("APP_URL", "http://localhost:5173").rstrip("/")
 
 
@@ -490,6 +518,14 @@ async def _build_settings_response(db: AsyncSession, is_api_key: bool = False, m
     ha_settings = await get_homeassistant_settings(db)
     settings_dict.update(ha_settings)
 
+    # PRINTBUDDY_EXTERNAL_URL is reported instead of the stored value and the UI
+    # shows the field read-only (#92). The stored row is left alone so removing
+    # the env var falls back to what was saved.
+    external_url_env = get_external_url_from_env()
+    settings_dict["external_url_from_env"] = bool(external_url_env)
+    if external_url_env:
+        settings_dict["external_url"] = external_url_env
+
     # ldap_bind_password is never returned to any caller (mask=False is
     # server-side only)
     if mask or is_api_key:
@@ -556,6 +592,13 @@ async def update_settings(
 ):
     """Update application settings."""
     update_data = settings_update.model_dump(exclude_unset=True)
+
+    # Derived flag, never stored. While PRINTBUDDY_EXTERNAL_URL is set the stored
+    # value is kept untouched (the env value is what the UI shows) so it is still
+    # there if the variable is removed later (#92).
+    update_data.pop("external_url_from_env", None)
+    if get_external_url_from_env():
+        update_data.pop("external_url", None)
 
     # Write-only secrets: the placeholder keeps the stored value, and a kept
     # secret does not follow a changed destination.

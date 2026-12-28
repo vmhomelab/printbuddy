@@ -27,14 +27,14 @@ from backend.app.utils.ams_drying import ACTIVE_DRY_STATUSES, DRY_COUNTDOWN_STAL
 from backend.app.utils.ams_humidity import ams_humidity_percent
 from backend.app.utils.paho_teardown import discard_queued_publishes, retire_paho_client
 from backend.app.utils.tray_ids import (
-    AMS3H_UNIT_ID,
-    RACK_SLOT_COUNT,
+    RACK_UNIT_IDS,
     AmsType,
     TrayLayout,
     ams_type_from_info,
     external_tray_id,
     global_tray_id,
     is_rack_ams,
+    rack_slot_count,
     tray_flag_bit,
     unit_ams_type,
     unit_label,
@@ -54,7 +54,9 @@ PENDING_TRAY_TARGET_TTL = 120.0
 #   "n3f/<id>"     – AMS 2 Pro (H2D Pro and similar)
 #   "n3s/<id>"     – AMS HT (H2D Pro and similar; IDs typically start at 128)
 #   "n10a"         – AMS 3H (H3C), no suffix: read as "n10a/<its unit id>"
-_AMS_MODULE_PREFIXES = ("ams/", "ams_f1/", "n3f/", "n3s/", "n10a/")
+#   "n11a"         – AMS 3P (P3C, Studio's hotend_ams_type_string in N11.json);
+#                    without a suffix read as "n11a/<its unit id>" like the 3H
+_AMS_MODULE_PREFIXES = ("ams/", "ams_f1/", "n3f/", "n3s/", "n10a/", "n11a/")
 
 # gcode_state values that mean the printer is not idle and must not be handed a
 # new start-print (#2598). The firmware rejects a project_file while busy with
@@ -120,6 +122,9 @@ def parse_ams_filament_backup_from_cfg(cfg_raw: object) -> bool | None:
 # other printer stays exactly as it was.
 # ---------------------------------------------------------------------------
 AMS3H_MODULE_NAME = "n10a"  # its get_version module (no "/<unit>" suffix)
+# The get_version module of each rack AMS, as the printer names it without a
+# unit suffix: the AMS 3H's (verified) and the AMS 3P's (#3737).
+RACK_AMS_MODULE_NAMES = {AMS3H_MODULE_NAME: AmsType.ZMULTI_A, "n11a": AmsType.ZMULTI_B}
 
 
 def _mqtt_int(value: object) -> int | None:
@@ -1182,7 +1187,8 @@ class PrinterState:
     ipcam: bool = False  # Live view / camera streaming enabled
     wifi_signal: int | None = None  # WiFi signal strength in dBm
     wired_network: bool = False  # Ethernet connection detected (home_flag bit 18)
-    door_open: bool = False  # Enclosure door open (home_flag bit 23; models with a door sensor: X1/X1C/X1E/X2D/P2S/H2*)
+    # Enclosure door open (home_flag bit 23; models with a door sensor: X1/X1C/X1E/X2D/P2S/P3C/H2*)
+    door_open: bool = False
     # Nozzle hardware info. Indexed by EXTRUDER id: [0] is the RIGHT hotend and
     # [1] the left, measured 2026-08-27 on an H2D fitted with 0.4 left / 0.6
     # right. (The legacy parser below writes left -> [0], but it only ever runs
@@ -2985,8 +2991,8 @@ class BambuMQTTClient:
             if not isinstance(module, dict):
                 continue
             name = module.get("name", "")
-            if name == AMS3H_MODULE_NAME:
-                name = f"{name}/{self._ams3h_unit_id()}"
+            if name in RACK_AMS_MODULE_NAMES:
+                name = f"{name}/{self._rack_unit_id(RACK_AMS_MODULE_NAMES[name])}"
             if not any(name.startswith(prefix) for prefix in _AMS_MODULE_PREFIXES):
                 continue
             try:
@@ -3321,9 +3327,9 @@ class BambuMQTTClient:
             self.model,
         )
         if key != self._tray_layout_key:
-            from backend.app.utils.printer_models import has_ams3h
+            from backend.app.utils.printer_models import model_rack_ams
 
-            self._tray_layout = TrayLayout.from_state(self.state, has_ams3h(self.model))
+            self._tray_layout = TrayLayout.from_state(self.state, model_rack_ams(self.model))
             self._tray_layout_key = key
         return self._tray_layout
 
@@ -3350,12 +3356,12 @@ class BambuMQTTClient:
                 ams_id,
                 int(kind),
                 global_tray_id(ams_id, 0, kind),
-                global_tray_id(ams_id, RACK_SLOT_COUNT - 1, kind),
+                global_tray_id(ams_id, rack_slot_count(kind) - 1, kind),
             )
 
-    def _ams3h_unit_id(self) -> int:
-        """The unit id of this printer's AMS 3H (32 on the H3C)."""
-        return next((uid for uid, kind in self.tray_layout.rack_units if kind == AmsType.ZMULTI_A), AMS3H_UNIT_ID)
+    def _rack_unit_id(self, rack_ams: AmsType) -> int:
+        """The unit id of this printer's rack AMS of type ``rack_ams`` (the H3C's AMS 3H 32, the P3C's AMS 3P 33)."""
+        return next((uid for uid, kind in self.tray_layout.rack_units if kind == rack_ams), RACK_UNIT_IDS[rack_ams])
 
     def _rack_ams_type(self, ams_id: int) -> AmsType | None:
         """The type of unit ``ams_id`` when it is one of this printer's rack AMS units, else None."""
@@ -6687,7 +6693,11 @@ class BambuMQTTClient:
             # model name for the brief window after connect before push data
             # arrives. _is_dual_nozzle only ever flips False→True, so it's safe
             # as the primary signal.
-            from backend.app.utils.printer_models import is_dual_nozzle_model, is_nozzle_rack_model
+            from backend.app.utils.printer_models import (
+                is_dual_nozzle_model,
+                is_nozzle_rack_model,
+                supports_nozzle_offset_cali,
+            )
 
             is_dual_nozzle = self._is_dual_nozzle or is_dual_nozzle_model(self.model)
 
@@ -6891,10 +6901,13 @@ class BambuMQTTClient:
                     # 0 = never, 1 = force, 2 = auto (skip if recent). #1721 saw
                     # stage 39 ("Nozzle offset calibration") still queued on 2 —
                     # again the auto contract, not a failure to suppress.
-                    # BambuStudio exposes the toggle only for dual-nozzle
-                    # (H2D/H2D Pro/H2C/X2D); single-nozzle prints resolve to 0 so
-                    # firmware never runs a calibration the head doesn't support.
-                    "nozzle_offset_cali": nozzle_cali_int if is_dual_nozzle else 0,
+                    # BambuStudio exposes the toggle for the two-nozzle printers
+                    # and the H3C / P3C (rack hotends, upstream #3886); other
+                    # printers get 0 so firmware never runs a calibration the
+                    # head doesn't support.
+                    "nozzle_offset_cali": (
+                        nozzle_cali_int if is_dual_nozzle or supports_nozzle_offset_cali(self.model) else 0
+                    ),
                     "subtask_name": filename.replace(".3mf", "").replace(".gcode", ""),
                     "profile_id": "0",
                     "project_id": submission_id,
@@ -8294,7 +8307,7 @@ class BambuMQTTClient:
         return None
 
     def _rack_tray(self, tray_id: int | None) -> tuple[int, int, dict | None] | None:
-        """``(ams_id, slot, tray)`` of a rack AMS slot's global tray id (the AMS 3H's 28-36), else None."""
+        """``(ams_id, slot, tray)`` of a rack AMS slot's global tray id (the AMS 3H's 28-36, the AMS 3P's 37-43), else None."""
         if not isinstance(tray_id, int):
             return None
         located = self.tray_layout.rack_slot(tray_id)
@@ -8311,7 +8324,8 @@ class BambuMQTTClient:
     def rack_tray_has_filament(self, tray_id: int) -> bool:
         """Whether rack AMS slot ``tray_id`` reports a filament type, which Studio requires before a Load.
 
-        The AMS 3H registers a spool only once it has pulled the filament in at the inlet.
+        The AMS 3H registers a spool only once it has pulled the filament in at the inlet;
+        the AMS 3P once a spool is set for the slot.
         """
         rack = self._rack_tray(tray_id)
         return bool(rack and rack[2] and rack[2].get("tray_type"))
@@ -8325,11 +8339,12 @@ class BambuMQTTClient:
         return (low + high) // 2 if low and high and low > 0 and high > 0 else -1
 
     def _rack_change_filament(self, tray_id: int, load: bool) -> bool:
-        """Load AMS 3H slot ``tray_id`` into its own hotend, or unload that hotend.
+        """Load rack AMS slot ``tray_id`` (AMS 3H or AMS 3P) into its own hotend, or unload that hotend.
 
         As Studio 02.09 sends it for a direct-connected rack (PageFilament.cpp):
-        load targets 32 at slot k, unload 255 at slot 255 - k (the feeder to
-        retract). The AMS 3H can't rewind: an unload ends with a hand pull.
+        load targets the unit (32 / 33) at slot k, unload 255 at slot 255 - k
+        (the feeder to retract). Neither rack AMS can rewind: an unload ends
+        with a hand pull, and an AMS 3P load waits for a hand feed (#90).
         """
         client = self._client
         rack = self._rack_tray(tray_id)
@@ -8352,9 +8367,10 @@ class BambuMQTTClient:
         }
         command_json = json.dumps(command)
         logger.info(
-            "[%s] Publishing ams_change_filament (%s, AMS 3H slot %d): %s",
+            "[%s] Publishing ams_change_filament (%s, %s slot %d): %s",
             self.serial_number,
             "load" if load else "unload",
+            unit_label(ams_id, self.tray_layout.ams_type(ams_id)),
             slot + 1,
             command_json,
         )
@@ -8393,14 +8409,21 @@ class BambuMQTTClient:
             logger.warning("[%s] Cannot load filament: not connected", self.serial_number)
             return False
         if self.tray_layout.rack_units:
-            # H3C: only an AMS 3H slot can be loaded; an external input can't
-            # feed itself (Studio's CanAutoFeed).
+            # Only a rack AMS slot can be loaded into its hotend, not an external
+            # input. Studio's CanAutoFeed is false for the AMS 3P, which has no
+            # feeder motor, but the P3C accepts the load and asks for the
+            # filament to be pushed in by hand (upstream #3737).
             rack = self._rack_tray(tray_id)
-            if rack is None or self.tray_layout.ams_type(rack[0]) != AmsType.ZMULTI_A:
-                logger.warning("[%s] Load: tray %s is not an AMS 3H slot", self.serial_number, tray_id)
+            if rack is None:
+                logger.warning("[%s] Load: tray %s is not a rack AMS slot", self.serial_number, tray_id)
                 return False
             if not self.rack_tray_has_filament(tray_id):
-                logger.warning("[%s] Load: AMS 3H slot %d has no filament", self.serial_number, rack[1] + 1)
+                logger.warning(
+                    "[%s] Load: %s slot %d has no filament",
+                    self.serial_number,
+                    unit_label(rack[0], self.tray_layout.ams_type(rack[0])),
+                    rack[1] + 1,
+                )
                 return False
             return self._rack_change_filament(tray_id, load=True)
 
@@ -8484,13 +8507,12 @@ class BambuMQTTClient:
             logger.warning("[%s] Cannot unload filament: not connected", self.serial_number)
             return False
         if self.tray_layout.rack_units:
-            # H3C: unload the hotend of the AMS 3H slot on the toolhead.
-            if self._rack_tray(self.state.tray_now) is None:
-                logger.warning(
-                    "[%s] Unload: no AMS 3H slot to unload (tray %s)", self.serial_number, self.state.tray_now
-                )
+            # The hotend of the named rack AMS slot, else of the one on the toolhead.
+            source = tray_id if tray_id is not None else self.state.tray_now
+            if self._rack_tray(source) is None:
+                logger.warning("[%s] Unload: no rack AMS slot to unload (tray %s)", self.serial_number, source)
                 return False
-            return self._rack_change_filament(self.state.tray_now, load=False)
+            return self._rack_change_filament(source, load=False)
 
         # Get the currently loaded tray info
         tray_now = self.state.tray_now

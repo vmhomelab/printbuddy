@@ -27,6 +27,7 @@ import {
   Trash2,
   Play,
   X,
+  Copy,
   CheckCircle,
   XCircle,
   AlertCircle,
@@ -575,6 +576,7 @@ function SortableQueueItem({
   item,
   position,
   onEdit,
+  onDuplicate,
   onCancel,
   onRemove,
   onStop,
@@ -596,6 +598,8 @@ function SortableQueueItem({
   item: PrintQueueItem;
   position?: number;
   onEdit: () => void;
+  // Queue one more copy with the same settings; pending and printing items.
+  onDuplicate?: () => void;
   onCancel: () => void;
   onRemove: () => void;
   onStop: () => void;
@@ -710,6 +714,19 @@ function SortableQueueItem({
   };
 
   const isPrinting = item.status === 'printing';
+  const mayDuplicate = hasPermission('queue:create') && canModify('queue', 'update', item.created_by_id);
+  const duplicateButton = onDuplicate && (
+    <Button
+      variant="ghost"
+      size="sm"
+      onClick={onDuplicate}
+      disabled={!mayDuplicate}
+      title={mayDuplicate ? t('queue.actions.duplicate') : t('queue.permissions.noDuplicate')}
+      className="p-1.5 sm:p-2"
+    >
+      <Copy className="w-4 h-4" />
+    </Button>
+  );
   const isPending = item.status === 'pending';
   const isHistory = ['completed', 'failed', 'skipped', 'cancelled'].includes(item.status);
 
@@ -1154,6 +1171,7 @@ function SortableQueueItem({
                 <FolderKanban className="w-4 h-4" />
               </Button>
             )}
+            {isPrinting && duplicateButton}
             {isPrinting && (
               <Button
                 variant="ghost"
@@ -1196,6 +1214,7 @@ function SortableQueueItem({
                 >
                   <Pencil className="w-4 h-4" />
                 </Button>
+                {duplicateButton}
                 <Button
                   variant="ghost"
                   size="sm"
@@ -1251,6 +1270,7 @@ interface QueueRowRenderProps {
   setEditItem: (item: PrintQueueItem) => void;
   setConfirmAction: (a: { type: 'cancel' | 'remove' | 'stop'; item: PrintQueueItem }) => void;
   startMutation: { mutate: (vars: { id: number; skipFilamentCheck?: boolean }) => void };
+  duplicateMutation: { mutate: (id: number) => void };
   selectedItems: number[];
   handleToggleSelect: (id: number) => void;
   timeFormat: TimeFormat;
@@ -1284,6 +1304,7 @@ function QueueRowRender(props: QueueRowRenderProps) {
     setEditItem,
     setConfirmAction,
     startMutation,
+    duplicateMutation,
     selectedItems,
     handleToggleSelect,
     timeFormat,
@@ -1302,6 +1323,7 @@ function QueueRowRender(props: QueueRowRenderProps) {
       <SortableQueueItem
         item={row.item}
         onEdit={() => setEditItem(row.item)}
+        onDuplicate={() => duplicateMutation.mutate(row.item.id)}
         onCancel={() => setConfirmAction({ type: 'cancel', item: row.item })}
         onRemove={() => {}}
         onStop={() => {}}
@@ -1336,6 +1358,7 @@ function SortableBatchRow({
   setEditItem,
   setConfirmAction,
   startMutation,
+  duplicateMutation,
   selectedItems,
   handleToggleSelect,
   timeFormat,
@@ -1516,6 +1539,7 @@ function SortableBatchRow({
               key={child.id}
               item={child}
               onEdit={() => setEditItem(child)}
+              onDuplicate={() => duplicateMutation.mutate(child.id)}
               onCancel={() => setConfirmAction({ type: 'cancel', item: child })}
               onRemove={() => {}}
               onStop={() => {}}
@@ -1995,6 +2019,20 @@ export function QueuePage() {
       showToast(t('queue.toast.cancelled'));
     },
     onError: () => showToast(t('queue.toast.cancelFailed'), 'error'),
+  });
+
+  const duplicateMutation = useMutation({
+    mutationFn: (id: number) => api.duplicateQueueItem(id),
+    onSuccess: (item) => {
+      queryClient.invalidateQueries({ queryKey: ['queue'] });
+      queryClient.invalidateQueries({ queryKey: ['batches'] });
+      showToast(
+        item.batch_name
+          ? t('queue.toast.duplicatedInBatch', { name: item.batch_name })
+          : t('queue.toast.duplicated')
+      );
+    },
+    onError: (error: Error) => showToast(error.message || t('queue.toast.duplicateFailed'), 'error'),
   });
 
   const removeMutation = useMutation({
@@ -3051,6 +3089,7 @@ export function QueuePage() {
                     key={item.id}
                     item={item}
                     onEdit={() => {}}
+                    onDuplicate={() => duplicateMutation.mutate(item.id)}
                     onCancel={() => {}}
                     onRemove={() => {}}
                     onStop={() => setConfirmAction({ type: 'stop', item })}
@@ -3205,6 +3244,7 @@ export function QueuePage() {
                           setEditItem={setEditItem}
                           setConfirmAction={setConfirmAction}
                           startMutation={startMutation}
+                          duplicateMutation={duplicateMutation}
                           selectedItems={selectedItems}
                           handleToggleSelect={handleToggleSelect}
                           timeFormat={timeFormat}
@@ -3246,6 +3286,7 @@ export function QueuePage() {
                                   setEditItem={setEditItem}
                                   setConfirmAction={setConfirmAction}
                                   startMutation={startMutation}
+                                  duplicateMutation={duplicateMutation}
                                   selectedItems={selectedItems}
                                   handleToggleSelect={handleToggleSelect}
                                   timeFormat={timeFormat}

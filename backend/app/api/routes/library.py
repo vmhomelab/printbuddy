@@ -116,6 +116,7 @@ from backend.app.services.process_overrides import apply_process_overrides
 from backend.app.services.queue_announcements import announce_queue_jobs_added
 from backend.app.services.slice_dispatch import http_exception_to_job_error, slice_dispatch
 from backend.app.services.slice_output_check import (
+    is_bambu_printer_preset,
     missing_start_gcode_message,
     start_gcode_is_missing,
     unresolved_filament_message,
@@ -141,6 +142,7 @@ from backend.app.utils.filename import (
     safe_path_component,
     validate_print_filename,
 )
+from backend.app.utils.gcode_metadata import parse_bgcode_metadata
 from backend.app.utils.library_paths import library_photos_dir, remove_library_photos_dir
 from backend.app.utils.printer_models import (
     PRINTER_MODEL_MAP,
@@ -986,6 +988,16 @@ async def _register_managed_library_file(
                 thumbnail_path = str(thumb_path)
         except Exception as exc:
             logger.warning("Failed to extract gcode thumbnail for %s: %s", filename, exc)
+    elif ext == ".bgcode":
+        try:
+            bg_meta, bg_thumb, bg_ext = extract_bgcode_file_metadata(file_path)
+            metadata = bg_meta or None
+            if bg_thumb:
+                thumb_path = thumbs_dir / f"{uuid.uuid4().hex}{bg_ext}"
+                thumb_path.write_bytes(bg_thumb)
+                thumbnail_path = str(thumb_path)
+        except Exception as exc:
+            logger.warning("Failed to extract bgcode preview for %s: %s", filename, exc)
     elif ext in (".stl", ".obj"):
         thumbnail_path = await _render_mesh_thumbnail(file_path, thumbs_dir, filename)
 
@@ -1033,6 +1045,19 @@ def extract_gcode_metadata(header: str) -> dict[str, str]:
                 filament_types.append(material)
 
     return {"filament_type": ", ".join(filament_types)} if filament_types else {}
+
+
+def extract_bgcode_file_metadata(file_path: Path) -> tuple[dict, bytes | None, str]:
+    """Read Prusa binary G-code: file-card metadata plus the embedded thumbnail.
+
+    Returns ``(metadata, thumbnail_bytes, thumbnail_extension)``; the metadata
+    never carries the raw thumbnail bytes so it stays JSON serialisable.
+    """
+    parsed = parse_bgcode_metadata(file_path)
+    thumb = parsed.get("_thumbnail_data")
+    ext = parsed.get("_thumbnail_ext") or ".png"
+    metadata = {k: v for k, v in parsed.items() if k not in ("_thumbnail_data", "_thumbnail_ext")}
+    return metadata, thumb, ext
 
 
 def extract_gcode_file_metadata(file_path: Path) -> dict[str, str]:
@@ -2875,6 +2900,20 @@ async def upload_file(
             except Exception as e:
                 logger.warning("Failed to extract gcode thumbnail: %s", e)
 
+        elif ext == ".bgcode":
+            try:
+                metadata, bg_thumb, bg_ext = extract_bgcode_file_metadata(file_path)
+                if bg_thumb:
+                    thumb_filename = f"{uuid.uuid4().hex}{bg_ext}"
+                    thumb_path = (
+                        thumbnails_dir / thumb_filename
+                    )  # SEC-PATH-OK: thumb_filename = uuid.uuid4().hex + parser-chosen .png/.jpg
+                    with open(thumb_path, "wb") as f:
+                        f.write(bg_thumb)
+                    thumbnail_path = str(thumb_path)
+            except Exception as e:
+                logger.warning("Failed to extract bgcode preview: %s", e)
+
         elif ext.lower() in IMAGE_EXTENSIONS:
             # For image files, create a thumbnail from the image itself
             thumbnail_path = create_image_thumbnail(file_path, thumbnails_dir)
@@ -3175,6 +3214,20 @@ async def extract_zip_file(
                                 thumbnail_path = str(thumb_path)
                         except Exception as e:
                             logger.warning("Failed to extract gcode thumbnail from ZIP: %s", e)
+
+                    elif ext == ".bgcode":
+                        try:
+                            metadata, bg_thumb, bg_ext = extract_bgcode_file_metadata(file_path)
+                            if bg_thumb:
+                                thumb_filename = f"{uuid.uuid4().hex}{bg_ext}"
+                                thumb_path = (
+                                    thumbnails_dir / thumb_filename
+                                )  # SEC-PATH-OK: thumb_filename = uuid.uuid4().hex + parser-chosen .png/.jpg
+                                with open(thumb_path, "wb") as f:
+                                    f.write(bg_thumb)
+                                thumbnail_path = str(thumb_path)
+                        except Exception as e:
+                            logger.warning("Failed to extract bgcode preview from ZIP: %s", e)
 
                     elif ext.lower() in IMAGE_EXTENSIONS:
                         thumbnail_path = create_image_thumbnail(file_path, thumbnails_dir)
@@ -5318,6 +5371,7 @@ async def _run_slicer_with_fallback(
         not used_embedded_settings
         and request.printer_preset is not None
         and request.printer_preset.source == "standard"
+        and is_bambu_printer_preset(request.printer_preset.id)
         and start_gcode_is_missing(result.content, export_3mf=bool(request.export_3mf))
     ):
         logger.error(

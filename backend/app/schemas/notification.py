@@ -1,5 +1,6 @@
 """Pydantic schemas for notification providers."""
 
+import re
 from datetime import datetime
 from typing import Any, Literal
 
@@ -422,6 +423,18 @@ class AppDeviceRegister(BaseModel):
     # The app's own id for this server (it can be signed in to several). Sent back
     # with every push as data.server_id, so a tap opens the printer on the right server.
     app_server_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_.:-]{1,64}$")
+    # Notification sounds the app bundles: event type (print_complete, ...) -> sound id, and
+    # printer id -> sound id (a printer's sound wins). Absent = the phone's standard sound.
+    sounds: dict[str, str] = Field(default_factory=dict, max_length=20)
+    printer_sounds: dict[str, str] = Field(default_factory=dict, max_length=500)
+
+    @field_validator("sounds", "printer_sounds")
+    @classmethod
+    def _valid_sound_ids(cls, value: dict[str, str]) -> dict[str, str]:
+        for key, sound in value.items():
+            if not re.fullmatch(r"[a-z0-9_]{1,24}", sound) or not re.fullmatch(r"[A-Za-z0-9_]{1,40}", key):
+                raise ValueError("invalid sound or key")
+        return value
 
 
 class LiveActivityLabels(BaseModel):
@@ -444,6 +457,47 @@ class LiveActivityRegister(BaseModel):
     labels: LiveActivityLabels = Field(default_factory=LiveActivityLabels)
     time_zone: str | None = Field(default=None, max_length=64)
     hour12: bool | None = None
+
+
+class LiveActivityStartRegister(BaseModel):
+    """The app's push-to-start token (iOS 17.2+): lets the server start a Live Activity while the app is closed."""
+
+    push_token: str = Field(..., pattern=EXPO_PUSH_TOKEN_PATTERN, max_length=220)
+    push_to_start_token: str = Field(..., pattern=r"^[0-9a-fA-F]{32,512}$")
+    environment: str = Field(default="production", pattern=r"^(production|development)$")
+    bundle_id: str = Field(..., pattern=r"^[A-Za-z0-9.-]{3,155}$")
+    relay_url: str | None = Field(default=None, max_length=300)
+    labels: LiveActivityLabels = Field(default_factory=LiveActivityLabels)
+    time_zone: str | None = Field(default=None, max_length=64)
+    hour12: bool | None = None
+    # printer id -> name for the title of a remotely started activity
+    printer_names: dict[str, str] = Field(default_factory=dict, max_length=500)
+    # styling of the widget's LiveActivityAttributes (colours, deep link, ...); the app knows its own
+    attributes: dict[str, str | int | float | dict[str, int]] = Field(default_factory=dict, max_length=20)
+
+    @field_validator("printer_names")
+    @classmethod
+    def _valid_printer_names(cls, value: dict[str, str]) -> dict[str, str]:
+        for key, name in value.items():
+            if not key.isdigit() or len(name) > 100:
+                raise ValueError("invalid printer name entry")
+        return value
+
+    @field_validator("attributes")
+    @classmethod
+    def _valid_attributes(cls, value: dict) -> dict:
+        from backend.app.services.live_activity_push import ATTRIBUTE_KEYS
+
+        for key, item in value.items():
+            if key not in ATTRIBUTE_KEYS:
+                raise ValueError(f"unknown attribute {key}")
+            if isinstance(item, str) and len(item) > 300:
+                raise ValueError("attribute too long")
+        return value
+
+
+class LiveActivityStartEnd(BaseModel):
+    push_token: str = Field(..., pattern=EXPO_PUSH_TOKEN_PATTERN, max_length=220)
 
 
 class LiveActivityEnd(BaseModel):

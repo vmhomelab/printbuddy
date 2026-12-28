@@ -267,6 +267,7 @@ async def _print_again(
             )
         )
         stack.enter_context(patch("backend.app.main.download_file_try_paths_async", new=AsyncMock(return_value=None)))
+        stack.enter_context(patch("backend.app.main.download_internal_3mf_async", new=AsyncMock(return_value=None)))
         stack.enter_context(patch("backend.app.main.get_cached_3mf", return_value=None))
         stack.enter_context(patch("backend.app.main.cache_3mf_download"))
         stack.enter_context(patch("backend.app.main.peek_plate_index_in_3mf", return_value=3))

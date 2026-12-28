@@ -8,6 +8,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { ChamberLight } from './icons/ChamberLight';
 import { SkipObjectsModal, SkipObjectsIcon } from './SkipObjectsModal';
 import { CameraDiagnoseModal } from './CameraDiagnoseModal';
+import { CameraHASelectControls } from './PrinterHASelectRow';
 import { useStreamImgRef } from '../hooks/useStreamImgRef';
 import { useCommitted } from '../hooks/useCommitted';
 import { useCameraViewerId } from '../hooks/useCameraViewerId';
@@ -643,15 +644,16 @@ export function EmbeddedCameraViewer({ printerId, printerName, viewerIndex = 0, 
     >
       {/* Header */}
       <div
-        className={`flex items-center justify-between px-3 py-2 bg-bambu-dark border-b border-bambu-dark-tertiary ${isInline ? '' : 'cursor-grab active:cursor-grabbing'}`}
+        className={`flex items-center justify-between gap-2 px-3 py-2 bg-bambu-dark border-b border-bambu-dark-tertiary ${isInline ? '' : 'cursor-grab active:cursor-grabbing'}`}
         onMouseDown={isInline ? undefined : handleMouseDown}
         onTouchStart={isInline ? undefined : handleDragTouchStart}
       >
-        <div className="flex items-center gap-2 text-sm text-white truncate">
+        <div className="flex items-center gap-2 min-w-0 flex-1 text-sm text-white">
           {!isInline && <GripVertical className="w-4 h-4 text-bambu-gray flex-shrink-0" />}
           <span className="truncate">{printer?.name || printerName}</span>
         </div>
-        <div className="flex items-center gap-1 no-drag">
+        {!isMinimized && <CameraHASelectControls printerId={printerId} compact />}
+        <div className="flex items-center gap-1 shrink-0 no-drag">
           <button
             onClick={() => chamberLightMutation.mutate(!status?.chamber_light)}
             disabled={!status?.connected || chamberLightMutation.isPending || !hasPermission('printers:control')}
