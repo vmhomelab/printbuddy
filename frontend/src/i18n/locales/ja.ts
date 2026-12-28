@@ -1743,6 +1743,7 @@ export default {
       startPrint: '印刷を開始',
       stopPrint: '印刷を停止',
       requeue: '再キュー',
+      duplicate: '複製',
     },
     // Bulk edit
     projectLink: {
@@ -1808,6 +1809,9 @@ export default {
     toast: {
       cancelled: 'キャンセル済み',
       cancelFailed: 'アイテムのキャンセルに失敗しました',
+      duplicated: 'コピーをキューに追加しました',
+      duplicatedInBatch: 'コピーをバッチ「{{name}}」に追加しました',
+      duplicateFailed: '複製に失敗しました',
       removed: 'キューアイテムを削除しました',
       keptForOrder: '削除ではなくキャンセルしました: バッチオーダーがこのプレートを再度キューに追加できる唯一の実行です',
       historyKeptForOrders: 'バッチオーダーがまだ必要とする {{kept}} 件は残しました。',
@@ -1883,6 +1887,7 @@ export default {
       noEdit: 'このキューアイテムを編集する権限がありません',
       noCancel: 'このキューアイテムをキャンセルする権限がありません',
       noRequeue: 'アイテムを再キューする権限がありません',
+      noDuplicate: 'このキュー項目を複製する権限がありません',
       noRemove: 'このキューアイテムを削除する権限がありません',
       noClearHistory: 'すべての履歴をクリアする権限がありません',
       noEditItems: 'キューアイテムを編集する権限がありません',

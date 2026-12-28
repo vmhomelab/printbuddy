@@ -1744,6 +1744,7 @@ export default {
       startPrint: 'Iniciar impresión',
       stopPrint: 'Detener impresión',
       requeue: 'Volver a encolar',
+      duplicate: 'Duplicar',
     },
     // Bulk edit
     projectLink: {
@@ -1809,6 +1810,9 @@ export default {
     toast: {
       cancelled: 'Elemento de la cola cancelado',
       cancelFailed: 'Error al cancelar el elemento',
+      duplicated: 'Copia añadida a la cola',
+      duplicatedInBatch: 'Copia añadida al lote «{{name}}»',
+      duplicateFailed: 'No se pudo duplicar el elemento',
       removed: 'Elemento de la cola eliminado',
       keptForOrder: 'Cancelado en lugar de eliminado: es la única impresión desde la que el pedido puede volver a encolar esta cama',
       historyKeptForOrders: 'Se conservan {{kept}} que los pedidos todavía necesitan.',
@@ -1884,6 +1888,7 @@ export default {
       noEdit: 'No tiene permiso para editar este elemento de la cola',
       noCancel: 'No tiene permiso para cancelar este elemento de la cola',
       noRequeue: 'No tiene permiso para volver a encolar elementos',
+      noDuplicate: 'No tiene permiso para duplicar este elemento de la cola',
       noRemove: 'No tiene permiso para eliminar este elemento de la cola',
       noClearHistory: 'No tiene permiso para borrar todo el historial',
       noEditItems: 'No tiene permiso para editar elementos de la cola',

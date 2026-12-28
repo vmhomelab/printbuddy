@@ -1744,6 +1744,7 @@ export default {
       startPrint: 'Avvia Stampa',
       stopPrint: 'Ferma Stampa',
       requeue: 'Rimetti in coda',
+      duplicate: 'Duplica',
     },
     // Bulk edit
     projectLink: {
@@ -1809,6 +1810,9 @@ export default {
     toast: {
       cancelled: 'Elemento coda annullato',
       cancelFailed: 'Annullamento non riuscito',
+      duplicated: 'Copia aggiunta alla coda',
+      duplicatedInBatch: 'Copia aggiunta al lotto «{{name}}»',
+      duplicateFailed: 'Duplicazione non riuscita',
       removed: 'Elemento coda rimosso',
       keptForOrder: 'Annullato anziché rimosso: è l\'unica stampa da cui la commessa può riaccodare questa piastra',
       historyKeptForOrders: '{{kept}} conservate perché servono ancora alle commesse.',
@@ -1884,6 +1888,7 @@ export default {
       noEdit: 'Non hai il permesso di modificare questo elemento coda',
       noCancel: 'Non hai il permesso di annullare questo elemento coda',
       noRequeue: 'Non hai il permesso di rimettere in coda elementi',
+      noDuplicate: 'Non hai il permesso di duplicare questo elemento coda',
       noRemove: 'Non hai il permesso di rimuovere questo elemento coda',
       noClearHistory: 'Non hai il permesso di svuotare tutta la cronologia',
       noEditItems: 'Non hai il permesso di modificare elementi coda',

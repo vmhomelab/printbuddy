@@ -1762,6 +1762,7 @@ export default {
       startPrint: 'Start Print',
       stopPrint: 'Stop Print',
       requeue: 'Re-queue',
+      duplicate: 'Duplicate',
     },
     // Bulk edit
     projectLink: {
@@ -1827,6 +1828,9 @@ export default {
     toast: {
       cancelled: 'Queue item cancelled',
       cancelFailed: 'Failed to cancel item',
+      duplicated: 'Copy added to the queue',
+      duplicatedInBatch: 'Copy added to batch "{{name}}"',
+      duplicateFailed: 'Failed to duplicate item',
       removed: 'Queue item removed',
       keptForOrder: 'Cancelled instead of removed: this is the only run its batch order can re-queue this plate from',
       historyKeptForOrders: 'Kept {{kept}} that batch orders still need.',
@@ -1903,6 +1907,7 @@ export default {
       noEdit: 'You do not have permission to edit this queue item',
       noCancel: 'You do not have permission to cancel this queue item',
       noRequeue: 'You do not have permission to re-queue items',
+      noDuplicate: 'You do not have permission to duplicate this queue item',
       noRemove: 'You do not have permission to remove this queue item',
       noClearHistory: 'You do not have permission to clear all history',
       noEditItems: 'You do not have permission to edit queue items',

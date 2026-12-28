@@ -1744,6 +1744,7 @@ export default {
       startPrint: '开始打印',
       stopPrint: '停止打印',
       requeue: '重新排队',
+      duplicate: '复制',
     },
     // Bulk edit
     projectLink: {
@@ -1809,6 +1810,9 @@ export default {
     toast: {
       cancelled: '队列项目已取消',
       cancelFailed: '取消项目失败',
+      duplicated: '已将副本添加到队列',
+      duplicatedInBatch: '已将副本添加到批次“{{name}}”',
+      duplicateFailed: '复制失败',
       removed: '队列项目已移除',
       keptForOrder: '已取消而非移除：这是批量订单可以重新排入该板的唯一一次打印',
       historyKeptForOrders: '保留了批量订单仍需要的 {{kept}} 项。',
@@ -1884,6 +1888,7 @@ export default {
       noEdit: '您没有编辑此队列项目的权限',
       noCancel: '您没有取消此队列项目的权限',
       noRequeue: '您没有重新排队的权限',
+      noDuplicate: '您没有权限复制此队列项目',
       noRemove: '您没有移除此队列项目的权限',
       noClearHistory: '您没有清除所有历史的权限',
       noEditItems: '您没有编辑队列项目的权限',

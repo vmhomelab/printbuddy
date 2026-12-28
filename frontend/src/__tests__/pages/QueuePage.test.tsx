@@ -1636,6 +1636,33 @@ describe('QueuePage', () => {
       expect(cancelButtons.length).toBeGreaterThan(0);
     });
 
+    it('duplicates a pending item, alone or in a batch', async () => {
+      const duplicated: number[] = [];
+      server.use(
+        ...serveQueue([
+          ...mockQueueItems,
+          { ...mockQueueItems[0], id: 4, archive_name: 'Batch Print', batch_id: 7, batch_name: 'Parts ×1' },
+        ]),
+        http.post('/api/v1/queue/:id/duplicate', ({ params }) => {
+          const id = Number(params.id);
+          duplicated.push(id);
+          return HttpResponse.json({ ...mockQueueItems[0], id: 100 + id, batch_name: id === 4 ? 'Parts ×2' : null });
+        })
+      );
+      const user = userEvent.setup();
+      render(<QueuePage />);
+      await screen.findByText('Test Print 1');
+
+      // Neither the printing nor the completed item has one; the batch is collapsed.
+      await user.click(screen.getByTitle('Duplicate'));
+      expect(await screen.findByText('Copy added to the queue')).toBeInTheDocument();
+
+      await user.click(screen.getByTitle('Expand batch'));
+      await user.click(screen.getAllByTitle('Duplicate')[1]);
+      expect(await screen.findByText('Copy added to batch "Parts ×2"')).toBeInTheDocument();
+      expect(duplicated).toEqual([1, 4]);
+    });
+
     it('shows stop button for printing items', async () => {
       render(<QueuePage />);
 
