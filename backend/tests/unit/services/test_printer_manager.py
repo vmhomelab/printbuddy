@@ -4,6 +4,7 @@ Tests printer connection management, status tracking, and print control.
 """
 
 import logging
+from importlib import import_module
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -468,6 +469,36 @@ class TestPrinterManager:
 
         # State should remain unchanged
         assert mock_client.state.connected is False
+
+    @pytest.mark.parametrize(
+        ("module", "class_name"),
+        [
+            ("moonraker", "MoonrakerPrinterClient"),
+            ("prusalink", "PrusaLinkPrinterClient"),
+            ("prusaconnect", "PrusaConnectMobilePrinterClient"),
+            ("prusaconnectlocal", "PrusaConnectLocalPrinterClient"),
+            ("octoprint", "OctoPrintPrinterClient"),
+            ("elegoo_sdcp", "ElegooSDCPPrinterClient"),
+        ],
+    )
+    def test_mark_printer_offline_leaves_other_providers_unchanged(self, manager, module, class_name):
+        """Only the Bambu client presumes a power cut (#120).
+
+        The others had no ``mark_power_off``, so this raised after the plug had
+        already been switched off, and the request answered with a 500.
+        """
+        client_class = getattr(import_module(f"backend.app.services.printer_providers.{module}"), class_name)
+        # The method must not need a connection, so skip __init__.
+        client = object.__new__(client_class)
+        client.state = MagicMock(connected=True, state="IDLE")
+        manager._clients[1] = client
+        manager._on_status_change = MagicMock()
+
+        manager.mark_printer_offline(1)
+
+        assert client.state.connected is True
+        assert client.state.state == "IDLE"
+        manager._on_status_change.assert_not_called()
 
     # ========================================================================
     # Tests for start_print

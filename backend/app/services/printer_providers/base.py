@@ -35,3 +35,20 @@ class PrinterClientProtocol(Protocol):
     def stop_print(self) -> bool: ...
 
     def request_status_update(self) -> bool: ...
+
+    def mark_power_off(self) -> bool: ...
+
+
+class PrinterClientBase:
+    """Defaults shared by the provider clients other than Bambu."""
+
+    def mark_power_off(self) -> bool:
+        """Leave a power cut to the provider's own connection check.
+
+        ``PrinterManager.mark_printer_offline`` calls this after a smart plug was
+        switched off. That is a presumption, and only the Bambu client can take
+        it back when the printer turns out to be alive (#2629). These clients
+        notice the missing printer by themselves, so nothing changes here, and
+        False says so.
+        """
+        return False

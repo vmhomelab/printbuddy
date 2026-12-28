@@ -10,6 +10,7 @@ import httpx
 
 from backend.app.services.bambu_mqtt import FilaSwitchState, NozzleInfo, PrintOptions
 from backend.app.services.printer_providers._http_common import serialized_status_update
+from backend.app.services.printer_providers.base import PrinterClientBase
 
 PRUSA_CONNECT_MOBILE_BASE_URL = "https://connect-mobile-api.prusa3d.com"
 
@@ -117,7 +118,7 @@ def _first_present(values: dict[str, Any], *keys: str) -> Any:
     return None
 
 
-class PrusaConnectMobilePrinterClient:
+class PrusaConnectMobilePrinterClient(PrinterClientBase):
     """Client for the Prusa Connect mobile API.
 
     The mobile API is cloud-scoped: the configured printer address field stores
