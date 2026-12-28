@@ -1744,6 +1744,7 @@ export default {
       startPrint: '開始列印',
       stopPrint: '停止列印',
       requeue: '重新佇列',
+      duplicate: '複製',
     },
     // Bulk edit
     projectLink: {
@@ -1809,6 +1810,9 @@ export default {
     toast: {
       cancelled: '佇列項目已取消',
       cancelFailed: '取消項目失敗',
+      duplicated: '已將副本加入佇列',
+      duplicatedInBatch: '已將副本加入批次「{{name}}」',
+      duplicateFailed: '複製失敗',
       removed: '佇列項目已移除',
       keptForOrder: '已取消而非移除：這是批次訂單可以重新排入該板的唯一一次列印',
       historyKeptForOrders: '保留了批次訂單仍需要的 {{kept}} 項。',
@@ -1884,6 +1888,7 @@ export default {
       noEdit: '您沒有編輯此佇列項目的權限',
       noCancel: '您沒有取消此佇列項目的權限',
       noRequeue: '您沒有重新佇列的權限',
+      noDuplicate: '您沒有權限複製此佇列項目',
       noRemove: '您沒有移除此佇列項目的權限',
       noClearHistory: '您沒有清除所有歷史的權限',
       noEditItems: '您沒有編輯佇列項目的權限',

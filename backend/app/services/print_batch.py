@@ -21,15 +21,17 @@ import logging
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from backend.app.models.archive import PrintArchive
+from backend.app.models.library import LibraryFile
 from backend.app.models.print_batch import PrintBatch, PrintBatchPlate
 from backend.app.models.print_log import PrintLogEntry
 from backend.app.models.print_queue import PrintQueueItem, PrintQueueVariant
 from backend.app.services.queue_item_printer import drop_printer_resolved
-from backend.app.services.queue_position import next_queue_position
+from backend.app.services.queue_position import lock_queue_positions, next_queue_position
 
 logger = logging.getLogger(__name__)
 
@@ -636,3 +638,118 @@ async def dispatch_remaining(
         logger.info("Batch %s: skipped %d plate(s) with no item to clone", batch.id, len(stranded))
     logger.info("Dispatched %d item(s) for batch %s", len(created), batch.id)
     return created
+
+
+def auto_batch_name(source_name: str | None, quantity: int) -> str:
+    """The name a batch of copies gets when nobody types one: "Bracket ×5"."""
+    base = (source_name or "Batch").replace(".gcode.3mf", "").replace(".3mf", "")
+    return f"{base} ×{quantity}"
+
+
+async def _has_auto_name(db: AsyncSession, batch: PrintBatch, source: PrintQueueItem) -> bool:
+    """Whether *batch* still has the name it was given automatically.
+
+    Nothing records who chose a name, so it is derived again from the file the
+    batch prints. A name typed by hand that merely ends in "×5" does not match.
+    When the file has been renamed or deleted the answer is no: a stale count
+    in a name is better than rewriting one somebody chose.
+    """
+    names: set[str | None] = set()
+    library_file_id = batch.library_file_id
+    if batch.archive_id is not None:
+        archive = await db.get(PrintArchive, batch.archive_id)
+        if archive is not None:
+            names |= {archive.print_name, archive.filename}
+    elif library_file_id is None and source.variants:
+        # A cross-model job is named after its first candidate file.
+        library_file_id = source.variants[0].library_file_id
+    if library_file_id is not None:
+        library_file = await db.get(LibraryFile, library_file_id)
+        if library_file is not None:
+            names |= {(library_file.file_metadata or {}).get("print_name"), library_file.filename}
+    return batch.name in {auto_batch_name(name, batch.quantity) for name in names if name}
+
+
+async def _lock_batch(db: AsyncSession, batch_id: int) -> PrintBatch | None:
+    """Load *batch_id* fresh, with its plates, and keep others from changing it.
+
+    The UPDATE changes nothing: it takes the row lock on PostgreSQL and the
+    write lock on SQLite. Without it two requests could both read "5 wanted"
+    and both write 6. Returns None if the batch is gone.
+    """
+    await lock_queue_positions(db)
+    await db.execute(update(PrintBatch).where(PrintBatch.id == batch_id).values(quantity=PrintBatch.quantity))
+    return (
+        await db.execute(
+            select(PrintBatch)
+            .options(selectinload(PrintBatch.plates))
+            .where(PrintBatch.id == batch_id)
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
+
+
+async def duplicate_queue_item(
+    db: AsyncSession, source: PrintQueueItem, *, created_by_id: int | None = None
+) -> PrintQueueItem:
+    """Queue one more copy of the pending item *source*, with the same settings.
+
+    A copy of a batch member joins the batch, right after its last pending
+    member, and the order asks for one run more of that plate: without that the
+    extra copy would be counted against the runs the order already owes. Any
+    other copy goes to the end of the queue, like every added job (#3200).
+
+    Safe against the scheduler starting members of the batch meanwhile: it
+    changes an item's status, never its position, so the place after the last
+    member stays right, and with no pending member left the copy goes to the end.
+
+    *source* needs its ``variants`` loaded. The caller commits.
+    """
+    batch = await _lock_batch(db, source.batch_id) if source.batch_id is not None else None
+
+    position = await next_queue_position(db)
+    if batch is not None:
+        last_member = (
+            await db.execute(
+                select(func.max(PrintQueueItem.position))
+                .where(PrintQueueItem.batch_id == batch.id)
+                .where(PrintQueueItem.status == "pending")
+            )
+        ).scalar()
+        if last_member is not None:
+            position = last_member + 1
+            await db.execute(
+                update(PrintQueueItem)
+                .where(PrintQueueItem.status == "pending")
+                .where(PrintQueueItem.position >= position)
+                .values(position=PrintQueueItem.position + 1)
+            )
+
+    clone = _clone_queue_item(source, position=position, created_by_id=created_by_id)
+    clone.batch_id = batch.id if batch is not None else None
+    # Unlike a dispatch, a copy of a job that waits for a time waits for it too:
+    # without it the copy could start before the original.
+    clone.scheduled_time = source.scheduled_time
+    db.add(clone)
+    await db.flush()
+    for variant in source.variants:
+        cloned_variant = PrintQueueVariant(queue_item_id=clone.id)
+        for column in CLONED_VARIANT_COLUMNS:
+            setattr(cloned_variant, column, getattr(variant, column))
+        db.add(cloned_variant)
+
+    if batch is not None:
+        has_auto_name = await _has_auto_name(db, batch, source)
+        if batch.plates:
+            target = next((row for row in batch.plates if row.plate_id == source.plate_id), None)
+            if target is not None:
+                target.quantity_target += 1
+            batch.quantity = max(1, sum(row.quantity_target for row in batch.plates))
+        else:
+            batch.quantity = (batch.quantity or 0) + 1
+        if has_auto_name:
+            batch.name = f"{batch.name.rpartition(' ×')[0]} ×{batch.quantity}"[:255]
+        await db.flush()
+        await refresh_batch_status(db, batch)
+
+    return clone

@@ -1744,6 +1744,7 @@ export default {
       startPrint: 'Druck starten',
       stopPrint: 'Druck stoppen',
       requeue: 'Erneut einreihen',
+      duplicate: 'Duplizieren',
     },
     // Bulk edit
     projectLink: {
@@ -1809,6 +1810,9 @@ export default {
     toast: {
       cancelled: 'Warteschlangenelement abgebrochen',
       cancelFailed: 'Element konnte nicht abgebrochen werden',
+      duplicated: 'Kopie zur Warteschlange hinzugefügt',
+      duplicatedInBatch: 'Kopie zum Stapel „{{name}}“ hinzugefügt',
+      duplicateFailed: 'Element konnte nicht dupliziert werden',
       removed: 'Warteschlangenelement entfernt',
       keptForOrder: 'Abgebrochen statt entfernt: Nur aus diesem Durchlauf kann der Stapelauftrag diese Platte erneut einreihen',
       historyKeptForOrders: '{{kept}} behalten, die Stapelaufträge noch brauchen.',
@@ -1884,6 +1888,7 @@ export default {
       noEdit: 'Sie haben keine Berechtigung, dieses Warteschlangenelement zu bearbeiten',
       noCancel: 'Sie haben keine Berechtigung, dieses Warteschlangenelement abzubrechen',
       noRequeue: 'Sie haben keine Berechtigung, Elemente erneut einzureihen',
+      noDuplicate: 'Sie haben keine Berechtigung, dieses Warteschlangenelement zu duplizieren',
       noRemove: 'Sie haben keine Berechtigung, dieses Warteschlangenelement zu entfernen',
       noClearHistory: 'Sie haben keine Berechtigung, den gesamten Verlauf zu löschen',
       noEditItems: 'Sie haben keine Berechtigung, Warteschlangenelemente zu bearbeiten',

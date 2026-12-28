@@ -592,7 +592,7 @@ class PrusaConnectLocalDiscoverRequest(BaseModel):
 async def discover_prusa_connect_local_printers(
     body: PrusaConnectLocalDiscoverRequest,
     _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_CREATE),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """List the printers a Prusa Connect Local server knows about.
 
@@ -703,7 +703,7 @@ def _prusa_connect_local_http_error(exc: Exception) -> HTTPException:
 async def get_prusa_connect_local_controls(
     printer_id: int,
     _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_READ),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Live values and the control verbs Prusa Connect Local resolved for this printer."""
     printer, client = await _prusa_connect_local_printer(printer_id, db)
@@ -719,7 +719,7 @@ async def get_prusa_connect_local_controls(
 async def detect_prusa_connect_local_camera(
     printer_id: int,
     _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_UPDATE),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Look up the camera Prusa Connect Local declares for this printer and use it.
 
@@ -752,7 +752,7 @@ async def send_prusa_connect_local_command(
     printer_id: int,
     body: PrusaConnectLocalCommandRequest,
     _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Send one manual-control verb; Prusa Connect Local validates the arguments."""
     verb = body.verb.removeprefix("core.command.")
