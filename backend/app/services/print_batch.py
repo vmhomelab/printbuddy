@@ -692,7 +692,7 @@ async def _lock_batch(db: AsyncSession, batch_id: int) -> PrintBatch | None:
 async def duplicate_queue_item(
     db: AsyncSession, source: PrintQueueItem, *, created_by_id: int | None = None
 ) -> PrintQueueItem:
-    """Queue one more copy of the pending item *source*, with the same settings.
+    """Queue one more copy of the pending or printing item *source*, with the same settings.
 
     A copy of a batch member joins the batch, right after its last pending
     member, and the order asks for one run more of that plate: without that the

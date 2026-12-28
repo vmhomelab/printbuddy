@@ -585,7 +585,7 @@ function SortableQueueItem({
   item: PrintQueueItem;
   position?: number;
   onEdit: () => void;
-  // Queue one more copy with the same settings; pending items only.
+  // Queue one more copy with the same settings; pending and printing items.
   onDuplicate?: () => void;
   onCancel: () => void;
   onRemove: () => void;
@@ -701,6 +701,19 @@ function SortableQueueItem({
   };
 
   const isPrinting = item.status === 'printing';
+  const mayDuplicate = hasPermission('queue:create') && canModify('queue', 'update', item.created_by_id);
+  const duplicateButton = onDuplicate && (
+    <Button
+      variant="ghost"
+      size="sm"
+      onClick={onDuplicate}
+      disabled={!mayDuplicate}
+      title={mayDuplicate ? t('queue.actions.duplicate') : t('queue.permissions.noDuplicate')}
+      className="p-1.5 sm:p-2"
+    >
+      <Copy className="w-4 h-4" />
+    </Button>
+  );
   const isPending = item.status === 'pending';
   const isHistory = ['completed', 'failed', 'skipped', 'cancelled'].includes(item.status);
 
@@ -1145,6 +1158,7 @@ function SortableQueueItem({
                 <FolderKanban className="w-4 h-4" />
               </Button>
             )}
+            {isPrinting && duplicateButton}
             {isPrinting && (
               <Button
                 variant="ghost"
@@ -1187,22 +1201,7 @@ function SortableQueueItem({
                 >
                   <Pencil className="w-4 h-4" />
                 </Button>
-                {onDuplicate && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={onDuplicate}
-                    disabled={!hasPermission('queue:create') || !canModify('queue', 'update', item.created_by_id)}
-                    title={
-                      !hasPermission('queue:create') || !canModify('queue', 'update', item.created_by_id)
-                        ? t('queue.permissions.noDuplicate')
-                        : t('queue.actions.duplicate')
-                    }
-                    className="p-1.5 sm:p-2"
-                  >
-                    <Copy className="w-4 h-4" />
-                  </Button>
-                )}
+                {duplicateButton}
                 <Button
                   variant="ghost"
                   size="sm"
@@ -3077,6 +3076,7 @@ export function QueuePage() {
                     key={item.id}
                     item={item}
                     onEdit={() => {}}
+                    onDuplicate={() => duplicateMutation.mutate(item.id)}
                     onCancel={() => {}}
                     onRemove={() => {}}
                     onStop={() => setConfirmAction({ type: 'stop', item })}
