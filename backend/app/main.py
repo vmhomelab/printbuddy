@@ -3452,7 +3452,10 @@ async def on_printer_status_change(printer_id: int, state: PrinterState):
                 printer_manager.is_awaiting_plate_clear(printer_id),
             )
     except Exception:
-        pass  # Don't fail status callback if MQTT fails
+        # Don't fail the status callback if MQTT fails, but never swallow it
+        # silently: the status topic is retained, so a silent failure leaves
+        # subscribers trusting a stale state (#118).
+        logging.getLogger(__name__).exception("MQTT relay status publish failed for printer %s", printer_id)
 
     if _last_status_broadcast.get(printer_id) == status_key:
         return  # No change, skip WebSocket broadcast
