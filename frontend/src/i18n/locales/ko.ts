@@ -1737,6 +1737,7 @@ export default {
       startPrint: '인쇄 시작',
       stopPrint: '인쇄 정지',
       requeue: '재대기',
+      duplicate: '복제',
     },
     // Bulk edit
     bulkEdit: {
@@ -1785,6 +1786,9 @@ export default {
     toast: {
       cancelled: '대기열 항목이 취소되었습니다',
       cancelFailed: '항목 취소 실패',
+      duplicated: '복사본을 대기열에 추가했습니다',
+      duplicatedInBatch: '복사본을 배치 "{{name}}"에 추가했습니다',
+      duplicateFailed: '복제하지 못했습니다',
       removed: '대기열 항목이 제거되었습니다',
       keptForOrder: '제거 대신 취소했습니다: 배치 주문이 이 플레이트를 다시 대기열에 넣을 수 있는 유일한 실행입니다',
       historyKeptForOrders: '배치 주문에 아직 필요한 {{kept}}건은 남겨 두었습니다.',
@@ -1861,6 +1865,7 @@ export default {
       noEdit: '이 대기열 항목을 편집할 권한이 없습니다',
       noCancel: '이 대기열 항목을 취소할 권한이 없습니다',
       noRequeue: '항목을 재대기할 권한이 없습니다',
+      noDuplicate: '이 대기열 항목을 복제할 권한이 없습니다',
       noRemove: '이 대기열 항목을 제거할 권한이 없습니다',
       noClearHistory: '모든 기록을 지울 권한이 없습니다',
       noEditItems: '대기열 항목을 편집할 권한이 없습니다',

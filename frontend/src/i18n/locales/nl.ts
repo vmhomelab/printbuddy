@@ -1759,6 +1759,7 @@ export default {
       startPrint: 'Afdruk starten',
       stopPrint: 'Afdruk stoppen',
       requeue: 'Opnieuw in wachtrij plaatsen',
+      duplicate: 'Dupliceren',
     },
     // Bulk edit
     bulkEdit: {
@@ -1807,6 +1808,9 @@ export default {
     toast: {
       cancelled: 'Wachtrij-item geannuleerd',
       cancelFailed: 'Item annuleren mislukt',
+      duplicated: 'Kopie toegevoegd aan de wachtrij',
+      duplicatedInBatch: 'Kopie toegevoegd aan batch "{{name}}"',
+      duplicateFailed: 'Dupliceren mislukt',
       removed: 'Wachtrij-item verwijderd',
       keptForOrder: 'Geannuleerd in plaats van verwijderd: dit is de enige run waaruit de batchorder deze plaat opnieuw in de wachtrij kan zetten',
       historyKeptForOrders: '{{kept}} bewaard die batchorders nog nodig hebben.',
@@ -1883,6 +1887,7 @@ export default {
       noEdit: 'Je hebt geen toestemming om dit wachtrij-item te bewerken',
       noCancel: 'Je hebt geen toestemming om dit wachtrij-item te annuleren',
       noRequeue: 'Je hebt geen toestemming om items opnieuw in de wachtrij te plaatsen',
+      noDuplicate: 'Je hebt geen toestemming om dit wachtrij-item te dupliceren',
       noRemove: 'Je hebt geen toestemming om dit wachtrij-item te verwijderen',
       noClearHistory: 'Je hebt geen toestemming om de volledige geschiedenis te wissen',
       noEditItems: 'Je hebt geen toestemming om wachtrij-items te bewerken',
