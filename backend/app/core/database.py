@@ -6309,6 +6309,16 @@ async def _run_migrations(conn):
     # (``print_cost_estimate.fill_plate_estimates``).
     await _safe_execute(conn, "ALTER TABLE print_archives ADD COLUMN plate_estimates JSON")
 
+    # Migration: Bambu monitor-only mode, per printer (#88). Off by default, so
+    # no printer stops accepting commands on upgrade. The backfill covers a
+    # table create_all() already gave the column (the ALTER is then swallowed
+    # as a duplicate and existing rows keep NULL).
+    await _safe_execute(conn, "ALTER TABLE printers ADD COLUMN bambu_monitor_only BOOLEAN DEFAULT FALSE")
+    async with conn.begin_nested():
+        await conn.execute(
+            text("UPDATE printers SET bambu_monitor_only = :off WHERE bambu_monitor_only IS NULL"), {"off": False}
+        )
+
     await _backfill_archive_run_photos(conn)
 
     await _migrate_auth_datetimes_to_timestamp(conn)
@@ -6488,6 +6498,7 @@ _PG_COLUMNS_SET_FROM_MODEL = (
     ("print_queue", "nozzle_offset_cali"),
     ("print_queue", "preheat_override"),
     ("print_queue", "skip_filament_check"),
+    ("printers", "bambu_monitor_only"),
     ("printers", "camera_light_auto"),
     ("printers", "external_camera_use_wallclock_timestamps"),
     ("smart_plugs", "auto_off_after_drying"),

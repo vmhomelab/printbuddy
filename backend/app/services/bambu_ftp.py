@@ -578,6 +578,7 @@ class BambuFTPClient:
         force_prot_c: bool = False,
         respect_handshake_cooloff: bool = True,
         records_handshake_cooloff: bool = True,
+        monitor_only: bool = False,
     ):
         """Set ``respect_handshake_cooloff=False`` for bounded, user-initiated work.
 
@@ -594,6 +595,9 @@ class BambuFTPClient:
         ``records_handshake_cooloff=False`` keeps a failed handshake on this
         client from opening the cool-off for everyone: for a side check whose
         refusal says nothing about the printer's file service at large.
+
+        ``monitor_only`` is the printer's ``bambu_monitor_only`` setting (#88):
+        :meth:`delete_file` refuses every delete on such a printer.
         """
         self.ip_address = ip_address
         self.access_code = access_code
@@ -602,6 +606,7 @@ class BambuFTPClient:
         self.force_prot_c = force_prot_c
         self.respect_handshake_cooloff = respect_handshake_cooloff
         self.records_handshake_cooloff = records_handshake_cooloff
+        self.monitor_only = bool(monitor_only)
         # Why the last connect/upload on this client failed, for a caller that
         # only gets a bool back (#2899). Per instance, so it describes one
         # operation and cannot be overwritten by work against another printer.
@@ -1099,8 +1104,15 @@ class BambuFTPClient:
         remote_path: str,
         progress_callback: Callable[[int, int], None] | None = None,
     ) -> bool:
-        """Upload a file to the printer with optional progress callback."""
+        """Upload a file to the printer with optional progress callback.
+
+        Refused on a monitor-only printer (#88), which is never written to.
+        """
         self.last_failure = None
+        if self.monitor_only:
+            logger.warning("monitor-only: blocked FTP upload of %s on %s", remote_path, self.ip_address)
+            self.last_failure = FtpFailure(FtpFailureKind.UNKNOWN, "monitor-only printer")
+            return False
         if not self._ftp:
             logger.warning("upload_file: FTP not connected")
             self.last_failure = FtpFailure(FtpFailureKind.UNKNOWN, "no FTP connection")
@@ -1324,7 +1336,13 @@ class BambuFTPClient:
         Returns :class:`DeleteResult` distinguishing the file-not-found case
         (550) from network / auth / transient FTP failure. Callers that just
         want "did it work" should check ``result == DeleteResult.DELETED``.
+
+        A monitor-only printer (#88) is never written to, so on one every
+        delete is refused with a warning and FAILED, before any FTP command.
         """
+        if self.monitor_only:
+            logger.warning("monitor-only: blocked FTP delete of %s on %s", remote_path, self.ip_address)
+            return DeleteResult.FAILED
         if not self._ftp:
             return DeleteResult.FAILED
 
@@ -1977,6 +1995,7 @@ async def upload_file_async(
     printer_model: str | None = None,
     respect_handshake_cooloff: bool = True,
     failure: FtpFailureReport | None = None,
+    monitor_only: bool = False,
 ) -> bool:
     """Async wrapper for uploading a file with timeout and progress callback.
 
@@ -2002,7 +2021,12 @@ async def upload_file_async(
             Passed through ``with_ftp_retry`` unchanged, so it ends up holding
             the last attempt's reason -- which is the one that decided the
             outcome.
+        monitor_only: the printer's ``bambu_monitor_only`` setting (#88). When
+            set, nothing is uploaded and no connection is opened.
     """
+    if monitor_only:
+        logger.warning("monitor-only: blocked FTP upload of %s on %s", remote_path, ip_address)
+        return False
     loop = asyncio.get_event_loop()
     is_a1 = printer_model in BambuFTPClient.A1_MODELS if printer_model else False
     deadline = _upload_deadline(local_path) if timeout is None else timeout
@@ -2029,6 +2053,7 @@ async def upload_file_async(
             printer_model=printer_model,
             force_prot_c=force_prot_c,
             respect_handshake_cooloff=respect_handshake_cooloff,
+            monitor_only=monitor_only,
         )
         try:
             if client.connect():
@@ -2267,6 +2292,7 @@ async def delete_file_async(
     printer_model: str | None = None,
     timeout: float = 60.0,
     respect_handshake_cooloff: bool = True,
+    monitor_only: bool = False,
 ) -> DeleteResult:
     """Async wrapper for deleting a file.
 
@@ -2283,7 +2309,12 @@ async def delete_file_async(
             that clears the way for a dispatch shares the upload's exemption --
             it is one connection, and in #2898's trace it is the one that armed
             the cool-off the upload then spent all four attempts against.
+        monitor_only: the printer's ``bambu_monitor_only`` setting (#88). When
+            set, nothing is deleted and no connection is opened.
     """
+    if monitor_only:
+        logger.warning("monitor-only: blocked FTP delete of %s on %s", remote_path, ip_address)
+        return DeleteResult.FAILED
     loop = asyncio.get_event_loop()
 
     def _delete() -> DeleteResult:
@@ -2293,6 +2324,7 @@ async def delete_file_async(
             timeout=socket_timeout,
             printer_model=printer_model,
             respect_handshake_cooloff=respect_handshake_cooloff,
+            monitor_only=monitor_only,
         )
         if client.connect():
             try:
@@ -2486,6 +2518,7 @@ async def delete_archived_timelapse(
     verified: bool,
     printer_model: str | None = None,
     printer_name: str = "",
+    monitor_only: bool = False,
 ) -> bool:
     """Remove a timelapse from the printer once it is safely in the archive.
 
@@ -2506,7 +2539,13 @@ async def delete_archived_timelapse(
     diff still excludes that filename next time because it is attached to an
     archive, and nothing else in the flow cares. Returns True only on an actual
     delete or a 550 (already gone).
+
+    A monitor-only printer (#88) keeps its copy: ``monitor_only`` skips the
+    delete outright.
     """
+    if monitor_only:
+        logger.info("[TIMELAPSE] Keeping %s on monitor-only printer %s", remote_path, printer_name)
+        return False
     if not verified:
         logger.warning(
             "[TIMELAPSE] Not deleting %s from printer %s: the download was never size-checked",

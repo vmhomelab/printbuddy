@@ -8900,6 +8900,7 @@ async def _attach_first_unclaimed_timelapse(
         verified=expected_size is not None,
         printer_model=printer.model,
         printer_name=printer.name,
+        monitor_only=bool(getattr(printer, "bambu_monitor_only", False)),
     )
     return True
 
@@ -10460,6 +10461,7 @@ async def _cleanup_sd_card_after_print(
                                 printer.access_code,
                                 remote_path,
                                 printer_model=printer.model,
+                                monitor_only=bool(getattr(printer, "bambu_monitor_only", False)),
                             )
                         except Exception as e:
                             delete_result = DeleteResult.FAILED

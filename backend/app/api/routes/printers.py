@@ -477,6 +477,7 @@ async def create_printer(
         api_url=printer_data.api_url,
         auth_token=printer_data.auth_token,
         provider_options=printer_data.provider_options if printer_data.provider == "prusaconnectlocal" else None,
+        bambu_monitor_only=printer_data.bambu_monitor_only,
     )
     if not test_result.get("success"):
         if printer_data.provider == "bambu":
@@ -937,6 +938,10 @@ async def get_developer_mode_warnings(
 
     warnings = []
     for printer in printers:
+        # A monitor-only printer is kept out of Developer Mode on purpose, so
+        # the banner would only be noise there (#88).
+        if printer.bambu_monitor_only:
+            continue
         state = statuses.get(printer.id)
         if state and state.connected and state.developer_mode is False:
             warnings.append(
@@ -1058,7 +1063,16 @@ async def update_printer(
     # Reconnect if connection settings changed
     if any(
         k in update_data
-        for k in ["ip_address", "api_url", "access_code", "auth_token", "provider_options", "is_active"]
+        for k in [
+            "ip_address",
+            "api_url",
+            "access_code",
+            "auth_token",
+            "provider_options",
+            "is_active",
+            # The client is built with it, so a change takes a fresh one (#88).
+            "bambu_monitor_only",
+        ]
     ):
         printer_manager.disconnect_printer(printer_id)
         if printer.is_active:
@@ -1841,6 +1855,7 @@ async def diagnose_connection(
         req.ip_address,
         serial_number=req.serial_number or None,
         access_code=req.access_code or None,
+        monitor_only=req.bambu_monitor_only,
     )
 
 
@@ -2710,6 +2725,7 @@ async def upload_printer_file(
                 tmp_path,
                 remote_path,
                 printer_model=printer.model,
+                monitor_only=bool(getattr(printer, "bambu_monitor_only", False)),
             )
     finally:
         tmp_path.unlink(missing_ok=True)
@@ -3447,7 +3463,13 @@ async def delete_printer_file(
 
     from backend.app.services.bambu_ftp import DeleteResult
 
-    result = await delete_file_async(printer.ip_address, printer.access_code, path, printer_model=printer.model)
+    result = await delete_file_async(
+        printer.ip_address,
+        printer.access_code,
+        path,
+        printer_model=printer.model,
+        monitor_only=bool(getattr(printer, "bambu_monitor_only", False)),
+    )
     if result != DeleteResult.FAILED:
         # Gone from the printer: a preview must not be served from the old copy.
         printer_file_cache.forget(printer_id, path)

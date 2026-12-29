@@ -60,6 +60,9 @@ class Printer(Base):
     # Picked for the chamber light while the camera is in use (#1655). Only
     # counts when the app setting camera_light_mode is "selected".
     camera_light_auto: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # Bambu monitor-only mode (#88): read status, never write. For printers
+    # kept in cloud mode without Developer Mode. Off by default.
+    bambu_monitor_only: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     # Plate detection - check if build plate is empty before starting print
     plate_detection_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     # ROI for plate detection (percentages: 0.0-1.0)

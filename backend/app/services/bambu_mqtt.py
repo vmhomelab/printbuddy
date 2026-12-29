@@ -42,6 +42,63 @@ from backend.app.utils.tray_ids import (
 
 logger = logging.getLogger(__name__)
 
+# Monitor-only mode (#88), a per-printer setting (``Printer.bambu_monitor_only``).
+# A printer kept in cloud mode for Bambu Handy, without Developer Mode, refuses
+# every control command and raises HMS 0500-0500-0001-0007 ("MQTT command
+# verification failed") for each one. In this mode the client sends only the
+# read-only status requests below; every other write is dropped in
+# ``BambuMQTTClient._publish`` and logged.
+MONITOR_ONLY_ALLOWED_COMMANDS: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("pushing", "pushall"),
+        ("pushing", "start"),
+        ("info", "get_version"),
+    }
+)
+
+
+def monitor_only_allows(payload: str | bytes | bytearray | None) -> bool:
+    """Is *payload* one of the read-only requests a monitor-only printer may get?
+
+    Exactly one top-level section, holding a ``command`` from
+    ``MONITOR_ONLY_ALLOWED_COMMANDS``. Anything else, including a payload that
+    does not parse, is a write: an allowlist only blocks what it does not know
+    about if unknown means "no".
+    """
+    if isinstance(payload, (bytes, bytearray)):
+        try:
+            payload = payload.decode("utf-8")
+        except UnicodeDecodeError:
+            return False
+    if not isinstance(payload, str):
+        return False
+    try:
+        data = json.loads(payload)
+    except ValueError:
+        return False
+    if not isinstance(data, dict) or len(data) != 1:
+        return False
+    ((section, body),) = data.items()
+    if not isinstance(body, dict):
+        return False
+    command = body.get("command")
+    return isinstance(command, str) and (section, command) in MONITOR_ONLY_ALLOWED_COMMANDS
+
+
+def _describe_blocked_write(payload: object) -> str:
+    """Short label for the blocked-write warning: the command, else a prefix."""
+    text = payload.decode("utf-8", "replace") if isinstance(payload, (bytes, bytearray)) else str(payload)
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return text[:160]
+    if isinstance(data, dict) and len(data) == 1:
+        ((section, body),) = data.items()
+        if isinstance(body, dict) and isinstance(body.get("command"), str):
+            return f"{section}.{body['command']}"
+    return text[:160]
+
+
 # How long a manual load's tray target stays a hint for an H2D's tray_now: long
 # enough for a real load to report, short enough that a refused one cannot
 # relabel a later print's load of the same slot number (FW-C7).
@@ -1545,11 +1602,15 @@ class BambuMQTTClient:
         on_assignment_verified: Callable[[int, int, bool, dict], None] | None = None,
         on_tray_change: Callable[[int, int], None] | None = None,
         on_fts_inlet_change: Callable[[int, str], None] | None = None,
+        monitor_only: bool = False,
     ):
         self.ip_address = ip_address
         self.serial_number = serial_number
         self.access_code = access_code
         self.model = model
+        # Monitor-only mode (#88): never write to this printer beyond the
+        # read-only status requests. Enforced in ``_publish``.
+        self.monitor_only = bool(monitor_only)
         # Last value logged by _debug_on_change(), keyed by log site. See there.
         self._debug_last: dict[str, object] = {}
         self.on_state_change = on_state_change
@@ -1812,7 +1873,11 @@ class BambuMQTTClient:
         # Some printer MQTT brokers (e.g. P1S, A1) reject subscriptions to the request
         # topic by killing the TCP connection. We detect this and gracefully degrade.
         # Check class-level cache first so new client instances don't retry known-bad subscriptions.
-        self._request_topic_supported: bool = BambuMQTTClient._request_topic_cache.get(self.serial_number, True)
+        # Monitor-only never subscribes: the topic is only there to watch our own
+        # and the slicer's commands, and A1/P1S brokers drop the connection for it.
+        self._request_topic_supported: bool = (
+            False if self.monitor_only else BambuMQTTClient._request_topic_cache.get(self.serial_number, True)
+        )
         self._request_topic_sub_mid: int | None = None
         self._request_topic_sub_time: float = 0.0
         self._request_topic_confirmed: bool = False
@@ -6353,11 +6418,35 @@ class BambuMQTTClient:
         if self.on_state_change:
             self.on_state_change(self.state)
 
+    def _write_allowed(self, payload: str | bytes) -> bool:
+        """The monitor-only write gate (#88). Every MQTT write asks this first.
+
+        Always True for a normal printer. On a monitor-only printer, only the
+        read-only requests in ``MONITOR_ONLY_ALLOWED_COMMANDS`` pass; anything
+        else is refused here and logged once per attempt.
+        """
+        if not self.monitor_only or monitor_only_allows(payload):
+            return True
+        logger.warning("[%s] monitor-only: blocked MQTT write %s", self.serial_number, _describe_blocked_write(payload))
+        return False
+
+    def _publish(self, payload: str | bytes, qos: int = 1) -> bool:
+        """Send *payload* on the printer's request topic. Every command goes through here.
+
+        False when the write gate refused it or there is no client, so callers
+        report the command as not sent; True once paho has it.
+        """
+        client = self._client
+        if client is None or not self._write_allowed(payload):
+            return False
+        client.publish(self.topic_publish, payload, qos=qos)
+        return True
+
     def _request_push_all(self):
         """Request full status update from printer."""
         if self._client:
             message = {"pushing": {"command": "pushall"}}
-            self._client.publish(self.topic_publish, json.dumps(message), qos=1)
+            self._publish(json.dumps(message))
 
     def _probe_developer_mode(self):
         """Probe developer mode by sending an ams_filament_setting for the external slot.
@@ -6371,7 +6460,14 @@ class BambuMQTTClient:
         The probe re-sends the current external slot configuration so it's a no-op
         when the command succeeds. If there's no external slot data yet, we send a
         reset (empty filament) which is also safe.
+
+        Monitor-only printers are never probed: the probe is a write, and on a
+        cloud-mode printer it is the write that raises HMS 0500-0500-0001-0007.
         """
+        if self.monitor_only:
+            self._dev_mode_probed = True
+            self._dev_mode_needs_probe = False
+            return
         if not self._client or not self.state.connected:
             return
         self._dev_mode_probed = True
@@ -6404,7 +6500,7 @@ class BambuMQTTClient:
             command["print"]["setting_id"] = setting_id
 
         logger.info("[%s] Probing developer mode via ams_filament_setting (seq=%s)", self.serial_number, seq)
-        self._client.publish(self.topic_publish, json.dumps(command), qos=1)
+        self._publish(json.dumps(command))
 
     def _apply_mqtt_verify_state(self, verify_failed: bool) -> None:
         """Reconcile developer_mode with the printer's own command-verification verdict.
@@ -6503,7 +6599,7 @@ class BambuMQTTClient:
                 }
             }
             logger.debug("[%s] Requesting firmware version info", self.serial_number)
-            self._client.publish(self.topic_publish, json.dumps(message), qos=1)
+            self._publish(json.dumps(message))
 
     def request_status_update(self) -> bool:
         """Request a full status update from the printer (public API).
@@ -6540,7 +6636,7 @@ class BambuMQTTClient:
                 }
             }
             logger.debug("[%s] Sending K-profile priming request", self.serial_number)
-            self._client.publish(self.topic_publish, json.dumps(command), qos=1)
+            self._publish(json.dumps(command))
 
     def connect(self, loop: asyncio.AbstractEventLoop | None = None):
         """Connect to the printer MQTT broker.
@@ -6998,7 +7094,9 @@ class BambuMQTTClient:
             # Remember this dispatch so its echo on the topic is recognised as
             # ours rather than logged as a slicer's.
             self._own_project_file_key = self._project_file_key(command["print"])
-            self._client.publish(self.topic_publish, json.dumps(command), qos=1)
+            if not self._publish(json.dumps(command)):
+                self._own_project_file_key = None
+                return False
             # Record what we dispatched so /cover can pick the right plate
             # thumbnail even when the printer's gcode_file echo is just the
             # 3MF filename without a plate path (#1166). Match the same
@@ -7022,7 +7120,8 @@ class BambuMQTTClient:
         """Stop the current print job."""
         if self._client and self.state.connected:
             command = {"print": {"command": "stop", "sequence_id": "0"}}
-            self._client.publish(self.topic_publish, json.dumps(command), qos=1)
+            if not self._publish(json.dumps(command)):
+                return False
             logger.info("[%s] Sent stop print command", self.serial_number)
             return True
         return False
@@ -7075,7 +7174,8 @@ class BambuMQTTClient:
             command["xcam"]["halt_print_sensitivity"] = sensitivity
 
         command_json = json.dumps(command)
-        self._client.publish(self.topic_publish, command_json, qos=1)
+        if not self._publish(command_json):
+            return False
         logger.debug(
             "[%s] Set xcam option: %s=%s, sensitivity=%s", self.serial_number, module_name, enabled, sensitivity
         )
@@ -7154,7 +7254,8 @@ class BambuMQTTClient:
         }
 
         command_json = json.dumps(command)
-        self._client.publish(self.topic_publish, command_json, qos=1)
+        if not self._publish(command_json):
+            return False
         logger.debug("[%s] Set print option: %s=%s", self.serial_number, option_name, enabled)
 
         # Set hold timer
@@ -7235,7 +7336,8 @@ class BambuMQTTClient:
         }
 
         command_json = json.dumps(command)
-        self._client.publish(self.topic_publish, command_json, qos=1)
+        if not self._publish(command_json):
+            return False
         logger.info(
             f"[{self.serial_number}] Starting calibration: "
             f"bed_leveling={bed_leveling}, vibration={vibration}, "
@@ -7336,6 +7438,8 @@ class BambuMQTTClient:
         if self._client is None:
             return False
         try:
+            if not self._write_allowed(payload):
+                return False
             info = self._client.publish(topic, payload, qos=qos)
             return info.rc == mqtt.MQTT_ERR_SUCCESS
         except Exception:
@@ -7404,7 +7508,8 @@ class BambuMQTTClient:
         # Paired with the ams_filament_drying response-payload INFO log so
         # both halves of the conversation land in the bundle by default.
         wire_json = json.dumps(command)
-        self._client.publish(self.topic_publish, wire_json, qos=1)
+        if not self._publish(wire_json):
+            return False
         logger.info(
             "[%s] Sent ams_filament_drying: %s",
             self.serial_number,
@@ -7644,7 +7749,8 @@ class BambuMQTTClient:
 
             # Wait for the response (the handler matches it back to this entry)
             try:
-                self._client.publish(self.topic_publish, json.dumps(command), qos=1)
+                if not self._publish(json.dumps(command)):
+                    raise KProfileReadError("K-profile reads are disabled in monitor-only mode")
                 await asyncio.wait_for(request["event"].wait(), timeout=timeout)
                 profiles = request["profiles"] or []
                 logger.info(
@@ -7673,7 +7779,9 @@ class BambuMQTTClient:
         """
         self._pending_cali_acks[seq_id] = None
         try:
-            self._client.publish(self.topic_publish, json.dumps(command), qos=1)
+            if not self._publish(json.dumps(command)):
+                self._pending_cali_acks.pop(seq_id, None)
+                return False
         except Exception:
             self._pending_cali_acks.pop(seq_id, None)
             raise
@@ -7958,7 +8066,8 @@ class BambuMQTTClient:
             return False
 
         command = {"print": {"command": "pause", "sequence_id": "0"}}
-        self._client.publish(self.topic_publish, json.dumps(command), qos=1)
+        if not self._publish(json.dumps(command)):
+            return False
         logger.info("[%s] Sent pause print command", self.serial_number)
         return True
 
@@ -7969,7 +8078,8 @@ class BambuMQTTClient:
             return False
 
         command = {"print": {"command": "resume", "sequence_id": "0"}}
-        self._client.publish(self.topic_publish, json.dumps(command), qos=1)
+        if not self._publish(json.dumps(command)):
+            return False
         logger.info("[%s] Sent resume print command", self.serial_number)
         return True
 
@@ -7980,7 +8090,8 @@ class BambuMQTTClient:
             return False
 
         command = {"print": {"command": "clean_print_error", "sequence_id": "0"}}
-        self._client.publish(self.topic_publish, json.dumps(command), qos=1)
+        if not self._publish(json.dumps(command)):
+            return False
         self.state.hms_errors = []
         logger.info("[%s] Sent clear HMS errors command", self.serial_number)
         return True
@@ -8063,7 +8174,8 @@ class BambuMQTTClient:
 
         self._sequence_id += 1
         command = {"print": {"sequence_id": str(self._sequence_id), "command": "skip_objects", "obj_list": obj_list}}
-        self._client.publish(self.topic_publish, json.dumps(command), qos=1)
+        if not self._publish(json.dumps(command)):
+            return False
         logger.info("[%s] Sent skip_objects command: %s", self.serial_number, obj_list)
         sent_at = time.monotonic()
         for oid in obj_list:
@@ -8095,7 +8207,8 @@ class BambuMQTTClient:
         self._sequence_id += 1
         command = {"print": {"command": "gcode_line", "param": gcode, "sequence_id": str(self._sequence_id)}}
         # Use QoS 1 for reliable delivery (at least once)
-        self._client.publish(self.topic_publish, json.dumps(command), qos=1)
+        if not self._publish(json.dumps(command)):
+            return False
         logger.debug("[%s] Sent G-code: %s...", self.serial_number, gcode[:50])
         return True
 
@@ -8182,7 +8295,8 @@ class BambuMQTTClient:
             return False
 
         command = {"print": {"command": "print_speed", "param": str(mode), "sequence_id": "0"}}
-        self._client.publish(self.topic_publish, json.dumps(command), qos=1)
+        if not self._publish(json.dumps(command)):
+            return False
         logger.info("[%s] Set print speed mode to %s", self.serial_number, mode)
         return True
 
@@ -8229,7 +8343,8 @@ class BambuMQTTClient:
             "print": {"command": "set_airduct", "modeId": mode_id, "sequence_id": str(self._sequence_id), "submode": -1}
         }
         # Use QoS 1 for reliable delivery
-        self._client.publish(self.topic_publish, json.dumps(command), qos=1)
+        if not self._publish(json.dumps(command)):
+            return False
         logger.info(
             "[%s] Set airduct mode to %s (modeId=%s, seq=%s)", self.serial_number, mode, mode_id, self._sequence_id
         )
@@ -8264,7 +8379,8 @@ class BambuMQTTClient:
                     "sequence_id": str(self._sequence_id),
                 }
             }
-            self._client.publish(self.topic_publish, json.dumps(command), qos=1)
+            if not self._publish(json.dumps(command)):
+                return False
         logger.info("[%s] Set chamber lights %s (seq=%s)", self.serial_number, "on" if on else "off", self._sequence_id)
         return True
 
@@ -8293,7 +8409,8 @@ class BambuMQTTClient:
         command = {
             "print": {"command": "select_extruder", "extruder_index": extruder, "sequence_id": str(self._sequence_id)}
         }
-        self._client.publish(self.topic_publish, json.dumps(command), qos=1)
+        if not self._publish(json.dumps(command)):
+            return False
         logger.info(
             "[%s] Sent select_extruder command: extruder_index=%s (0=right, 1=left)", self.serial_number, extruder
         )
@@ -8374,7 +8491,8 @@ class BambuMQTTClient:
             slot + 1,
             command_json,
         )
-        client.publish(self.topic_publish, command_json, qos=1)
+        if not self._publish(command_json):
+            return False
         if load:
             self._last_load_tray_id = tray_id
             self.state.pending_tray_target = tray_id
@@ -8473,7 +8591,8 @@ class BambuMQTTClient:
 
         command_json = json.dumps(command)
         logger.info("[%s] Publishing ams_change_filament command: %s", self.serial_number, command_json)
-        self._client.publish(self.topic_publish, command_json, qos=1)
+        if not self._publish(command_json):
+            return False
         logger.info("[%s] Loading filament from tray %s (AMS %s slot %s)", self.serial_number, tray_id, ams_id, slot_id)
 
         # Track this load request for H2D dual-nozzle disambiguation
@@ -8588,7 +8707,8 @@ class BambuMQTTClient:
 
         command_json = json.dumps(command)
         logger.info("[%s] Publishing ams_change_filament (unload) command: %s", self.serial_number, command_json)
-        self._client.publish(self.topic_publish, command_json, qos=1)
+        if not self._publish(command_json):
+            return False
         logger.info("[%s] Unloading filament (tray_now was %s)", self.serial_number, tray_now)
 
         # Clear tracked load request since we're unloading
@@ -8616,7 +8736,8 @@ class BambuMQTTClient:
             return False
 
         command = {"print": {"command": "ams_control", "param": action, "sequence_id": "0"}}
-        self._client.publish(self.topic_publish, json.dumps(command), qos=1)
+        if not self._publish(json.dumps(command)):
+            return False
         logger.info("[%s] AMS control: %s", self.serial_number, action)
         return True
 
@@ -8718,7 +8839,8 @@ class BambuMQTTClient:
         command = {"print": {**print_command, "sequence_id": seq_id}}
         self._pending_rfid_acks[seq_id] = None
         try:
-            self._client.publish(self.topic_publish, json.dumps(command), qos=1)
+            if not self._publish(json.dumps(command)):
+                return "blocked: printer is in monitor-only mode"
             deadline = time.monotonic() + timeout
             while time.monotonic() < deadline:
                 ack = self._pending_rfid_acks.get(seq_id)
@@ -8836,7 +8958,8 @@ class BambuMQTTClient:
             f"[{self.serial_number}] Publishing ams_filament_setting: AMS {ams_id}, tray {tray_id}, tray_info_idx={tray_info_idx}, setting_id={setting_id}"
         )
         logger.debug("[%s] ams_filament_setting command: %s", self.serial_number, command_json)
-        self._client.publish(self.topic_publish, command_json, qos=1)
+        if not self._publish(command_json):
+            return False
         self._last_ams_cmd_time = time.monotonic()
         return True
 
@@ -8904,7 +9027,8 @@ class BambuMQTTClient:
         command_json = json.dumps(command)
         logger.info("[%s] Resetting AMS slot: AMS %s, tray %s", self.serial_number, ams_id, tray_id)
         logger.debug("[%s] reset_ams_slot command: %s", self.serial_number, command_json)
-        self._client.publish(self.topic_publish, command_json, qos=1)
+        if not self._publish(command_json):
+            return False
         self._last_ams_cmd_time = time.monotonic()
         return True
 
@@ -8995,8 +9119,7 @@ class BambuMQTTClient:
             f"[{self.serial_number}] Publishing extrusion_cali_sel: AMS {ams_id}, tray {tray_id}, cali_idx={cali_idx}"
         )
         logger.debug("[%s] extrusion_cali_sel command: %s", self.serial_number, command_json)
-        self._client.publish(self.topic_publish, command_json, qos=1)
-        return True
+        return self._publish(command_json)
 
     def extrusion_cali_set(
         self,
@@ -9070,8 +9193,7 @@ class BambuMQTTClient:
         command_json = json.dumps(command)
         logger.info("[%s] Publishing extrusion_cali_set: tray %s, k_value=%s", self.serial_number, tray_id, k_value)
         logger.debug("[%s] extrusion_cali_set command: %s", self.serial_number, command_json)
-        self._client.publish(self.topic_publish, command_json, qos=1)
-        return True
+        return self._publish(command_json)
 
     def execute_hms_action(self, print_error: str, action: str, job_id: str | None = None) -> bool:
         """Dispatch the user's choice from the HMS-error modal as a printer command.
@@ -9104,10 +9226,9 @@ class BambuMQTTClient:
         # Always re-push the full state after a command so the modal's underlying
         # status query reflects the new error list (or absence) on the next tick.
         def publish(payload: dict):
-            self._client.publish(self.topic_publish, json.dumps(payload), qos=1)
-            self._client.publish(
-                self.topic_publish, json.dumps({"pushing": {"command": "pushall", "sequence_id": "0"}}), qos=1
-            )
+            if not self._publish(json.dumps(payload)):
+                return
+            self._publish(json.dumps({"pushing": {"command": "pushall", "sequence_id": "0"}}))
 
         # BambuStudio's `err` field is the DECIMAL string of the error code's int
         # value (DeviceErrorDialog.cpp passes `std::to_string(m_error_code)` to

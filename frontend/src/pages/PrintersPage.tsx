@@ -2742,7 +2742,12 @@ function PrinterCard({
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const { showToast } = useToast();
-  const { hasPermission, canModify, authEnabled, isAdmin } = useAuth();
+  const { hasPermission: hasUserPermission, canModify, authEnabled, isAdmin } = useAuth();
+  // A monitor-only printer (#88) is never written to, so every printer control
+  // on its card is off whatever the user's role allows. The note on the card
+  // says why.
+  const hasPermission: typeof hasUserPermission = (permission) =>
+    permission === 'printers:control' && printer.bambu_monitor_only ? false : hasUserPermission(permission);
   const [showMenu, setShowMenu] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deleteArchives, setDeleteArchives] = useState(true);
@@ -8413,6 +8418,11 @@ function PrinterCard({
             ) : null}
           </DragOverlay>
         </DndContext>
+        {printer.bambu_monitor_only && (
+          <p className="mt-3 text-xs text-bambu-gray" data-testid="monitor-only-note">
+            {t('printers.monitorOnlyNote')}
+          </p>
+        )}
         {/* Scheduled Drying Banner -- inside CardContent so it picks up the
             card's horizontal padding instead of running full-bleed into the
             rounded bottom edge. */}
@@ -9476,6 +9486,7 @@ export function AddPrinterModal({
       provider_options: isPrusaLinkProvider
         ? buildPrusaLinkProviderOptions(prusaLinkApiAuthMode, form.provider_options)
         : form.provider_options,
+      bambu_monitor_only: (form.provider || 'bambu') === 'bambu' && Boolean(form.bambu_monitor_only),
     };
   };
 
@@ -9530,6 +9541,7 @@ export function AddPrinterModal({
         ip_address: payload.ip_address,
         serial_number: payload.serial_number || undefined,
         access_code: payload.access_code || undefined,
+        bambu_monitor_only: payload.bambu_monitor_only,
       });
       if (result.checks.some((c) => c.status === 'fail')) {
         setSaveWarning(result);
@@ -10308,6 +10320,23 @@ export function AddPrinterModal({
                 {t('printers.modal.autoArchiveLabel')}
               </label>
             </div>
+            {(!form.provider || form.provider === 'bambu') && (
+              <div>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    id="bambu_monitor_only"
+                    checked={!!form.bambu_monitor_only}
+                    onChange={(e) => setForm({ ...form, bambu_monitor_only: e.target.checked })}
+                    className="rounded border-bambu-dark-tertiary bg-bambu-dark text-bambu-green focus:ring-bambu-green"
+                  />
+                  <label htmlFor="bambu_monitor_only" className="text-sm text-bambu-gray">
+                    {t('printers.modal.monitorOnlyLabel')}
+                  </label>
+                </div>
+                <p className="text-xs text-bambu-gray mt-1">{t('printers.modal.monitorOnlyHelp')}</p>
+              </div>
+            )}
             <div>
               <label htmlFor="reconnect_interval_seconds" className="block text-sm text-bambu-gray mb-1">
                 Offline reconnect interval (seconds)
@@ -10377,6 +10406,7 @@ export function AddPrinterModal({
           ip_address: form.ip_address.trim(),
           serial_number: form.serial_number?.trim() || undefined,
           access_code: form.access_code || undefined,
+          bambu_monitor_only: form.bambu_monitor_only,
         }}
         printerName={form.name || null}
         onClose={() => setShowDiagnostic(false)}
@@ -10704,6 +10734,7 @@ function EditPrinterModal({
     prusa_link_api_auth_mode: parsePrusaLinkApiAuthMode(printer.provider_options),
     is_active: printer.is_active,
     wear_cost_per_hour: printer.wear_cost_per_hour ? String(printer.wear_cost_per_hour) : '',
+    bambu_monitor_only: printer.bambu_monitor_only ?? false,
   });
   const { data: settings } = useUiSettings();
   const currency = getCurrencySymbol(settings?.currency || 'USD');
@@ -10766,6 +10797,9 @@ function EditPrinterModal({
       // Empty or 0 turns wear cost off for this printer (#694)
       wear_cost_per_hour: Number(form.wear_cost_per_hour) > 0 ? Number(form.wear_cost_per_hour) : null,
     };
+    if (isBambuProvider) {
+      data.bambu_monitor_only = form.bambu_monitor_only;
+    }
     if (isPrusaLinkProvider) {
       data.provider_options = buildPrusaLinkProviderOptions(form.prusa_link_api_auth_mode, printer.provider_options);
       if (form.access_code) {
@@ -10796,6 +10830,7 @@ function EditPrinterModal({
         ip_address: form.ip_address.trim(),
         serial_number: printer.serial_number,
         access_code: form.access_code || undefined,
+        bambu_monitor_only: form.bambu_monitor_only,
       });
       if (result.checks.some((c) => c.status === 'fail')) {
         setSaveWarning(result);
@@ -10967,6 +11002,23 @@ function EditPrinterModal({
                 {t('printers.modal.autoArchiveLabel')}
               </label>
             </div>
+            {isBambuProvider && (
+              <div>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    id="edit_bambu_monitor_only"
+                    checked={form.bambu_monitor_only}
+                    onChange={(e) => setForm({ ...form, bambu_monitor_only: e.target.checked })}
+                    className="rounded border-bambu-dark-tertiary bg-bambu-dark text-bambu-green focus:ring-bambu-green"
+                  />
+                  <label htmlFor="edit_bambu_monitor_only" className="text-sm text-bambu-gray">
+                    {t('printers.modal.monitorOnlyLabel')}
+                  </label>
+                </div>
+                <p className="text-xs text-bambu-gray mt-1">{t('printers.modal.monitorOnlyHelp')}</p>
+              </div>
+            )}
             <div>
               <label htmlFor="edit_reconnect_interval_seconds" className="block text-sm text-bambu-gray mb-1">
                 Offline reconnect interval (seconds)
