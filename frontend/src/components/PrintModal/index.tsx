@@ -1915,7 +1915,6 @@ export function PrintModal({
   return (
     <div
       className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4"
-      onClick={isSubmitting ? undefined : onClose}
     >
       {/* 4xl rather than the 2xl this was: the filament rows carry the most
           horizontal content in the dialog — a required name, a nozzle picker on

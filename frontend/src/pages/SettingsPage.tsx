@@ -8026,10 +8026,6 @@ export function SettingsPage() {
       {showCreateUserModal && !advancedAuthStatus?.advanced_auth_enabled && (
         <div
           className="fixed inset-0 bg-black flex items-center justify-center z-50 p-4"
-          onClick={() => {
-            setShowCreateUserModal(false);
-            setUserFormData({ username: '', password: '', email: '', confirmPassword: '', role: 'user', group_ids: [] });
-          }}
         >
           <Card
             className="w-full max-w-md"
@@ -8244,11 +8240,6 @@ export function SettingsPage() {
       {showEditUserModal && editingUserId !== null && (
         <div
           className="fixed inset-0 bg-black flex items-center justify-center z-50 p-4"
-          onClick={() => {
-            setShowEditUserModal(false);
-            setEditingUserId(null);
-            setUserFormData({ username: '', password: '', email: '', confirmPassword: '', role: 'user', group_ids: [] });
-          }}
         >
           <Card
             className="w-full max-w-md"
@@ -8602,10 +8593,6 @@ export function SettingsPage() {
       {showChangePasswordModal && (
         <div
           className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4"
-          onClick={() => {
-            setShowChangePasswordModal(false);
-            setChangePasswordData({ currentPassword: '', newPassword: '', confirmPassword: '' });
-          }}
         >
           <Card
             className="w-full max-w-md"

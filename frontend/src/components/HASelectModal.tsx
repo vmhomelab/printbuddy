@@ -170,7 +170,6 @@ export function HASelectModal({ select, printers, onClose }: Props) {
   return (
     <div
       className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4"
-      onClick={isPending ? undefined : onClose}
     >
       <div
         ref={dialogRef}
