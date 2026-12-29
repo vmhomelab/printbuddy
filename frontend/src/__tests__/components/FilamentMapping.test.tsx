@@ -459,7 +459,7 @@ describe('FilamentMapping — Snapmaker U1', () => {
     );
   });
 
-  it('shows T0-T3 on required rows and in the slot picker', async () => {
+  it('offers all four U1 feeders in the slot picker', async () => {
     server.use(
       http.get('/api/v1/printers/:id/status', () =>
         HttpResponse.json(
@@ -499,16 +499,15 @@ describe('FilamentMapping — Snapmaker U1', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText('T0')).toBeInTheDocument();
-      expect(screen.getByText('T1')).toBeInTheDocument();
+      expect(screen.getByText('PLA')).toBeInTheDocument();
     });
     expect(screen.queryByText('L')).not.toBeInTheDocument();
     expect(screen.queryByText('R')).not.toBeInTheDocument();
 
     const listbox = await openSlotPicker();
-    expect(within(listbox).getByText(/T0:/)).toBeInTheDocument();
-    expect(within(listbox).getByText(/T1:/)).toBeInTheDocument();
-    expect(within(listbox).getByText(/T2:/)).toBeInTheDocument();
-    expect(within(listbox).getByText(/T3:/)).toBeInTheDocument();
+    expect(within(listbox).getByText(/A1:/)).toBeInTheDocument();
+    expect(within(listbox).getByText(/A2:/)).toBeInTheDocument();
+    expect(within(listbox).getByText(/A3:/)).toBeInTheDocument();
+    expect(within(listbox).getByText(/A4:/)).toBeInTheDocument();
   });
 });

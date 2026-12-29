@@ -357,7 +357,7 @@ export function getEmptySlotKind(tray: { tray_type?: string | null; state?: numb
   return (tray?.state === 9 || tray?.state === 10) ? 'physical' : 'reset';
 }
 
-/** Snapmaker U1 has four independent toolheads, labelled T0–T3. */
+/** Snapmaker U1 has four independent toolheads. */
 export const SNAPMAKER_U1_TOOLHEAD_COUNT = 4;
 
 /**
@@ -374,30 +374,18 @@ export function isSnapmakerU1Unit(
 }
 
 /**
- * Slicer tool label for a 1-based 3MF slot on a U1 (slot 1 → T0).
- */
-export function formatSlicerToolLabel(slotId: number): string | null {
-  if (slotId <= 0) return null;
-  return `T${slotId - 1}`;
-}
-
-/**
  * Format slot label for display in the UI.
  * @param amsId - AMS unit ID (0-3 for regular AMS, 128+ for AMS-HT)
  * @param trayId - Tray/slot ID within the AMS unit (0-3)
  * @param isHt - Whether this is an AMS-HT unit (single tray)
  * @param isExternal - Whether this is the external spool holder
- * @param moduleType - AMS module_type; Snapmaker U1 feeders label as T0-T3
  */
 export function formatSlotLabel(
   amsId: number,
   trayId: number,
   isHt: boolean,
-  isExternal: boolean,
-  moduleType?: string,
+  isExternal: boolean
 ): string {
-  // Snapmaker U1 feeders are toolheads T0-T3, not Bambu AMS letters A1-A4.
-  if (moduleType === 'snapmaker_u1') return `T${trayId}`;
   // A rack printer's per-hotend external inputs (stored as 255, 2-8), the H3C's AMS 3H (unit 32) and the P3C's AMS 3P (unit 33)
   if (isExternal) return trayId >= 2 ? rackExternalLabel(externalTrayId(trayId)) : 'Ext';
   if (amsId === AMS3H_UNIT_ID) return `3H-${trayId + 1}`;

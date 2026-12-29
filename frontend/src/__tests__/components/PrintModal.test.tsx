@@ -646,7 +646,7 @@ describe('PrintModal', () => {
     it('shows mapping for a single queued colour when the 3MF lists none', async () => {
       // Snapmaker/Orca 3MFs often omit used_g, so /filament-requirements is empty
       // while the queue row still has filament_color. Mapping must still offer
-      // that one colour a T0–T3 toolhead.
+      // that one colour a U1 feeder.
       const item = createMockQueueItem({
         filament_color: '#E72F1D',
         filament_type: 'PLA',
@@ -691,8 +691,7 @@ describe('PrintModal', () => {
       );
 
       expect(await screen.findByText('Filament Mapping')).toBeInTheDocument();
-      expect(await screen.findByText('T0')).toBeInTheDocument();
-      expect(screen.getByText('PLA')).toBeInTheDocument();
+      expect(await screen.findByText('PLA')).toBeInTheDocument();
       expect(screen.getByText('(18g)')).toBeInTheDocument();
     });
 
@@ -741,7 +740,6 @@ describe('PrintModal', () => {
       );
 
       expect(await screen.findByText('Filament Mapping')).toBeInTheDocument();
-      expect(await screen.findByText('T0')).toBeInTheDocument();
       expect(screen.queryByText('(42g)')).not.toBeInTheDocument();
     });
 

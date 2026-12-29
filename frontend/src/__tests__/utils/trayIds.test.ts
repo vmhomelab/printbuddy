@@ -13,7 +13,7 @@ import {
   rackExternalLabel,
   rackSlotCount,
 } from '../../utils/trayIds';
-import { formatSlotLabel, formatSlicerToolLabel, getAmsLabel, getGlobalTrayId, isSnapmakerU1Unit } from '../../utils/amsHelpers';
+import { formatSlotLabel, getAmsLabel, getGlobalTrayId, isSnapmakerU1Unit } from '../../utils/amsHelpers';
 import { getPrinterImage } from '../../utils/printer';
 import { mapModelCode } from '../../utils/printerModels';
 import { getMaintenanceWikiUrl } from '../../utils/maintenanceWikiUrls';
@@ -50,11 +50,7 @@ describe('H3C tray numbering', () => {
     expect(formatSlotLabel(255, 2, false, true)).toBe('Ext-9');
     expect(formatSlotLabel(255, 0, false, true)).toBe('Ext');
     expect(formatSlotLabel(1, 0, false, false)).toBe('B1');
-    expect(formatSlotLabel(0, 0, false, false, 'snapmaker_u1')).toBe('T0');
-    expect(formatSlotLabel(0, 3, false, false, 'snapmaker_u1')).toBe('T3');
     expect(formatSlotLabel(0, 0, false, false)).toBe('A1');
-    expect(formatSlicerToolLabel(1)).toBe('T0');
-    expect(formatSlicerToolLabel(4)).toBe('T3');
     expect(isSnapmakerU1Unit({ module_type: 'snapmaker_u1' })).toBe(true);
     expect(isSnapmakerU1Unit({ name: 'Snapmaker U1 Feeders', module_type: '' })).toBe(true);
     expect(isSnapmakerU1Unit({ module_type: 'ams' })).toBe(false);

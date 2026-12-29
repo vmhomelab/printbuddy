@@ -80,9 +80,8 @@ export function buildLoadedFilaments(
   printerStatus?.ams?.forEach((amsUnit) => {
     const isHt = isAmsHtUnit(amsUnit.id);
     const isU1 = isSnapmakerU1Unit(amsUnit);
-    const u1ModuleType = isU1 ? 'snapmaker_u1' : amsUnit.module_type;
     if (isU1) {
-      // Always offer T0–T3, matching Set and Send — empty heads stay selectable.
+      // Always offer all four heads so an empty slot stays selectable.
       for (let trayId = 0; trayId < SNAPMAKER_U1_TOOLHEAD_COUNT; trayId++) {
         const tray = trayForSlot(amsUnit.tray, trayId);
         const type = tray?.tray_type || '';
@@ -99,7 +98,7 @@ export function buildLoadedFilaments(
           trayId,
           isHt: false,
           isExternal: false,
-          label: formatSlotLabel(amsUnit.id, trayId, false, false, u1ModuleType),
+          label: formatSlotLabel(amsUnit.id, trayId, false, false),
           globalTrayId,
           trayInfoIdx: tray?.tray_info_idx || '',
           traySubBrands: tray?.tray_sub_brands || '',
@@ -126,7 +125,7 @@ export function buildLoadedFilaments(
           trayId: tray.id,
           isHt,
           isExternal: false,
-          label: formatSlotLabel(amsUnit.id, tray.id, isHt, false, amsUnit.module_type),
+          label: formatSlotLabel(amsUnit.id, tray.id, isHt, false),
           globalTrayId,
           trayInfoIdx: tray.tray_info_idx || '',
           traySubBrands: tray.tray_sub_brands || '',

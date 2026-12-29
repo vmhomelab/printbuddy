@@ -7,7 +7,6 @@ import type { SlotSpoolIdentity } from '../../api/client';
 import { useFilamentMapping } from '../../hooks/useFilamentMapping';
 import {
   effectivePreferLowest,
-  formatSlicerToolLabel,
   FTS_INLET_SIDE,
   isSnapmakerU1Unit,
   normalizeColorForCompare,
@@ -470,14 +469,7 @@ export function FilamentMapping({
                     truncates; the gram usage is pinned (shrink-0) so it never
                     clips on narrow/mobile widths (#2669). */}
                 <span className="text-white flex items-center gap-1 min-w-0 col-span-2 sm:col-span-1">
-                  {isU1 && slotId > 0 ? (
-                    <span
-                      className="inline-flex items-center justify-center min-w-3.5 h-3.5 px-0.5 rounded text-[9px] font-bold leading-none bg-bambu-gray/20 text-bambu-gray shrink-0"
-                      title={formatSlicerToolLabel(slotId) ?? undefined}
-                    >
-                      {formatSlicerToolLabel(slotId)}
-                    </span>
-                  ) : hasRack && item.group_id != null && item.group ? (
+                  {hasRack && item.group_id != null && item.group ? (
                     item.group.on_rack ? (
                       <select
                         value={effectiveRackChoice[item.group_id] ?? ''}
