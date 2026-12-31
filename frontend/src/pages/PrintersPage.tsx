@@ -188,6 +188,7 @@ import { ConfirmOutcomeDialog } from '../components/ConfirmOutcomeDialog';
 // Aliased: lucide-react already exports a `Link` icon into this module.
 import { Link as RouterLink, useNavigate } from 'react-router-dom';
 import { api, discoveryApi, firmwareApi, withMediaToken, ApiError } from '../api/client';
+import { printerWebUiUrl } from '../utils/printerWebUi';
 import { formatDateOnly, formatDateTime, formatETA, formatDuration, formatDurationFromHours, parseUTCDate } from '../utils/date';
 import type { Printer, PrinterCreate, PrinterStatus, AMSUnit, DiscoveredPrinter, FirmwareUpdateInfo, FirmwareUploadStatus, LinkedSpoolInfo, SpoolAssignment, HMSError, InventorySpool, SmartPlug, PrinterDiagnosticResult, PandaBreathStatus, AppSettings } from '../api/client';
 import { Card, CardContent } from '../components/Card';
@@ -3000,6 +3001,7 @@ function PrinterCard({
   }, [status?.ams, status?.vt_tray, status?.nozzle_rack]);
 
   const isPrusaModelPrinter = isPrusaPrinter(printer);
+  const printerWebUi = printerWebUiUrl(printer);
   const isBambuProvider = !printer.provider || printer.provider === 'bambu';
   const isMoonrakerProvider = printer.provider === 'klipper' || printer.provider === 'mainsail' || printer.provider === 'fluidd';
   const isElegooSDCPProvider = printer.provider === 'elegoo_sdcp';
@@ -8282,6 +8284,18 @@ function PrinterCard({
                     items={cameraViewModeMenuItems}
                     onClose={() => setCameraMenuAnchor(null)}
                   />
+                )}
+                {printerWebUi && (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => window.open(printerWebUi, '_blank', 'noopener,noreferrer')}
+                    title={t('printers.openWebUi')}
+                    aria-label={t('printers.openWebUi')}
+                    className={footerIconButtonClass}
+                  >
+                    <ExternalLink className="w-[var(--pc-i4,1rem)] h-[var(--pc-i4,1rem)]" />
+                  </Button>
                 )}
                 {(isBambuProvider || printer.provider === 'prusalink' || printer.provider === 'prusaconnectlocal' || isMoonrakerProvider || isOctoPrintProvider) && (
                   <Button

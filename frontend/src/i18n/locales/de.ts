@@ -443,6 +443,7 @@ export default {
     // Files
     files: 'Dateien',
     browseFiles: 'Druckerdateien durchsuchen',
+    openWebUi: 'Weboberfläche des Druckers öffnen',
     // Smart plug
     autoOffAfterPrint: 'Automatisches Ausschalten nach Druck',
     autoOffExecuted: 'Auto-off wurde ausgeführt - Drucker einschalten zum Zurücksetzen',

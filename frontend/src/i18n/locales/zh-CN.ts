@@ -443,6 +443,7 @@ export default {
     // Files
     files: '文件',
     browseFiles: '浏览打印机文件',
+    openWebUi: '打开打印机网页界面',
     // Smart plug
     autoOffAfterPrint: '打印后自动关机',
     autoOffExecuted: '已执行自动关机 - 开启打印机以重置',

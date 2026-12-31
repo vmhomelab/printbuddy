@@ -445,6 +445,7 @@ export default {
     // Files
     files: '파일',
     browseFiles: '프린터 파일 탐색',
+    openWebUi: '프린터 웹 인터페이스 열기',
     // Smart plug
     autoOffAfterPrint: '인쇄 후 자동 전원 끄기',
     autoOffExecuted: '자동 끄기 실행됨 - 초기화하려면 프린터를 켜세요',

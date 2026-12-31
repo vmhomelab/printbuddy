@@ -446,6 +446,7 @@ export default {
     // Files
     files: 'Filer',
     browseFiles: 'Bläddra bland skrivarens filer',
+    openWebUi: 'Öppna skrivarens webbgränssnitt',
     // Smart plug
     autoOffAfterPrint: 'Automatisk avstängning efter utskrift',
     autoOffExecuted: 'Auto-avstängning utfördes – sätt på skrivaren för att återställa',

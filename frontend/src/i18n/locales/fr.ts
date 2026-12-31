@@ -443,6 +443,7 @@ export default {
     // Files
     files: 'Fichiers',
     browseFiles: 'Parcourir les fichiers de l\'imprimante',
+    openWebUi: 'Ouvrir l\'interface web de l\'imprimante',
     // Smart plug
     autoOffAfterPrint: 'Extinction auto après impression',
     autoOffExecuted: 'Extinction auto exécutée - rallumez pour réinitialiser',

@@ -446,6 +446,7 @@ export default {
     // Files
     files: 'Bestanden',
     browseFiles: 'Printerbestanden bekijken',
+    openWebUi: 'Webinterface van de printer openen',
     // Smart plug
     autoOffAfterPrint: 'Automatisch uitschakelen na afdruk',
     autoOffExecuted: 'Automatisch uitschakelen is uitgevoerd - schakel de printer in om te resetten',

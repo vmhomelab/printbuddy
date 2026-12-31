@@ -431,6 +431,7 @@ export default {
     chamberLightOff: "Выключить подсветку камеры",
     files: "Файлы",
     browseFiles: "Открыть файлы принтера",
+    openWebUi: "Открыть веб-интерфейс принтера",
     autoOffAfterPrint: "Автовыключение после печати",
     autoOffExecuted: "Автовыключение выполнено — включите принтер для сброса состояния",
     hmsErrors: "Ошибки HMS",

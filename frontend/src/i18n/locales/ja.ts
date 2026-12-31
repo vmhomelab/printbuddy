@@ -442,6 +442,7 @@ export default {
     // Files
     files: 'ファイル',
     browseFiles: 'プリンターのファイルを参照',
+    openWebUi: 'プリンターのWebインターフェースを開く',
     // Smart plug
     autoOffAfterPrint: '印刷後に自動電源オフ',
     autoOffExecuted: '自動オフが実行されました - リセットするにはプリンターの電源を入れてください',

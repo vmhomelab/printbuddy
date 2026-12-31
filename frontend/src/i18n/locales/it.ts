@@ -443,6 +443,7 @@ export default {
     // Files
     files: 'File',
     browseFiles: 'Sfoglia file stampante',
+    openWebUi: 'Apri interfaccia web della stampante',
     // Smart plug
     autoOffAfterPrint: 'Spegnimento automatico dopo stampa',
     autoOffExecuted: 'Spegnimento automatico eseguito - accendi la stampante per reimpostare',

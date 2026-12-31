@@ -443,6 +443,7 @@ export default {
     // Files
     files: '檔案',
     browseFiles: '瀏覽印表機檔案',
+    openWebUi: '開啟印表機網頁介面',
     // Smart plug
     autoOffAfterPrint: '列印後自動關機',
     autoOffExecuted: '已執行自動關機 - 開啟印表機以重設',

@@ -446,6 +446,7 @@ export default {
     // Files
     files: 'Файли',
     browseFiles: 'Переглянути файли принтера',
+    openWebUi: 'Відкрити веб-інтерфейс принтера',
     // Smart plug
     autoOffAfterPrint: 'Автоматичне вимкнення після друку',
     autoOffExecuted: 'Автоматичне вимкнення виконано — увімкніть принтер, щоб скинути стан',

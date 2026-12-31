@@ -448,6 +448,7 @@ export default {
     // Files
     files: 'Files',
     browseFiles: 'Browse printer files',
+    openWebUi: 'Open printer web interface',
     // Smart plug
     autoOffAfterPrint: 'Auto power-off after print',
     autoOffExecuted: 'Auto-off was executed - turn printer on to reset',

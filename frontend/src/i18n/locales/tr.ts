@@ -446,6 +446,7 @@ export default {
     // Files
     files: 'Dosyalar',
     browseFiles: 'Yazıcı dosyalarına göz at',
+    openWebUi: 'Yazıcı web arayüzünü aç',
     // Smart plug
     autoOffAfterPrint: 'Baskı sonrası otomatik kapat',
     autoOffExecuted: 'Otomatik kapama uygulandı - sıfırlamak için yazıcıyı açın',

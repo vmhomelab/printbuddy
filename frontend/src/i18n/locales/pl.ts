@@ -448,6 +448,7 @@ export default {
     // Files
     files: 'Pliki',
     browseFiles: 'Przeglądaj pliki drukarki',
+    openWebUi: 'Otwórz interfejs WWW drukarki',
     // Smart plug
     autoOffAfterPrint: 'Automatyczne wyłączenie po wydruku',
     autoOffExecuted: 'Wykonano automatyczne wyłączenie - włącz drukarkę, aby zresetować',
