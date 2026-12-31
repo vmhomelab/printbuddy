@@ -692,6 +692,9 @@ NOT_A_FETCH_TARGET = {
     ("MaintenanceTypeCreate", "wiki_url"),  # documentation link surfaced in the UI/notifications
     ("MaintenanceTypeUpdate", "wiki_url"),
     ("ArchiveUpdate", "external_url"),  # stored source link for the model, never fetched
+    # Printer web-interface link: validated as http(s) without a login, handed to the browser, never requested.
+    ("PrinterCreate", "remote_web_ui_url"),
+    ("PrinterUpdate", "remote_web_ui_url"),
 }
 
 # Genuinely unguarded, and deliberately recorded rather than quietly exempted.
