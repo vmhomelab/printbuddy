@@ -188,6 +188,7 @@ import { ConfirmOutcomeDialog } from '../components/ConfirmOutcomeDialog';
 // Aliased: lucide-react already exports a `Link` icon into this module.
 import { Link as RouterLink, useNavigate } from 'react-router-dom';
 import { api, discoveryApi, firmwareApi, withMediaToken, ApiError } from '../api/client';
+import { printerWebUiUrl } from '../utils/printerWebUi';
 import { formatDateOnly, formatDateTime, formatETA, formatDuration, formatDurationFromHours, parseUTCDate } from '../utils/date';
 import type { Printer, PrinterCreate, PrinterStatus, AMSUnit, DiscoveredPrinter, FirmwareUpdateInfo, FirmwareUploadStatus, LinkedSpoolInfo, SpoolAssignment, HMSError, InventorySpool, SmartPlug, PrinterDiagnosticResult, PandaBreathStatus, AppSettings } from '../api/client';
 import { Card, CardContent } from '../components/Card';
@@ -3005,6 +3006,7 @@ function PrinterCard({
   }, [status?.ams, status?.vt_tray, status?.nozzle_rack]);
 
   const isPrusaModelPrinter = isPrusaPrinter(printer);
+  const printerWebUi = printerWebUiUrl(printer);
   const isBambuProvider = !printer.provider || printer.provider === 'bambu';
   const isMoonrakerProvider = printer.provider === 'klipper' || printer.provider === 'mainsail' || printer.provider === 'fluidd';
   const isElegooSDCPProvider = printer.provider === 'elegoo_sdcp';
@@ -8321,6 +8323,18 @@ function PrinterCard({
                     onClose={() => setCameraMenuAnchor(null)}
                   />
                 )}
+                {printerWebUi && (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => window.open(printerWebUi, '_blank', 'noopener,noreferrer')}
+                    title={t('printers.openWebUi')}
+                    aria-label={t('printers.openWebUi')}
+                    className={footerIconButtonClass}
+                  >
+                    <ExternalLink className="w-[var(--pc-i4,1rem)] h-[var(--pc-i4,1rem)]" />
+                  </Button>
+                )}
                 {(isBambuProvider || printer.provider === 'prusalink' || printer.provider === 'prusaconnectlocal' || isMoonrakerProvider || isOctoPrintProvider) && (
                   <Button
                     variant="secondary"
@@ -9510,6 +9524,7 @@ export function AddPrinterModal({
   const isElegooSDCPProvider = form.provider === 'elegoo_sdcp';
   const isOctoPrintProvider = form.provider === 'octoprint';
   const isHttpProvider = isMoonrakerProvider || isPrusaProvider || isElegooSDCPProvider || isOctoPrintProvider;
+  const hasWebUi = isMoonrakerProvider || isPrusaLinkProvider || isPrusaConnectLocalProvider;
   // Providers discovered by an HTTP subnet scan instead of Bambu SSDP.
   const isHttpScanProvider = isMoonrakerProvider || isOctoPrintProvider;
 
@@ -9533,6 +9548,7 @@ export function AddPrinterModal({
       access_code: isHttpProvider ? (form.access_code?.trim() || undefined) : form.access_code,
       api_url: isHttpProvider ? apiUrl : undefined,
       auth_token: isHttpProvider ? ((form.auth_token || '').trim() || undefined) : undefined,
+      remote_web_ui_url: hasWebUi ? (form.remote_web_ui_url || '').trim() || undefined : undefined,
       external_camera_url: externalCameraUrl || undefined,
       external_camera_type: externalCameraUrl ? inferExternalCameraType(externalCameraUrl) : undefined,
       external_camera_enabled: isHttpProvider && Boolean(externalCameraUrl),
@@ -10302,6 +10318,22 @@ export function AddPrinterModal({
                 <p className="text-xs text-bambu-gray mt-1">Paste the token value; Printbuddy will add the Bearer prefix when needed.</p>
               </div>
             )}
+            {hasWebUi && (
+              <div>
+                <label htmlFor="remote_web_ui_url" className="block text-sm text-bambu-gray mb-1">
+                  {t('printers.remoteWebUiLabel')}
+                </label>
+                <input
+                  id="remote_web_ui_url"
+                  type="url"
+                  className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none"
+                  value={form.remote_web_ui_url || ''}
+                  onChange={(e) => setForm({ ...form, remote_web_ui_url: e.target.value })}
+                  placeholder="https://fluidd.example.com"
+                />
+                <p className="text-xs text-bambu-gray mt-1">{t('printers.remoteWebUiHelp')}</p>
+              </div>
+            )}
             {isHttpProvider && (
               <div className="rounded-lg border border-bambu-dark-tertiary bg-bambu-dark-secondary/40 p-3 space-y-3">
                 <div>
@@ -10788,6 +10820,7 @@ function EditPrinterModal({
     prusa_link_api_auth_mode: parsePrusaLinkApiAuthMode(printer.provider_options),
     is_active: printer.is_active,
     wear_cost_per_hour: printer.wear_cost_per_hour ? String(printer.wear_cost_per_hour) : '',
+    remote_web_ui_url: printer.remote_web_ui_url || '',
     bambu_monitor_only: printer.bambu_monitor_only ?? false,
   });
   const { data: settings } = useUiSettings();
@@ -10850,6 +10883,8 @@ function EditPrinterModal({
       is_active: form.is_active,
       // Empty or 0 turns wear cost off for this printer (#694)
       wear_cost_per_hour: Number(form.wear_cost_per_hour) > 0 ? Number(form.wear_cost_per_hour) : null,
+      // Empty clears it; the field only exists for providers that have a web interface
+      remote_web_ui_url: form.remote_web_ui_url.trim() || null,
     };
     if (isBambuProvider) {
       data.bambu_monitor_only = form.bambu_monitor_only;
@@ -11088,6 +11123,22 @@ function EditPrinterModal({
               />
               <p className="text-xs text-bambu-gray mt-1">Retries happen in Printbuddy’s backend while the printer is active, without needing this page open.</p>
             </div>
+            {(['klipper', 'mainsail', 'fluidd', 'prusalink', 'prusaconnectlocal'] as string[]).includes(printer.provider) && (
+            <div>
+              <label htmlFor="edit_remote_web_ui_url" className="block text-sm text-bambu-gray mb-1">
+                {t('printers.remoteWebUiLabel')}
+              </label>
+              <input
+                id="edit_remote_web_ui_url"
+                type="url"
+                className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none"
+                value={form.remote_web_ui_url}
+                onChange={(e) => setForm({ ...form, remote_web_ui_url: e.target.value })}
+                placeholder="https://fluidd.example.com"
+              />
+              <p className="text-xs text-bambu-gray mt-1">{t('printers.remoteWebUiHelp')}</p>
+            </div>
+            )}
             <div>
               <label htmlFor="edit_wear_cost" className="block text-sm text-bambu-gray mb-1">
                 {t('printers.modal.wearCostLabel', { currency })}

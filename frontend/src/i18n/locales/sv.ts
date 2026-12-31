@@ -446,6 +446,9 @@ export default {
     // Files
     files: 'Filer',
     browseFiles: 'Bläddra bland skrivarens filer',
+    openWebUi: 'Öppna skrivarens webbgränssnitt',
+    remoteWebUiLabel: 'Fjärrlänk till webbgränssnittet',
+    remoteWebUiHelp: 'Adress till skrivarens webbgränssnitt utanför hemnätverket. Öppnas i stället för den lokala adressen när Printbuddy inte nås via det lokala nätverket.',
     // Smart plug
     autoOffAfterPrint: 'Automatisk avstängning efter utskrift',
     autoOffExecuted: 'Auto-avstängning utfördes – sätt på skrivaren för att återställa',

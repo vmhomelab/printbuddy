@@ -1,6 +1,6 @@
 """Tests for raw G-code header metadata used by the File Manager."""
 
-from backend.app.api.routes.library import extract_gcode_metadata
+from backend.app.api.routes.library import extract_gcode_file_metadata, extract_gcode_metadata
 
 
 def test_extracts_elegoo_initial_filament_after_startup_commands():
@@ -34,3 +34,20 @@ def test_ignores_filament_markers_after_first_layer():
     metadata = extract_gcode_metadata("; filament_type = PETG\n;LAYER:0\n; initial_filament: ABS\n")
 
     assert metadata == {"filament_type": "PETG"}
+
+
+def test_file_metadata_carries_print_time_and_grams(tmp_path):
+    """Project plans read the estimate from the library file's metadata."""
+    gcode = tmp_path / "part.gcode"
+    gcode.write_text(
+        "; filament_type = PLA\nG28\n;LAYER:0\nG1 X1\n"
+        "; estimated printing time (normal mode) = 1h 2m 3s\n"
+        "; total filament used [g] = 12.34\n"
+    )
+
+    metadata = extract_gcode_file_metadata(gcode)
+
+    assert metadata["print_time_seconds"] == 3723
+    assert metadata["filament_used_grams"] == 12.34
+    assert metadata["filament_type"] == "PLA"
+    assert not any(k.startswith("_thumbnail") for k in metadata)

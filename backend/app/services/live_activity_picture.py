@@ -36,7 +36,7 @@ def shrink_to_b64(image_bytes: bytes, max_chars: int = MAX_PICTURE_B64) -> str |
         square = rgb.crop((left, top, left + side, top + side))
         for edge, quality in _STEPS:
             out = io.BytesIO()
-            square.resize((edge, edge), Image.LANCZOS).save(out, "JPEG", quality=quality, optimize=True)
+            square.resize((edge, edge), Image.Resampling.LANCZOS).save(out, "JPEG", quality=quality, optimize=True)
             text = base64.b64encode(out.getvalue()).decode("ascii")
             if len(text) <= max_chars:
                 return text

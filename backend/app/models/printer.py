@@ -50,6 +50,10 @@ class Printer(Base):
     # skipping a warm-up frame. Bypasses MJPEG warm-up issues on sources that
     # expose a dedicated frame endpoint (e.g. go2rtc's /api/frame.jpeg). #1177.
     external_camera_snapshot_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    # Address of the printer's web interface (Fluidd/Mainsail/PrusaLink) for use
+    # from outside the LAN; the printer card opens it instead of the derived local
+    # address when Printbuddy itself is reached remotely.
+    remote_web_ui_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     # Opt-in `-use_wallclock_as_timestamps 1` for external RTSP live streams.
     # Off by default so healthy streams keep their RTP timestamps (matching
     # Home Assistant Generic Camera and `camera_profiles.py`).

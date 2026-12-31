@@ -142,7 +142,7 @@ from backend.app.utils.filename import (
     safe_path_component,
     validate_print_filename,
 )
-from backend.app.utils.gcode_metadata import parse_bgcode_metadata
+from backend.app.utils.gcode_metadata import parse_bgcode_metadata, parse_gcode_metadata
 from backend.app.utils.library_paths import library_photos_dir, remove_library_photos_dir
 from backend.app.utils.printer_models import (
     PRINTER_MODEL_MAP,
@@ -1061,13 +1061,21 @@ def extract_bgcode_file_metadata(file_path: Path) -> tuple[dict, bytes | None, s
 
 
 def extract_gcode_file_metadata(file_path: Path) -> dict[str, str]:
-    """Read only the raw G-code header required for file-card metadata."""
+    """File-card metadata of a raw G-code file: print time, filament, layers, ...
+
+    Slicer values come from ``parse_gcode_metadata`` (head + tail of the file);
+    the header-bounded ``filament_type`` keeps precedence because it ignores
+    later per-layer comments.
+    """
+    metadata = {
+        k: v for k, v in parse_gcode_metadata(file_path).items() if k not in ("_thumbnail_data", "_thumbnail_ext")
+    }
     try:
         with file_path.open("r", encoding="utf-8", errors="ignore") as f:
-            return extract_gcode_metadata(f.read(64 * 1024))
+            metadata.update(extract_gcode_metadata(f.read(64 * 1024)))
     except OSError as exc:
         logger.debug("Failed to read G-code metadata from %s: %s", file_path, exc)
-        return {}
+    return metadata
 
 
 def extract_gcode_thumbnail(file_path: Path) -> bytes | None:

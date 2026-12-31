@@ -323,6 +323,20 @@ describe('AddPrinterModal Discovery', () => {
     });
   });
 
+  it('offers the remote web interface link only for providers that have a web interface', async () => {
+    render(<PrintersPage />);
+    await waitFor(() => expect(screen.getByText('X1 Carbon')).toBeInTheDocument());
+
+    await userEvent.click(screen.getByText(/add printer/i));
+    expect(screen.queryByLabelText(/remote web interface link/i)).not.toBeInTheDocument();
+
+    await userEvent.selectOptions(screen.getByLabelText(/printer type/i), 'klipper');
+    expect(await screen.findByLabelText(/remote web interface link/i)).toBeInTheDocument();
+
+    await userEvent.selectOptions(screen.getByLabelText(/printer type/i), 'octoprint');
+    expect(screen.queryByLabelText(/remote web interface link/i)).not.toBeInTheDocument();
+  });
+
   it('scans for OctoPrint and asks for the API key after selecting a result', async () => {
     let scanBody: Record<string, unknown> | null = null;
     server.use(
