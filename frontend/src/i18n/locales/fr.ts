@@ -1720,7 +1720,6 @@ export default {
     // Badges
     badges: {
       awaitingReview: 'En attente de validation',
-      staged: 'Préparé',
       requiresPrevious: 'Nécessite succès précédent',
       autoPowerOff: 'Extinction auto',
       gcodeInjection: 'G-code',
@@ -1732,11 +1731,17 @@ export default {
       title: 'Aucune impression prévue',
       description: 'Planifiez depuis les Archives ou glissez des fichiers ici.',
     },
+    // When a queued print starts
+    start: {
+      scheduled: 'Planifiée',
+      late: 'En retard',
+      manual: 'Démarrage manuel',
+      pressPlay: 'appuyer sur ▶',
+      whenFree: 'dès que libre',
+    },
     // Time
     time: {
       etaIfStartedNow: 'Heure de fin si cette tâche démarrait maintenant',
-      whenFree: 'Dès qu\'une imprimante est libre',
-      overdue: 'En retard',
       now: 'Maintenant',
       lessThanMinute: 'Dans moins d\'une minute',
       inMinutes: 'Dans {{count}} min',

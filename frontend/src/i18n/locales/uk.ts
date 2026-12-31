@@ -1734,7 +1734,6 @@ export default {
     // Badges
     badges: {
       awaitingReview: 'Очікує перевірки',
-      staged: "Очікує ручного запуску",
       requiresPrevious: "Потрібне успішне завершення попереднього завдання",
       autoPowerOff: "Автоматичне вимкнення",
       gcodeInjection: "G-код",
@@ -1746,11 +1745,17 @@ export default {
       title: 'Друк не заплановано',
       description: 'Заплануйте друк зі сторінки «Архіви» за допомогою параметра «Розклад» у контекстному меню або перетягніть файли, щоб почати.',
     },
+    // When a queued print starts
+    start: {
+      scheduled: 'За розкладом',
+      late: 'Запізнюється',
+      manual: 'Ручний запуск',
+      pressPlay: 'натисніть ▶',
+      whenFree: 'коли вільний',
+    },
     // Time
     time: {
       etaIfStartedNow: 'Час завершення, якщо запустити це завдання зараз',
-      whenFree: 'Коли принтер звільниться',
-      overdue: 'Прострочено',
       now: 'Зараз',
       lessThanMinute: 'Менше ніж за хвилину',
       inMinutes: 'Через {{count}} хв',

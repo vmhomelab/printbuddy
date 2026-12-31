@@ -1720,7 +1720,6 @@ export default {
     // Badges
     badges: {
       awaitingReview: '等待审核',
-      staged: '已暂存',
       requiresPrevious: '需要前一个成功',
       autoPowerOff: '自动关机',
       gcodeInjection: 'G-code',
@@ -1732,11 +1731,17 @@ export default {
       title: '没有排程的打印',
       description: '从归档页面使用右键菜单中的"排程"选项来排程打印，或拖放文件开始。',
     },
+    // When a queued print starts
+    start: {
+      scheduled: '已排程',
+      late: '已延迟',
+      manual: '手动启动',
+      pressPlay: '按 ▶',
+      whenFree: '空闲时开始',
+    },
     // Time
     time: {
       etaIfStartedNow: '若此任务现在开始的预计完成时间',
-      whenFree: '有空闲打印机时',
-      overdue: '已逾期',
       now: '现在',
       lessThanMinute: '不到一分钟',
       inMinutes: '{{count}} 分钟后',

@@ -1719,7 +1719,6 @@ export default {
     // Badges
     badges: {
       awaitingReview: 'レビュー待ち',
-      staged: 'ステージ済み',
       requiresPrevious: '前の成功が必要',
       autoPowerOff: '自動電源オフ',
       gcodeInjection: 'G-code',
@@ -1731,11 +1730,17 @@ export default {
       title: 'スケジュールされた印刷はありません',
       description: 'アーカイブページのコンテキストメニューから「スケジュール」オプションを使用するか、ファイルをドラッグ＆ドロップして始めましょう。',
     },
+    // When a queued print starts
+    start: {
+      scheduled: '予約済み',
+      late: '遅れています',
+      manual: '手動開始',
+      pressPlay: '▶ を押す',
+      whenFree: '空き次第',
+    },
     // Time
     time: {
       etaIfStartedNow: 'このジョブを今開始した場合の完了予定時刻',
-      whenFree: 'プリンターが空き次第',
-      overdue: '期限超過',
       now: '今すぐ',
       lessThanMinute: '1分以内',
       inMinutes: '{{count}}分後',

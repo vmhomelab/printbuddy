@@ -1720,7 +1720,6 @@ export default {
     // Badges
     badges: {
       awaitingReview: 'In attesa di revisione',
-      staged: 'In staging',
       requiresPrevious: 'Richiede successo precedente',
       autoPowerOff: 'Spegnimento automatico',
       gcodeInjection: 'G-code',
@@ -1732,11 +1731,17 @@ export default {
       title: 'Nessuna stampa programmata',
       description: 'Programma una stampa dalla pagina Archivi usando l\'opzione "Programma" nel menu contestuale, o trascina i file per iniziare.',
     },
+    // When a queued print starts
+    start: {
+      scheduled: 'Programma',
+      late: 'In ritardo',
+      manual: 'Avvio manuale',
+      pressPlay: 'premi ▶',
+      whenFree: 'appena libera',
+    },
     // Time
     time: {
       etaIfStartedNow: 'Orario di completamento se questo lavoro iniziasse ora',
-      whenFree: 'Quando una stampante è libera',
-      overdue: 'Scaduto',
       now: 'Ora',
       lessThanMinute: 'Tra meno di un minuto',
       inMinutes: 'Tra {{count}} min',

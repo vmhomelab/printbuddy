@@ -589,6 +589,7 @@ def _enrich_response(item: PrintQueueItem) -> PrintQueueItemResponse:
         "plan_item_id": item.plan_item_id,
         # SJF scheduling
         "been_jumped": item.been_jumped,
+        "dispatching": item.status == "pending" and item.dispatching_at is not None,
         # Auto-print G-code injection
         "gcode_injection": item.gcode_injection,
         # H2C rack-swap nozzle pick (#1780)

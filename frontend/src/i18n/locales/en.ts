@@ -1738,7 +1738,6 @@ export default {
     // Badges
     badges: {
       awaitingReview: 'Waiting for review',
-      staged: 'Staged',
       requiresPrevious: 'Requires previous success',
       autoPowerOff: 'Auto power off',
       gcodeInjection: 'G-code',
@@ -1750,11 +1749,17 @@ export default {
       title: 'No prints scheduled',
       description: 'Schedule a print from the Archives page using the "Schedule" option in the context menu, or drag and drop files to get started.',
     },
+    // When a queued print starts
+    start: {
+      scheduled: 'Scheduled',
+      late: 'Late',
+      manual: 'Manual start',
+      pressPlay: 'press ▶',
+      whenFree: 'when free',
+    },
     // Time
     time: {
       etaIfStartedNow: 'Completion time if this job started now',
-      whenFree: 'When a printer is free',
-      overdue: 'Overdue',
       now: 'Now',
       lessThanMinute: 'In less than a minute',
       inMinutes: 'In {{count}} min',

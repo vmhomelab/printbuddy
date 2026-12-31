@@ -1713,7 +1713,6 @@ export default {
     // Badges
     badges: {
       awaitingReview: '검토 대기 중',
-      staged: '준비됨',
       requiresPrevious: '이전 성공 필요',
       autoPowerOff: '자동 전원 끄기',
       gcodeInjection: 'G코드',
@@ -1725,11 +1724,17 @@ export default {
       title: '예약된 인쇄 없음',
       description: '아카이브 페이지의 컨텍스트 메뉴에서 "예약" 옵션을 사용하거나 파일을 드래그 앤 드롭하여 시작하세요.',
     },
+    // When a queued print starts
+    start: {
+      scheduled: '예약됨',
+      late: '지연됨',
+      manual: '수동 시작',
+      pressPlay: '▶ 누르기',
+      whenFree: '비는 대로',
+    },
     // Time
     time: {
       etaIfStartedNow: '이 작업을 지금 시작할 경우의 완료 예정 시각',
-      whenFree: '프린터가 사용 가능해지면',
-      overdue: '기한 초과',
       now: '지금',
       lessThanMinute: '1분 이내',
       inMinutes: '{{count}}분 후',
