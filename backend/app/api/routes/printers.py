@@ -1978,6 +1978,47 @@ async def _running_print_thumbnail(printer_id: int) -> Path | None:
     return path
 
 
+async def local_cover_png(printer_id: int) -> bytes | None:
+    """The cover of the running print from what is on disk only, or None: never starts an FTP transfer.
+
+    For the Live Activity's picture, asked for at print start while the archive flow may still be fetching
+    the 3MF over the printer's single FTP socket (#972, #2957): this must not compete with it. Bambu printers
+    answer from the cover cache or the running print's archived 3MF, the others from the slicer's thumbnail.
+    """
+    async with database.async_session() as db:
+        printer = (await db.execute(select(Printer).where(Printer.id == printer_id))).scalar_one_or_none()
+    if printer is None:
+        return None
+    if not _should_attempt_bambu_ftp_cover(printer):
+        thumbnail = await _running_print_thumbnail(printer_id)
+        return await asyncio.to_thread(thumbnail.read_bytes) if thumbnail else None
+
+    state = printer_manager.get_status(printer_id)
+    subtask_name = getattr(state, "subtask_name", None) if state else None
+    if not subtask_name:
+        return None
+    cache_key = (subtask_name, "default")
+    cached = _cover_cache.get(printer_id, {}).get(cache_key)
+    if cached:
+        return cached
+    archive_path = await _running_print_archive_file(printer_id, state)
+    if archive_path is None:
+        return None  # the archive flow has not published the 3MF yet: the caller asks again later
+    try:
+        return await _produce_cover_image(
+            printer,
+            printer_id,
+            subtask_name,
+            None,
+            "default",
+            resolve_plate_id(state),
+            cache_key,
+            archive_path=archive_path,
+        )
+    except HTTPException:
+        return None
+
+
 @router.get("/{printer_id}/cover")
 async def get_printer_cover(
     printer_id: int,

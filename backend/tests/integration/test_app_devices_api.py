@@ -249,3 +249,42 @@ class TestLiveActivityTokenHandOver:
             json={"push_token": TOKEN, "device_secret": secret, "printer_id": 3, "activity_token": ACTIVITY},
         )
         assert resp.status_code == 200, resp.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+class TestDeviceSecretSurvivesEdits:
+    async def test_editing_the_provider_keeps_the_secret(self, async_client: AsyncClient):
+        created = (await async_client.post(BASE, json={"push_token": TOKEN})).json()
+        config = created["config"] if isinstance(created["config"], dict) else json.loads(created["config"])
+        secret = config["device_secret"]
+        await async_client.post(f"{BASE}/live-activity/push-to-start", json=START_BODY)
+
+        # the web UI's edit dialog sends back the masked config it was shown ...
+        looked_up = (await async_client.post(f"{BASE}/lookup", json={"push_token": TOKEN})).json()
+        masked = looked_up["config"] if isinstance(looked_up["config"], dict) else json.loads(looked_up["config"])
+        edited = await async_client.patch(f"/api/v1/notifications/{created['id']}", json={"config": masked})
+        assert edited.status_code == 200, edited.text
+        # ... the phone's notification settings send only toggles
+        toggled = await async_client.patch(f"/api/v1/notifications/{created['id']}", json={"on_print_stopped": True})
+        assert toggled.status_code == 200, toggled.text
+
+        resp = await async_client.post(
+            f"{BASE}/live-activity/token",
+            json={"push_token": TOKEN, "device_secret": secret, "printer_id": 3, "activity_token": ACTIVITY},
+        )
+        assert resp.status_code == 200, resp.text
+
+    async def test_the_hand_over_lets_the_next_update_through(self, async_client: AsyncClient):
+        from backend.app.services import live_activity_push as la
+
+        config = (await async_client.post(BASE, json={"push_token": TOKEN})).json()["config"]
+        secret = config["device_secret"] if isinstance(config, dict) else json.loads(config)["device_secret"]
+        await async_client.post(f"{BASE}/live-activity/push-to-start", json=START_BODY)
+        provider = (await async_client.post(f"{BASE}/lookup", json={"push_token": TOKEN})).json()
+        la.live_activity_push._sent[(provider["id"], 3)] = la._Sent("printing", None, 0, 0.0)
+        await async_client.post(
+            f"{BASE}/live-activity/token",
+            json={"push_token": TOKEN, "device_secret": secret, "printer_id": 3, "activity_token": ACTIVITY},
+        )
+        assert (provider["id"], 3) not in la.live_activity_push._sent

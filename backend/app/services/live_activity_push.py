@@ -31,7 +31,6 @@ import re
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
-from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
@@ -93,6 +92,8 @@ START_WAIT_S = 180
 START_PICTURE_WAIT_S = 40
 # APNs rejects pushes above 4096 bytes; the picture is dropped from a push that would come close
 MAX_PUSH_BYTES = 3800
+# when the cover is looked for after a print began (seconds since the last try; the first try is at once)
+PICTURE_RETRY_DELAYS_S = (0, 20, 30, 60, 90)
 _EXT = re.compile(r"(\.gcode)?\.(gcode|3mf|bgcode|stl|step|stp|obj)$", re.IGNORECASE)
 
 
@@ -146,23 +147,14 @@ def estimated_start(now_ms: int, eta_ms: int, progress: float) -> int:
 
 
 async def cover_png(printer_id: int) -> bytes | None:
-    """The cover of the print running on this printer (the picture the web UI shows), or None.
+    """The cover of the print running on this printer (the picture the web UI shows), from disk only, or None.
 
-    Goes through the cover route's own logic, so it uses what is on disk first (the archived 3MF or the slicer's
-    thumbnail of the running print) and the cover cache, and the printer's FTP only as the last resort.
+    Never starts an FTP transfer: at print start the archive flow is still fetching the 3MF over the printer's one
+    FTP socket. When the cover is not on disk yet, the caller asks again a little later.
     """
-    from fastapi import HTTPException
-    from fastapi.responses import FileResponse
+    from backend.app.api.routes.printers import local_cover_png
 
-    from backend.app.api.routes.printers import get_printer_cover
-
-    try:
-        response = await get_printer_cover(printer_id, None, None)
-    except HTTPException:
-        return None
-    if isinstance(response, FileResponse):
-        return await asyncio.to_thread(Path(response.path).read_bytes)
-    return getattr(response, "body", None)
+    return await local_cover_png(printer_id)
 
 
 def _drop_picture(payload: dict) -> bool:
@@ -375,14 +367,29 @@ class LiveActivityPush:
         self._picture_tasks[printer_id] = asyncio.create_task(self._load_picture(printer_id, job))
 
     async def _load_picture(self, printer_id: int, job: str) -> None:
-        try:
-            png = await asyncio.wait_for(cover_png(printer_id), timeout=90)
-        except Exception:
-            logger.debug("No cover for the Live Activity of printer %s", printer_id, exc_info=True)
-            return
-        text = shrink_to_b64(png) if png else None
-        if text and self._picture_jobs.get(printer_id) == job:
-            self._pictures[printer_id] = (job, text)
+        """Look for the cover a few times: the archived 3MF it comes from appears some seconds into the print."""
+        for delay in PICTURE_RETRY_DELAYS_S:
+            if delay:
+                await asyncio.sleep(delay)
+            if self._picture_jobs.get(printer_id) != job:
+                return  # another print, or this one ended
+            try:
+                png = await asyncio.wait_for(cover_png(printer_id), timeout=60)
+            except Exception:
+                logger.debug("No cover for the Live Activity of printer %s", printer_id, exc_info=True)
+                continue
+            text = shrink_to_b64(png) if png else None
+            if text:
+                self._pictures[printer_id] = (job, text)
+                # a push sent without the picture is on the phone: the next update has to bring it, not wait for a step
+                for key in [k for k in self._sent if k[1] == printer_id]:
+                    self._sent.pop(key, None)
+                return
+
+    def reset_sent(self, printer_id: int, provider_id: int | None = None) -> None:
+        """Forget what was last sent, so the next status update goes out at once (a new token, a new picture)."""
+        for key in [k for k in self._sent if k[1] == printer_id and (provider_id is None or k[0] == provider_id)]:
+            self._sent.pop(key, None)
 
     def _forget_picture(self, printer_id: int) -> None:
         self._pictures.pop(printer_id, None)

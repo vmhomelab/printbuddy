@@ -536,6 +536,8 @@ async def register_live_activity_token(
     provider.config = json.dumps(config)
     await db.commit()
     live_activity_push.invalidate()
+    # the activity started with its first state and has been waiting for a token: let the next status update through
+    live_activity_push.reset_sent(body.printer_id, provider.id)
     return {"registered": True, "relay": relay_url_for(reg) is not None}
 
 

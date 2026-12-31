@@ -169,6 +169,7 @@ START = {
 def _no_cover_lookup(monkeypatch):
     """The model picture comes from the printer's cover; these tests have none."""
     monkeypatch.setattr(la, "cover_png", AsyncMock(return_value=None))
+    monkeypatch.setattr(la, "PICTURE_RETRY_DELAYS_S", (0,))
 
 
 def _push_with_starter(monkeypatch, regs=None):
@@ -582,3 +583,54 @@ async def test_the_start_waits_for_the_picture_but_not_for_ever(monkeypatch):
     assert client.post.call_count == 1
     assert "imageName" not in client.post.call_args.kwargs["json"]["content_state"]
     push2._forget_picture(1)
+
+
+@pytest.mark.asyncio
+async def test_the_cover_is_looked_for_again_until_it_is_on_disk(monkeypatch):
+    monkeypatch.setattr(la, "PICTURE_RETRY_DELAYS_S", (0, 0, 0))
+    cover = _noisy_png(200)
+    answers = [None, None, cover]
+    calls = []
+
+    async def cover_png(_printer_id):
+        calls.append(1)
+        return answers.pop(0)
+
+    monkeypatch.setattr(la, "cover_png", cover_png)
+    push = LiveActivityPush()
+    push._picture_jobs[1] = "Benchy"
+    await push._load_picture(1, "Benchy")
+    assert len(calls) == 3
+    assert push._pictures[1][0] == "Benchy"
+
+
+@pytest.mark.asyncio
+async def test_a_picture_that_arrives_late_lets_the_next_update_through(monkeypatch):
+    monkeypatch.setattr(la, "cover_png", AsyncMock(return_value=_noisy_png(200)))
+    push = LiveActivityPush()
+    push._picture_jobs[1] = "Benchy"
+    push._sent[(7, 1)] = la._Sent("printing", None, 2, 0.0)
+    push._sent[(7, 2)] = la._Sent("printing", None, 2, 0.0)
+    await push._load_picture(1, "Benchy")
+    assert (7, 1) not in push._sent and (7, 2) in push._sent  # only that printer's
+
+
+@pytest.mark.asyncio
+async def test_a_print_that_ended_stops_the_search(monkeypatch):
+    cover_png = AsyncMock(return_value=None)
+    monkeypatch.setattr(la, "cover_png", cover_png)
+    monkeypatch.setattr(la, "PICTURE_RETRY_DELAYS_S", (0, 0))
+    push = LiveActivityPush()
+    push._picture_jobs[1] = "Other print"  # the printer moved on
+    await push._load_picture(1, "Benchy")
+    cover_png.assert_not_awaited()
+
+
+def test_reset_sent_by_printer_and_provider():
+    push = LiveActivityPush()
+    push._sent[(7, 1)] = la._Sent("printing", None, 2, 0.0)
+    push._sent[(8, 1)] = la._Sent("printing", None, 2, 0.0)
+    push.reset_sent(1, 7)
+    assert list(push._sent) == [(8, 1)]
+    push.reset_sent(1)
+    assert not push._sent
