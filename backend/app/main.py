@@ -14103,6 +14103,10 @@ PUBLIC_API_ROUTES = {
     # rejects an absent, invalid, or under-privileged token. Exact match on
     # purpose -- no other GyroidVault route becomes reachable without a JWT.
     "/api/v1/gyroidvault/asset",
+    # The Printbuddy app's native side hands over the token of a Live Activity the server started, while the
+    # app runs in the background: no JavaScript, and the sign-in may have expired. The route checks the
+    # phone's per-device secret itself (see api/routes/notifications.py).
+    "/api/v1/notifications/app-devices/live-activity/token",
 }
 
 # Route prefixes that are public (for routes with dynamic segments)

@@ -459,6 +459,20 @@ class LiveActivityRegister(BaseModel):
     hour12: bool | None = None
 
 
+class LiveActivityTokenRegister(BaseModel):
+    """The token of a Live Activity the server started, handed over by the app's native side, even while the app is closed.
+
+    The app's JavaScript may not be running then, and the sign-in may have expired, so this is not authenticated as a
+    user: the phone proves itself with the secret the server gave it at ``/app-devices``. Everything else the server
+    needs (relay, labels, time zone) it already has from the phone's push-to-start registration.
+    """
+
+    push_token: str = Field(..., pattern=EXPO_PUSH_TOKEN_PATTERN, max_length=220)
+    device_secret: str = Field(..., min_length=16, max_length=200)
+    printer_id: int = Field(..., ge=1)
+    activity_token: str = Field(..., pattern=r"^[0-9a-fA-F]{32,512}$")
+
+
 class LiveActivityStartRegister(BaseModel):
     """The app's push-to-start token (iOS 17.2+): lets the server start a Live Activity while the app is closed."""
 

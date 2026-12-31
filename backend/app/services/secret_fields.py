@@ -31,6 +31,8 @@ SECRET_FIELDS: dict[str, tuple[str, ...]] = {
     # recipients list holds a token too (SECRET_LIST_FIELDS).
     "notify": ("device_token",),
     "homeassistant": (),
+    # the phone's secret for handing over Live Activity tokens (api/routes/notifications.py)
+    "printbuddy_app": ("device_secret",),
 }
 
 # Config fields holding a list of entries, each with secret fields of its own:

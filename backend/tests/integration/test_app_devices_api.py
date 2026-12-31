@@ -26,6 +26,9 @@ class TestAppDevicesAPI:
         assert body["on_print_stopped"] is True
         assert body["on_printer_error"] is True
         config = body["config"] if isinstance(body["config"], dict) else json.loads(body["config"])
+        # the phone gets its secret for the Live Activity token hand-over (see TestLiveActivityTokenHandOver)
+        secret = config.pop("device_secret")
+        assert len(secret) >= 16
         assert config == {"push_token": TOKEN, "device_name": "iPhone", "platform": "ios"}
 
     async def test_register_is_idempotent_and_updates_toggles(self, async_client: AsyncClient):
@@ -165,3 +168,84 @@ class TestAppDeviceServerIdAndLiveActivities:
             {**good, "printer_names": {"abc": "X1C"}},
         ]:
             assert (await async_client.post(url, json=bad)).status_code == 422, bad
+
+
+TOKEN2 = "ExponentPushToken[zzzzzzzzzzzzzzzzzzzzzz]"
+ACTIVITY = "ab" * 32
+START_BODY = {
+    "push_token": TOKEN,
+    "push_to_start_token": "cd" * 32,
+    "bundle_id": "tech.printbuddy.app",
+    "relay_url": "https://relay.example.com/live-activity",
+    "printer_names": {"3": "X1C"},
+    "time_zone": "Europe/Berlin",
+}
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+class TestLiveActivityTokenHandOver:
+    async def _register(self, client: AsyncClient) -> str:
+        body = (await client.post(BASE, json={"push_token": TOKEN})).json()
+        config = body["config"] if isinstance(body["config"], dict) else json.loads(body["config"])
+        return config["device_secret"]
+
+    async def test_the_phone_gets_a_secret_everyone_else_sees_masked(self, async_client: AsyncClient):
+        secret = await self._register(async_client)
+        assert len(secret) >= 16
+        again = await self._register(async_client)  # re-registering keeps it
+        assert again == secret
+        looked_up = (await async_client.post(f"{BASE}/lookup", json={"push_token": TOKEN})).json()
+        config = looked_up["config"] if isinstance(looked_up["config"], dict) else json.loads(looked_up["config"])
+        assert config["device_secret"] != secret
+        listed = (await async_client.get("/api/v1/notifications/")).json()
+        assert all(secret not in json.dumps(p) for p in listed)
+
+    async def test_token_handover_registers_the_activity_from_the_start_registration(self, async_client: AsyncClient):
+        secret = await self._register(async_client)
+        await async_client.post(f"{BASE}/live-activity/push-to-start", json=START_BODY)
+        resp = await async_client.post(
+            f"{BASE}/live-activity/token",
+            json={"push_token": TOKEN, "device_secret": secret, "printer_id": 3, "activity_token": ACTIVITY},
+        )
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["registered"] is True
+        provider = (await async_client.post(f"{BASE}/lookup", json={"push_token": TOKEN})).json()
+        config = provider["config"] if isinstance(provider["config"], dict) else json.loads(provider["config"])
+        reg = config["live_activities"]["3"]
+        assert reg["activity_token"] == ACTIVITY and reg["printer_name"] == "X1C"
+        assert reg["relay_url"] == START_BODY["relay_url"] and reg["time_zone"] == "Europe/Berlin"
+
+    async def test_wrong_secret_or_unknown_phone_is_refused_alike(self, async_client: AsyncClient):
+        secret = await self._register(async_client)
+        await async_client.post(f"{BASE}/live-activity/push-to-start", json=START_BODY)
+        body = {"printer_id": 3, "activity_token": ACTIVITY}
+        wrong = await async_client.post(
+            f"{BASE}/live-activity/token", json={**body, "push_token": TOKEN, "device_secret": "x" * 20}
+        )
+        unknown = await async_client.post(
+            f"{BASE}/live-activity/token", json={**body, "push_token": TOKEN2, "device_secret": secret}
+        )
+        assert wrong.status_code == unknown.status_code == 403
+        assert wrong.json() == unknown.json()
+
+    async def test_needs_a_push_to_start_registration(self, async_client: AsyncClient):
+        secret = await self._register(async_client)
+        resp = await async_client.post(
+            f"{BASE}/live-activity/token",
+            json={"push_token": TOKEN, "device_secret": secret, "printer_id": 3, "activity_token": ACTIVITY},
+        )
+        assert resp.status_code == 409
+
+    async def test_works_with_auth_enabled_without_a_sign_in(self, async_client: AsyncClient, db_session):
+        secret = await self._register(async_client)
+        await async_client.post(f"{BASE}/live-activity/push-to-start", json=START_BODY)
+        from backend.app.models.settings import Settings
+
+        db_session.add(Settings(key="auth_enabled", value="true"))
+        await db_session.commit()
+        resp = await async_client.post(
+            f"{BASE}/live-activity/token",
+            json={"push_token": TOKEN, "device_secret": secret, "printer_id": 3, "activity_token": ACTIVITY},
+        )
+        assert resp.status_code == 200, resp.text

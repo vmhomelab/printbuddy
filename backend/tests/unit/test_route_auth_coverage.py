@@ -86,6 +86,11 @@ _PUBLIC_ROUTES: frozenset[tuple[str, str]] = frozenset(
         # active user) and answers 401 without one; the auth middleware also
         # guards it.
         ("GET", "/api/v1/auth/me"),
+        # Live Activity token of the Printbuddy app, posted by its native side while the app runs in the
+        # background (no JavaScript, an expired sign-in): the phone proves itself with the per-device secret
+        # the server gave it at /app-devices (constant-time compared); an unknown phone and a wrong secret
+        # get the same 403, and only a phone with a push-to-start registration is accepted.
+        ("POST", "/api/v1/notifications/app-devices/live-activity/token"),
         # ---- HTTP API: signed-URL routes (token in path is the auth) ----
         # Signed download URLs — token in path validated by the handler.
         ("GET", "/api/v1/archives/{archive_id}/dl/{token}/{filename}"),
