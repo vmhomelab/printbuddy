@@ -443,6 +443,8 @@ export default {
     files: 'ファイル',
     browseFiles: 'プリンターのファイルを参照',
     openWebUi: 'プリンターのWebインターフェースを開く',
+    remoteWebUiLabel: 'リモート用Webインターフェースのリンク',
+    remoteWebUiHelp: '自宅ネットワークの外からアクセスするためのプリンターのWebインターフェースのアドレス。Printbuddyにローカルネットワーク経由でアクセスしていない場合、ローカルアドレスの代わりにこれが開きます。',
     // Smart plug
     autoOffAfterPrint: '印刷後に自動電源オフ',
     autoOffExecuted: '自動オフが実行されました - リセットするにはプリンターの電源を入れてください',

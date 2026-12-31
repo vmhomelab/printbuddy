@@ -1,10 +1,22 @@
 import { describe, it, expect } from 'vitest';
-import { printerWebUiUrl } from '../../utils/printerWebUi';
+import { isLocalHost, printerWebUiUrl } from '../../utils/printerWebUi';
 
-const p = (provider: string, api_url: string | null, ip_address = '') =>
-  ({ provider, api_url, ip_address }) as Parameters<typeof printerWebUiUrl>[0];
+const p = (provider: string, api_url: string | null, ip_address = '', remote_web_ui_url: string | null = null) =>
+  ({ provider, api_url, ip_address, remote_web_ui_url }) as Parameters<typeof printerWebUiUrl>[0];
 
 describe('printerWebUiUrl', () => {
+  it('uses the remote link only when Printbuddy is opened from outside the LAN', () => {
+    const printer = p('fluidd', 'http://10.17.10.31:7125', '', 'https://fluidd.example.com');
+    expect(printerWebUiUrl(printer, '192.168.1.20')).toBe('http://10.17.10.31');
+    expect(printerWebUiUrl(printer, 'printbuddy.example.com')).toBe('https://fluidd.example.com');
+    expect(printerWebUiUrl(p('fluidd', 'http://10.17.10.31:7125'), 'printbuddy.example.com')).toBe('http://10.17.10.31');
+    expect(printerWebUiUrl(p('bambu', null, '10.0.0.9', 'https://x.example.com'), 'printbuddy.example.com')).toBeNull();
+  });
+  it.each([
+    ['localhost', true], ['unraid', true], ['pb.local', true], ['10.1.2.3', true], ['172.20.0.1', true],
+    ['192.168.0.9', true], ['[fd12::1]', true], ['172.32.0.1', false], ['8.8.8.8', false], ['pb.example.com', false],
+  ])('isLocalHost(%s) = %s', (host, local) => expect(isLocalHost(host)).toBe(local));
+
   it.each(['klipper', 'mainsail', 'fluidd'])('drops the Moonraker port for %s', (provider) => {
     expect(printerWebUiUrl(p(provider, 'http://10.17.10.31:7125'))).toBe('http://10.17.10.31');
   });

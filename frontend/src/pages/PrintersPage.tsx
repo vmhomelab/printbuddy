@@ -10747,6 +10747,7 @@ function EditPrinterModal({
     prusa_link_api_auth_mode: parsePrusaLinkApiAuthMode(printer.provider_options),
     is_active: printer.is_active,
     wear_cost_per_hour: printer.wear_cost_per_hour ? String(printer.wear_cost_per_hour) : '',
+    remote_web_ui_url: printer.remote_web_ui_url || '',
     bambu_monitor_only: printer.bambu_monitor_only ?? false,
   });
   const { data: settings } = useUiSettings();
@@ -10809,6 +10810,8 @@ function EditPrinterModal({
       is_active: form.is_active,
       // Empty or 0 turns wear cost off for this printer (#694)
       wear_cost_per_hour: Number(form.wear_cost_per_hour) > 0 ? Number(form.wear_cost_per_hour) : null,
+      // Empty clears it; the field only exists for providers that have a web interface
+      remote_web_ui_url: form.remote_web_ui_url.trim() || null,
     };
     if (isBambuProvider) {
       data.bambu_monitor_only = form.bambu_monitor_only;
@@ -11047,6 +11050,22 @@ function EditPrinterModal({
               />
               <p className="text-xs text-bambu-gray mt-1">Retries happen in Printbuddy’s backend while the printer is active, without needing this page open.</p>
             </div>
+            {(['klipper', 'mainsail', 'fluidd', 'prusalink', 'prusaconnectlocal'] as string[]).includes(printer.provider) && (
+            <div>
+              <label htmlFor="edit_remote_web_ui_url" className="block text-sm text-bambu-gray mb-1">
+                {t('printers.remoteWebUiLabel')}
+              </label>
+              <input
+                id="edit_remote_web_ui_url"
+                type="url"
+                className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none"
+                value={form.remote_web_ui_url}
+                onChange={(e) => setForm({ ...form, remote_web_ui_url: e.target.value })}
+                placeholder="https://fluidd.example.com"
+              />
+              <p className="text-xs text-bambu-gray mt-1">{t('printers.remoteWebUiHelp')}</p>
+            </div>
+            )}
             <div>
               <label htmlFor="edit_wear_cost" className="block text-sm text-bambu-gray mb-1">
                 {t('printers.modal.wearCostLabel', { currency })}

@@ -444,6 +444,8 @@ export default {
     files: 'Dateien',
     browseFiles: 'Druckerdateien durchsuchen',
     openWebUi: 'Weboberfläche des Druckers öffnen',
+    remoteWebUiLabel: 'Remote-Link zur Weboberfläche',
+    remoteWebUiHelp: 'Adresse der Weboberfläche des Druckers von außerhalb des Heimnetzes. Wird statt der lokalen Adresse geöffnet, wenn Printbuddy nicht im lokalen Netz aufgerufen wird.',
     // Smart plug
     autoOffAfterPrint: 'Automatisches Ausschalten nach Druck',
     autoOffExecuted: 'Auto-off wurde ausgeführt - Drucker einschalten zum Zurücksetzen',

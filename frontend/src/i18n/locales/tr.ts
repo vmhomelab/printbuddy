@@ -447,6 +447,8 @@ export default {
     files: 'Dosyalar',
     browseFiles: 'Yazıcı dosyalarına göz at',
     openWebUi: 'Yazıcı web arayüzünü aç',
+    remoteWebUiLabel: 'Uzaktan web arayüzü bağlantısı',
+    remoteWebUiHelp: 'Yazıcının web arayüzünün ev ağı dışından adresi. Printbuddy yerel ağ üzerinden açılmadığında yerel adres yerine bu açılır.',
     // Smart plug
     autoOffAfterPrint: 'Baskı sonrası otomatik kapat',
     autoOffExecuted: 'Otomatik kapama uygulandı - sıfırlamak için yazıcıyı açın',

@@ -14,6 +14,21 @@ from backend.app.services.elegoo_camera import (
 from backend.app.utils.printer_models import supports_nozzle_flow_type
 
 
+def normalize_web_ui_url(value: str | None) -> str | None:
+    """A printer web-interface link: http(s) with a host and no login, or None.
+
+    The browser opens it as-is, so any other scheme (``javascript:``) is refused,
+    and a login in the URL would be shown to every reader of the printer list.
+    """
+    value = (value or "").strip()
+    if not value:
+        return None
+    parsed = urlparse(value)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password:
+        raise ValueError("remote_web_ui_url must be an http(s) URL without credentials")
+    return value
+
+
 def _mask_url_login(url: str | None) -> str | None:
     """A stored camera URL with its login secret masked.
 
@@ -290,10 +305,16 @@ class PrinterBase(BaseModel):
     external_camera_type: str | None = None  # "mjpeg", "rtsp", "snapshot", "usb"
     external_camera_enabled: bool = False
     external_camera_snapshot_url: str | None = None  # Optional single-frame override; #1177
+    remote_web_ui_url: str | None = Field(default=None, max_length=500)
     external_camera_use_wallclock_timestamps: bool = False
     camera_rotation: int = 0  # 0, 90, 180, 270 degrees
     camera_light_auto: bool = False  # #1655, used when camera_light_mode is "selected"
     bambu_monitor_only: bool = False  # #88, Bambu only: read status, never write
+
+    @field_validator("remote_web_ui_url", mode="after")
+    @classmethod
+    def _remote_web_ui_url(cls, value: str | None) -> str | None:
+        return normalize_web_ui_url(value)
 
 
 class PrinterCreate(PrinterBase):
@@ -347,12 +368,18 @@ class PrinterUpdate(IgnoresNullForRequiredColumns):
     external_camera_type: str | None = None
     external_camera_enabled: bool | None = None
     external_camera_snapshot_url: str | None = None  # #1177
+    remote_web_ui_url: str | None = Field(default=None, max_length=500)
     external_camera_use_wallclock_timestamps: bool | None = None
     camera_rotation: int | None = None  # 0, 90, 180, 270 degrees
     camera_light_auto: bool | None = None  # #1655
     bambu_monitor_only: bool | None = None  # #88
     plate_detection_enabled: bool | None = None
     plate_detection_roi: PlateDetectionROI | None = None
+
+    @field_validator("remote_web_ui_url", mode="after")
+    @classmethod
+    def _remote_web_ui_url(cls, value: str | None) -> str | None:
+        return normalize_web_ui_url(value)
 
 
 class PrinterResponse(PrinterBase):
@@ -411,6 +438,7 @@ class PrinterResponse(PrinterBase):
             "external_camera_type": effective_camera.camera_type,
             "external_camera_enabled": effective_camera.enabled,
             "external_camera_snapshot_url": effective_camera.snapshot_url,
+            "remote_web_ui_url": getattr(printer, "remote_web_ui_url", None),
             "external_camera_use_wallclock_timestamps": bool(
                 getattr(printer, "external_camera_use_wallclock_timestamps", False)
             ),

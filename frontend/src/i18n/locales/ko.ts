@@ -446,6 +446,8 @@ export default {
     files: '파일',
     browseFiles: '프린터 파일 탐색',
     openWebUi: '프린터 웹 인터페이스 열기',
+    remoteWebUiLabel: '원격 웹 인터페이스 링크',
+    remoteWebUiHelp: '로컬 네트워크 밖에서 접속하는 프린터 웹 인터페이스 주소입니다. Printbuddy에 로컬 네트워크로 접속하지 않은 경우 로컬 주소 대신 열립니다.',
     // Smart plug
     autoOffAfterPrint: '인쇄 후 자동 전원 끄기',
     autoOffExecuted: '자동 끄기 실행됨 - 초기화하려면 프린터를 켜세요',

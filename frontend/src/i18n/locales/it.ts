@@ -444,6 +444,8 @@ export default {
     files: 'File',
     browseFiles: 'Sfoglia file stampante',
     openWebUi: 'Apri interfaccia web della stampante',
+    remoteWebUiLabel: 'Link remoto all\'interfaccia web',
+    remoteWebUiHelp: 'Indirizzo dell\'interfaccia web della stampante da fuori la rete locale. Viene aperto al posto dell\'indirizzo locale quando Printbuddy non è raggiunto dalla rete locale.',
     // Smart plug
     autoOffAfterPrint: 'Spegnimento automatico dopo stampa',
     autoOffExecuted: 'Spegnimento automatico eseguito - accendi la stampante per reimpostare',

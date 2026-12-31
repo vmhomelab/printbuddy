@@ -449,6 +449,8 @@ export default {
     files: 'Pliki',
     browseFiles: 'Przeglądaj pliki drukarki',
     openWebUi: 'Otwórz interfejs WWW drukarki',
+    remoteWebUiLabel: 'Zdalny link do interfejsu WWW',
+    remoteWebUiHelp: 'Adres interfejsu WWW drukarki spoza sieci domowej. Otwierany zamiast adresu lokalnego, gdy Printbuddy nie jest używany w sieci lokalnej.',
     // Smart plug
     autoOffAfterPrint: 'Automatyczne wyłączenie po wydruku',
     autoOffExecuted: 'Wykonano automatyczne wyłączenie - włącz drukarkę, aby zresetować',
