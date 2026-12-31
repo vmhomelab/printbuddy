@@ -1093,8 +1093,10 @@ def extract_gcode_thumbnail(file_path: Path) -> bytes | None:
         best_size = 0
 
         with open(file_path, errors="ignore") as f:
-            # Only read first 50KB for performance (thumbnails are at the start)
-            content = f.read(50000)
+            # Thumbnails are at the start, so the rest is never read. PrusaSlicer puts
+            # up to three QOI ones, which are skipped here, before the PNG: for a
+            # Core One that PNG starts 80 to 100 KB into the file.
+            content = f.read(512 * 1024)
 
         for line in content.split("\n"):
             line = line.strip()
