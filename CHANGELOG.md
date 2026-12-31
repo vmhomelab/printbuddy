@@ -7,6 +7,8 @@ The historical upstream changelog is preserved after that section for fork/upstr
 
 ### Unreleased
 
+### 0.2.5.7 - 2026-12-31
+
 #### Added
 - **Open the printer's own web interface from its card** — Klipper, Mainsail, Fluidd, PrusaLink and Prusa Connect Local printers get an **Open printer web interface** button in the card footer that opens Fluidd / Mainsail / PrusaLink in a new tab. For Moonraker printers the address is the configured host without the API port 7125 (Fluidd/Mainsail on the default web port); a UI on a custom port is not detected. Add Printer and Edit Printer have a new **Remote web interface link** field: when Printbuddy itself is opened from outside the local network (any host that is not a private/loopback IP, `.local`/`.lan` name or single-label name), the button opens that link instead, so Fluidd/Mainsail is reachable remotely too. Without it the local address is still used. API: `remote_web_ui_url` (http/https only, no credentials).
 - **Scheduled backups can be uploaded to Google Drive** — Settings → Backup has a new Google Drive card. Enter your own OAuth client ID, client secret and refresh token (scope `drive.file`); each scheduled or manual backup ZIP is uploaded to a "Printbuddy Backups" folder that Printbuddy creates, and the retention count is applied there too. The local copy is always kept; a failed upload is reported in the backup status. The client secret and refresh token are write-only (shown as `********`, never restored from a Git backup) and admin-only. The ZIP is not encrypted by Printbuddy and contains credentials; an OAuth app left in "Testing" status expires the token after 7 days.
