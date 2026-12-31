@@ -9469,6 +9469,7 @@ export function AddPrinterModal({
   const isElegooSDCPProvider = form.provider === 'elegoo_sdcp';
   const isOctoPrintProvider = form.provider === 'octoprint';
   const isHttpProvider = isMoonrakerProvider || isPrusaProvider || isElegooSDCPProvider || isOctoPrintProvider;
+  const hasWebUi = isMoonrakerProvider || isPrusaLinkProvider || isPrusaConnectLocalProvider;
   // Providers discovered by an HTTP subnet scan instead of Bambu SSDP.
   const isHttpScanProvider = isMoonrakerProvider || isOctoPrintProvider;
 
@@ -9492,6 +9493,7 @@ export function AddPrinterModal({
       access_code: isHttpProvider ? (form.access_code?.trim() || undefined) : form.access_code,
       api_url: isHttpProvider ? apiUrl : undefined,
       auth_token: isHttpProvider ? ((form.auth_token || '').trim() || undefined) : undefined,
+      remote_web_ui_url: hasWebUi ? (form.remote_web_ui_url || '').trim() || undefined : undefined,
       external_camera_url: externalCameraUrl || undefined,
       external_camera_type: externalCameraUrl ? inferExternalCameraType(externalCameraUrl) : undefined,
       external_camera_enabled: isHttpProvider && Boolean(externalCameraUrl),
@@ -10259,6 +10261,22 @@ export function AddPrinterModal({
                   placeholder="Authorization token from the Prusa Connect mobile API"
                 />
                 <p className="text-xs text-bambu-gray mt-1">Paste the token value; Printbuddy will add the Bearer prefix when needed.</p>
+              </div>
+            )}
+            {hasWebUi && (
+              <div>
+                <label htmlFor="remote_web_ui_url" className="block text-sm text-bambu-gray mb-1">
+                  {t('printers.remoteWebUiLabel')}
+                </label>
+                <input
+                  id="remote_web_ui_url"
+                  type="url"
+                  className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none"
+                  value={form.remote_web_ui_url || ''}
+                  onChange={(e) => setForm({ ...form, remote_web_ui_url: e.target.value })}
+                  placeholder="https://fluidd.example.com"
+                />
+                <p className="text-xs text-bambu-gray mt-1">{t('printers.remoteWebUiHelp')}</p>
               </div>
             )}
             {isHttpProvider && (
