@@ -6130,6 +6130,19 @@ export default {
     restoring: 'Restauration...',
 
     // Scheduled local backups (#884)
+    gdrive: {
+      title: "Google Drive",
+      description: "Envoie chaque sauvegarde vers votre propre Google Drive. Elles sont stockées dans un dossier « Printbuddy Backups » ; le nombre de sauvegardes conservées s'y applique aussi.",
+      setup: "Créez un client OAuth dans la Google Cloud Console (API Google Drive activée), passez l'application en « En production » (en mode « Test », le jeton expire après 7 jours) et créez un jeton d'actualisation pour le scope https://www.googleapis.com/auth/drive.file.",
+      warning: "Une sauvegarde contient tous les hachages de mots de passe et identifiants. La copie sur Drive n'est pas chiffrée par Printbuddy.",
+      clientId: "ID client",
+      clientSecret: "Secret client",
+      refreshToken: "Jeton d'actualisation",
+      secretSet: "Enregistré — laisser vide pour conserver",
+      save: "Enregistrer",
+      test: "Tester la connexion",
+      testing: "Test en cours…",
+    },
     scheduledBackup: 'Sauvegardes planifiées',
     scheduledBackupDescription: 'Crée automatiquement des instantanés de sauvegarde selon un planning. Le répertoire de sortie peut être monté sur un NAS ou un stockage externe.',
     frequency: 'Fréquence',

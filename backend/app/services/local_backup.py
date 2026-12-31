@@ -15,6 +15,7 @@ from backend.app.core.config import settings as app_settings
 from backend.app.core.database import async_session
 from backend.app.models.settings import Settings
 from backend.app.services.backup_path import classify_backup_dir_error, probe_backup_dir
+from backend.app.services.google_drive_backup import DriveCredentials, GoogleDriveError, upload_backup
 
 # The TZ-env resolution used to live here. It moved to utils/local_time when the
 # smart-plug energy history (#2539) needed the same local day boundary. Re-exported
@@ -114,6 +115,10 @@ class LocalBackupService:
                 "local_backup_time",
                 "local_backup_retention",
                 "local_backup_path",
+                "gdrive_backup_enabled",
+                "gdrive_client_id",
+                "gdrive_client_secret",
+                "gdrive_refresh_token",
             ]
             result = await db.execute(select(Settings).where(Settings.key.in_(keys)))
             rows = {r.key: r.value for r in result.scalars().all()}
@@ -123,6 +128,12 @@ class LocalBackupService:
             "time": rows.get("local_backup_time", "03:00"),
             "retention": int(rows.get("local_backup_retention", "5")),
             "path": rows.get("local_backup_path", ""),
+            "gdrive_enabled": rows.get("gdrive_backup_enabled", "false").lower() == "true",
+            "gdrive_credentials": DriveCredentials(
+                client_id=rows.get("gdrive_client_id", ""),
+                client_secret=rows.get("gdrive_client_secret", ""),
+                refresh_token=rows.get("gdrive_refresh_token", ""),
+            ),
         }
 
     async def _check_scheduled_backup(self):
@@ -231,9 +242,21 @@ class LocalBackupService:
             self._prune_backups(backup_dir, retention)
 
             self._last_backup_at = datetime.now(timezone.utc).isoformat()
+            logger.info("Local backup created: %s", zip_path)
+
+            # The local copy is kept either way; a failed upload is reported, not hidden.
+            if settings.get("gdrive_enabled"):
+                try:
+                    await upload_backup(Path(zip_path), settings["gdrive_credentials"], retention, _is_backup_filename)
+                except GoogleDriveError as e:
+                    message = f"Local backup created, Google Drive upload failed: {e}"
+                    self._last_status = "failed"
+                    self._last_message = message
+                    logger.error(message)
+                    return {"success": False, "message": message, "filename": filename}
+
             self._last_status = "success"
             self._last_message = filename
-            logger.info("Local backup created: %s", zip_path)
             return {"success": True, "message": "Backup created", "filename": filename}
 
         except Exception as e:

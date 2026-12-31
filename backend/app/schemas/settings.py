@@ -247,6 +247,13 @@ class AppSettings(BaseModel):
     local_backup_retention: int = Field(default=5, description="Number of backup files to keep (1-100)")
     local_backup_path: str = Field(default="", description="Backup output directory (empty = DATA_DIR/backups)")
 
+    # Google Drive upload of each scheduled/manual backup. The user brings their own
+    # OAuth client (Google Cloud project) and a refresh token for the drive.file scope.
+    gdrive_backup_enabled: bool = Field(default=False, description="Upload each local backup to Google Drive")
+    gdrive_client_id: str = Field(default="", description="Google OAuth client ID")
+    gdrive_client_secret: str = Field(default="", description="Google OAuth client secret (write-only)")
+    gdrive_refresh_token: str = Field(default="", description="Google OAuth refresh token (write-only)")
+
     # Print modal settings
     per_printer_mapping_expanded: bool = Field(
         default=False, description="Expand custom filament mapping by default in print modal"
@@ -961,6 +968,10 @@ class AppSettingsUpdate(BaseModel):
     local_backup_time: str | None = None
     local_backup_retention: int | None = None
     local_backup_path: str | None = None
+    gdrive_backup_enabled: bool | None = None
+    gdrive_client_id: str | None = None
+    gdrive_client_secret: str | None = None
+    gdrive_refresh_token: str | None = None
     ldap_enabled: bool | None = None
     ldap_server_url: str | None = None
     ldap_bind_dn: str | None = None
@@ -1261,5 +1272,9 @@ ADMIN_ONLY_SETTING_KEYS = frozenset(
         "prometheus_enabled",
         "prometheus_token",
         "local_backup_path",
+        "gdrive_backup_enabled",
+        "gdrive_client_id",
+        "gdrive_client_secret",
+        "gdrive_refresh_token",
     }
 )

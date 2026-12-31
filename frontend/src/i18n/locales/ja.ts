@@ -6144,6 +6144,19 @@ export default {
     restoring: '復元中...',
 
     // Scheduled local backups (#884)
+    gdrive: {
+      title: "Google ドライブ",
+      description: "すべてのバックアップをご自身の Google ドライブにアップロードします。バックアップは「Printbuddy Backups」フォルダに保存され、保持数もそこに適用されます。",
+      setup: "Google Cloud Console で OAuth クライアントを作成し（Google Drive API を有効化）、アプリを「本番」にして（「テスト」ではトークンが 7 日で失効します）、スコープ https://www.googleapis.com/auth/drive.file のリフレッシュトークンを作成してください。",
+      warning: "バックアップにはすべてのパスワードハッシュと認証情報が含まれます。ドライブ上のコピーは Printbuddy では暗号化されません。",
+      clientId: "クライアント ID",
+      clientSecret: "クライアントシークレット",
+      refreshToken: "リフレッシュトークン",
+      secretSet: "保存済み — 変更しない場合は空欄",
+      save: "保存",
+      test: "接続をテスト",
+      testing: "テスト中…",
+    },
     scheduledBackup: 'スケジュールされたバックアップ',
     scheduledBackupDescription: 'スケジュールに基づいてバックアップスナップショットを自動作成。出力ディレクトリはNASや外部ストレージにマウント可能。',
     frequency: '頻度',

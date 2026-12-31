@@ -6168,6 +6168,19 @@ export default {
     restoring: 'Geri yükleniyor...',
 
     // Scheduled local backups (#884)
+    gdrive: {
+      title: "Google Drive",
+      description: "Her yedeği kendi Google Drive'ınıza yükleyin. Yedekler \"Printbuddy Backups\" klasöründe tutulur; saklama sayısı orada da geçerlidir.",
+      setup: "Google Cloud Console'da bir OAuth istemcisi oluşturun (Google Drive API etkin), uygulamayı \"Üretimde\" yapın (\"Test\" durumunda belirteç 7 gün sonra sona erer) ve https://www.googleapis.com/auth/drive.file kapsamı için bir yenileme belirteci oluşturun.",
+      warning: "Bir yedek tüm parola özetlerini ve kimlik bilgilerini içerir. Drive'daki kopya Printbuddy tarafından şifrelenmez.",
+      clientId: "İstemci kimliği",
+      clientSecret: "İstemci sırrı",
+      refreshToken: "Yenileme belirteci",
+      secretSet: "Kaydedildi — korumak için boş bırakın",
+      save: "Kaydet",
+      test: "Bağlantıyı sına",
+      testing: "Sınanıyor…",
+    },
     scheduledBackup: 'Zamanlanmış Yedekler',
     scheduledBackupDescription: 'Zamanlamaya göre otomatik olarak yedek anlık görüntüleri oluşturun. Çıktı dizini bir NAS veya harici depolama alanına bağlanabilir.',
     frequency: 'Sıklık',

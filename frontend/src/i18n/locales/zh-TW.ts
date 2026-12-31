@@ -6129,6 +6129,19 @@ export default {
     restoring: '恢復中...',
 
     // Scheduled local backups (#884)
+    gdrive: {
+      title: "Google 雲端硬碟",
+      description: "將每個備份上傳到您自己的 Google 雲端硬碟。備份儲存在「Printbuddy Backups」資料夾中，保留數量同樣適用於該資料夾。",
+      setup: "在 Google Cloud Console 中建立 OAuth 用戶端（啟用 Google Drive API），將應用程式設為「正式版」（處於「測試」狀態時權杖 7 天後失效），並為範圍 https://www.googleapis.com/auth/drive.file 建立重新整理權杖。",
+      warning: "備份包含所有密碼雜湊與憑證。雲端硬碟中的副本不會由 Printbuddy 加密。",
+      clientId: "用戶端 ID",
+      clientSecret: "用戶端密鑰",
+      refreshToken: "重新整理權杖",
+      secretSet: "已儲存 — 留空以保持不變",
+      save: "儲存",
+      test: "測試連線",
+      testing: "測試中…",
+    },
     scheduledBackup: '排程備份',
     scheduledBackupDescription: '依排程自動建立備份快照。輸出目錄可掛載到 NAS 或外部儲存。',
     frequency: '頻率',
