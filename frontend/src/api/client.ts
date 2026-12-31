@@ -1838,6 +1838,11 @@ export interface AppSettings {
   local_backup_time: string;
   local_backup_retention: number;
   local_backup_path: string;
+  // Google Drive upload; the two secrets read back as '********' when set
+  gdrive_backup_enabled: boolean;
+  gdrive_client_id: string;
+  gdrive_client_secret: string;
+  gdrive_refresh_token: string;
   // Print modal settings
   per_printer_mapping_expanded: boolean;  // Whether custom mapping is expanded by default in print modal
   // Date/time format settings
@@ -9703,6 +9708,9 @@ export const api = {
 
   triggerLocalBackup: () =>
     request<{ success: boolean; message: string; filename?: string }>('/local-backup/run', { method: 'POST' }),
+
+  testGoogleDriveBackup: () =>
+    request<{ success: boolean; message: string }>('/local-backup/gdrive/test', { method: 'POST' }),
 
   checkLocalBackupPath: () =>
     request<LocalBackupPathCheck>('/local-backup/path-check'),

@@ -6129,6 +6129,19 @@ export default {
     restoring: '恢复中...',
 
     // Scheduled local backups (#884)
+    gdrive: {
+      title: "Google 云端硬盘",
+      description: "将每个备份上传到您自己的 Google 云端硬盘。备份保存在“Printbuddy Backups”文件夹中，保留数量同样适用于该文件夹。",
+      setup: "在 Google Cloud Console 中创建 OAuth 客户端（启用 Google Drive API），将应用设为“正式版”（处于“测试”状态时令牌 7 天后失效），并为范围 https://www.googleapis.com/auth/drive.file 创建刷新令牌。",
+      warning: "备份包含所有密码哈希和凭据。云端硬盘中的副本不会由 Printbuddy 加密。",
+      clientId: "客户端 ID",
+      clientSecret: "客户端密钥",
+      refreshToken: "刷新令牌",
+      secretSet: "已保存 — 留空以保持不变",
+      save: "保存",
+      test: "测试连接",
+      testing: "测试中…",
+    },
     scheduledBackup: '定时备份',
     scheduledBackupDescription: '按计划自动创建备份快照。输出目录可以挂载到 NAS 或外部存储。',
     frequency: '频率',

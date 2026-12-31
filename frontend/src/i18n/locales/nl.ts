@@ -6193,6 +6193,19 @@ export default {
     restoring: 'Herstellen...',
 
     // Scheduled local backups (#884)
+    gdrive: {
+      title: "Google Drive",
+      description: "Upload elke back-up naar je eigen Google Drive. Back-ups komen in de map \"Printbuddy Backups\"; het aantal te bewaren back-ups geldt daar ook.",
+      setup: "Maak een OAuth-client aan in de Google Cloud Console (Google Drive API ingeschakeld), zet de app op \"In productie\" (in \"Testen\" verloopt het token na 7 dagen) en maak een refresh-token voor de scope https://www.googleapis.com/auth/drive.file.",
+      warning: "Een back-up bevat alle wachtwoordhashes en inloggegevens. De kopie in Drive wordt door Printbuddy niet versleuteld.",
+      clientId: "Client-ID",
+      clientSecret: "Client-geheim",
+      refreshToken: "Refresh-token",
+      secretSet: "Opgeslagen — laat leeg om te behouden",
+      save: "Opslaan",
+      test: "Verbinding testen",
+      testing: "Testen…",
+    },
     scheduledBackup: 'Geplande back-ups',
     scheduledBackupDescription: 'Maak automatisch back-upsnapshots volgens een schema. De uitvoermap kan aan een NAS of externe opslag worden gekoppeld.',
     frequency: 'Frequentie',

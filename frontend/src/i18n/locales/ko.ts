@@ -6149,6 +6149,19 @@ export default {
 
     // RestoreModal
     restoring: '복원 중...',
+    gdrive: {
+      title: "Google 드라이브",
+      description: "모든 백업을 본인의 Google 드라이브에 업로드합니다. 백업은 \"Printbuddy Backups\" 폴더에 저장되며 보관 개수도 그곳에 적용됩니다.",
+      setup: "Google Cloud Console에서 OAuth 클라이언트를 만들고(Google Drive API 사용 설정), 앱을 \"프로덕션\"으로 설정한 뒤(\"테스트\" 상태에서는 토큰이 7일 후 만료됩니다) https://www.googleapis.com/auth/drive.file 범위의 갱신 토큰을 만드세요.",
+      warning: "백업에는 모든 비밀번호 해시와 자격 증명이 들어 있습니다. 드라이브의 사본은 Printbuddy에서 암호화하지 않습니다.",
+      clientId: "클라이언트 ID",
+      clientSecret: "클라이언트 보안 비밀",
+      refreshToken: "갱신 토큰",
+      secretSet: "저장됨 — 유지하려면 비워 두세요",
+      save: "저장",
+      test: "연결 테스트",
+      testing: "테스트 중…",
+    },
     scheduledBackup: '예약 백업',
     scheduledBackupDescription: '일정에 따라 백업 스냅샷을 자동으로 생성합니다. 출력 디렉토리를 NAS 또는 외부 저장소에 마운트할 수 있습니다.',
     frequency: '주기',

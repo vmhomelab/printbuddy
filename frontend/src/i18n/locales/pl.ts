@@ -6195,6 +6195,19 @@ export default {
     restoring: 'Przywracanie...',
 
     // Scheduled local backups (#884)
+    gdrive: {
+      title: "Google Drive",
+      description: "Wysyłaj każdą kopię zapasową na własny Dysk Google. Kopie trafiają do folderu „Printbuddy Backups”; liczba przechowywanych kopii obowiązuje także tam.",
+      setup: "Utwórz klienta OAuth w Google Cloud Console (włączone Google Drive API), ustaw aplikację na „W produkcji” (w trybie „Testowanie” token wygasa po 7 dniach) i utwórz token odświeżania dla zakresu https://www.googleapis.com/auth/drive.file.",
+      warning: "Kopia zapasowa zawiera wszystkie hashe haseł i dane uwierzytelniające. Kopia na Dysku nie jest szyfrowana przez Printbuddy.",
+      clientId: "Identyfikator klienta",
+      clientSecret: "Klucz tajny klienta",
+      refreshToken: "Token odświeżania",
+      secretSet: "Zapisano — zostaw puste, aby zachować",
+      save: "Zapisz",
+      test: "Testuj połączenie",
+      testing: "Testowanie…",
+    },
     scheduledBackup: 'Zaplanowane kopie zapasowe',
     scheduledBackupDescription: 'Automatycznie twórz migawki kopii zapasowych według harmonogramu. Katalog wyjściowy można zamontować na NAS lub zewnętrznym magazynie danych.',
     frequency: 'Częstotliwość',

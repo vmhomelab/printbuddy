@@ -6191,6 +6191,19 @@ export default {
     restoring: 'Återställer...',
 
     // Scheduled local backups (#884)
+    gdrive: {
+      title: "Google Drive",
+      description: "Ladda upp varje säkerhetskopia till din egen Google Drive. Kopiorna ligger i mappen ”Printbuddy Backups”; antalet kopior som sparas gäller även där.",
+      setup: "Skapa en OAuth-klient i Google Cloud Console (Google Drive API aktiverat), sätt appen till ”I produktion” (i ”Testning” går token ut efter 7 dagar) och skapa en uppdateringstoken för omfånget https://www.googleapis.com/auth/drive.file.",
+      warning: "En säkerhetskopia innehåller alla lösenordshashar och inloggningsuppgifter. Kopian i Drive krypteras inte av Printbuddy.",
+      clientId: "Klient-ID",
+      clientSecret: "Klienthemlighet",
+      refreshToken: "Uppdateringstoken",
+      secretSet: "Sparad — lämna tomt för att behålla",
+      save: "Spara",
+      test: "Testa anslutning",
+      testing: "Testar…",
+    },
     scheduledBackup: 'Schemalagda säkerhetskopior',
     scheduledBackupDescription: 'Skapa säkerhetskopieögonblicksbilder automatiskt enligt ett schema. Utdata-katalogen kan monteras till en NAS eller extern lagring.',
     frequency: 'Frekvens',

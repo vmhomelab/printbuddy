@@ -6197,6 +6197,19 @@ export default {
     restoring: 'Restoring...',
 
     // Scheduled local backups (#884)
+    gdrive: {
+      title: "Google Drive",
+      description: "Upload every backup to your own Google Drive. Backups are stored in a \"Printbuddy Backups\" folder; the retention count applies there too.",
+      setup: "Create an OAuth client in the Google Cloud Console (Google Drive API enabled), set the app to \"In production\" (in \"Testing\" the token expires after 7 days) and create a refresh token for the scope https://www.googleapis.com/auth/drive.file.",
+      warning: "A backup contains every password hash and credential. The copy in Drive is not encrypted by Printbuddy.",
+      clientId: "Client ID",
+      clientSecret: "Client secret",
+      refreshToken: "Refresh token",
+      secretSet: "Saved — leave empty to keep",
+      save: "Save",
+      test: "Test connection",
+      testing: "Testing…",
+    },
     scheduledBackup: 'Scheduled Backups',
     scheduledBackupDescription: 'Automatically create backup snapshots on a schedule. Output directory can be mounted to a NAS or external storage.',
     frequency: 'Frequency',

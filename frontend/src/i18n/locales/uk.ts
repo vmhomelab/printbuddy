@@ -6191,6 +6191,19 @@ export default {
     restoring: "Відновлення...",
 
     // Scheduled local backups (#884)
+    gdrive: {
+      title: "Google Drive",
+      description: "Завантажувати кожну резервну копію на ваш Google Диск. Копії зберігаються в папці «Printbuddy Backups»; кількість збережених копій діє й там.",
+      setup: "Створіть клієнт OAuth у Google Cloud Console (з увімкненим Google Drive API), переведіть застосунок у статус «У роботі» (у режимі «Тестування» токен спливає за 7 днів) і створіть токен оновлення для області https://www.googleapis.com/auth/drive.file.",
+      warning: "Резервна копія містить усі хеші паролів і облікові дані. Копію на Диску Printbuddy не шифрує.",
+      clientId: "ID клієнта",
+      clientSecret: "Секрет клієнта",
+      refreshToken: "Токен оновлення",
+      secretSet: "Збережено — залиште порожнім, щоб зберегти",
+      save: "Зберегти",
+      test: "Перевірити з'єднання",
+      testing: "Перевірка…",
+    },
     scheduledBackup: 'Резервне копіювання за розкладом',
     scheduledBackupDescription: 'Автоматично створюйте резервні знімки за розкладом. Вихідний каталог можна підключити до NAS або зовнішнього накопичувача.',
     frequency: 'Частота',
