@@ -22,6 +22,7 @@ activity's own push token like for any other activity; updates continue as above
 
 from __future__ import annotations
 
+import asyncio
 import ipaddress
 import json
 import logging
@@ -30,12 +31,15 @@ import re
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
 
 import httpx
 from sqlalchemy import select
+
+from backend.app.services.live_activity_picture import PICTURE_PREFIX, shrink_to_b64
 
 logger = logging.getLogger(__name__)
 
@@ -84,6 +88,11 @@ RUNNING_STATES = {"printing", "paused"}
 # A remotely started activity only keeps moving on its own with a finish time (the bar and countdown then run on
 # the phone). The first status of a print often has no remaining time yet, so the start waits for it, at most this long.
 START_WAIT_S = 180
+# ... and for the model picture a little more, once the finish time is known: the cover usually arrives a few
+# seconds after the print begins (it comes from the archived 3MF), a start without it is the fallback.
+START_PICTURE_WAIT_S = 40
+# APNs rejects pushes above 4096 bytes; the picture is dropped from a push that would come close
+MAX_PUSH_BYTES = 3800
 _EXT = re.compile(r"(\.gcode)?\.(gcode|3mf|bgcode|stl|step|stp|obj)$", re.IGNORECASE)
 
 
@@ -136,12 +145,41 @@ def estimated_start(now_ms: int, eta_ms: int, progress: float) -> int:
     return round(now_ms - (remaining * p) / (1 - p))
 
 
+async def cover_png(printer_id: int) -> bytes | None:
+    """The cover of the print running on this printer (the picture the web UI shows), or None.
+
+    Goes through the cover route's own logic, so it uses what is on disk first (the archived 3MF or the slicer's
+    thumbnail of the running print) and the cover cache, and the printer's FTP only as the last resort.
+    """
+    from fastapi import HTTPException
+    from fastapi.responses import FileResponse
+
+    from backend.app.api.routes.printers import get_printer_cover
+
+    try:
+        response = await get_printer_cover(printer_id, None, None)
+    except HTTPException:
+        return None
+    if isinstance(response, FileResponse):
+        return await asyncio.to_thread(Path(response.path).read_bytes)
+    return getattr(response, "body", None)
+
+
+def _drop_picture(payload: dict) -> bool:
+    """Take the picture out of a push; False when it carried none."""
+    content = payload.get("content_state") or {}
+    if "imageName" not in content:
+        return False
+    payload["content_state"] = {k: v for k, v in content.items() if k != "imageName"}
+    return True
+
+
 def _unnamed(name: str | None) -> bool:
     """No name, or the "#<id>" placeholder that older app versions registered when they had none."""
     return not name or re.fullmatch(r"#\d+", name) is not None
 
 
-def build_content(reg: dict, state: Any, now_ms: int) -> tuple[dict, int | None]:
+def build_content(reg: dict, state: Any, now_ms: int, picture: str | None = None) -> tuple[dict, int | None]:
     """Content state for the widget, and the finish time (epoch ms) if known."""
     key = state_key(state)
     pct = round(min(max(float(getattr(state, "progress", 0) or 0), 0.0), 100.0))
@@ -167,6 +205,9 @@ def build_content(reg: dict, state: Any, now_ms: int) -> tuple[dict, int | None]
         content["progress"] = estimated_start(now_ms, eta_ms, pct / 100)
     else:
         content["progress"] = pct / 100
+    if picture and key in ACTIVE:
+        # a content-state update replaces the whole state, so every push carries the picture again
+        content["imageName"] = PICTURE_PREFIX + picture
     return content, eta_ms
 
 
@@ -241,6 +282,10 @@ class LiveActivityPush:
     _names: dict[int, str] = field(default_factory=dict)
     # printer id -> when its print began and the start is still waiting for a finish time
     _pending_start: dict[int, float] = field(default_factory=dict)
+    # printer id -> (job, base64 JPEG) of the picture for the print that is running
+    _pictures: dict[int, tuple[str, str]] = field(default_factory=dict)
+    _picture_jobs: dict[int, str] = field(default_factory=dict)  # job a picture was asked for (also when it failed)
+    _picture_tasks: dict[int, asyncio.Task] = field(default_factory=dict)
 
     def invalidate(self) -> None:
         self._by_printer = None
@@ -308,6 +353,44 @@ class LiveActivityPush:
             self._names[printer_id] = name
         return name or ""
 
+    def _picture_for(self, printer_id: int, state: Any) -> str | None:
+        cached = self._pictures.get(printer_id)
+        job = job_name(state)
+        return cached[1] if cached and job and cached[0] == job else None
+
+    def _picture_settled(self, printer_id: int, state: Any) -> bool:
+        """The picture is there, or it was asked for and is not coming (no cover for this printer)."""
+        job = job_name(state)
+        task = self._picture_tasks.get(printer_id)
+        return self._picture_for(printer_id, state) is not None or (
+            job is not None and self._picture_jobs.get(printer_id) == job and (task is None or task.done())
+        )
+
+    def _ensure_picture(self, printer_id: int, state: Any) -> None:
+        """Fetch the print's cover in the background (it can take a while), once per job."""
+        job = job_name(state)
+        if not job or self._picture_jobs.get(printer_id) == job:
+            return
+        self._picture_jobs[printer_id] = job
+        self._picture_tasks[printer_id] = asyncio.create_task(self._load_picture(printer_id, job))
+
+    async def _load_picture(self, printer_id: int, job: str) -> None:
+        try:
+            png = await asyncio.wait_for(cover_png(printer_id), timeout=90)
+        except Exception:
+            logger.debug("No cover for the Live Activity of printer %s", printer_id, exc_info=True)
+            return
+        text = shrink_to_b64(png) if png else None
+        if text and self._picture_jobs.get(printer_id) == job:
+            self._pictures[printer_id] = (job, text)
+
+    def _forget_picture(self, printer_id: int) -> None:
+        self._pictures.pop(printer_id, None)
+        self._picture_jobs.pop(printer_id, None)
+        task = self._picture_tasks.pop(printer_id, None)
+        if task is not None and not task.done():
+            task.cancel()
+
     async def observe(self, printer_id: int, state: Any) -> None:
         """Called on every status change of a printer (main.on_printer_status_change)."""
         regs = await self._registrations(printer_id)
@@ -326,9 +409,15 @@ class LiveActivityPush:
                 len(regs),
             )
             self._pending_start[printer_id] = time.time()
+        if key in ACTIVE and (self._starters or regs):
+            self._ensure_picture(printer_id, state)
+        elif key not in ACTIVE:
+            self._forget_picture(printer_id)
         if key in START_STATES and printer_id in self._pending_start:
+            waited = time.time() - self._pending_start[printer_id]
             has_eta = (getattr(state, "remaining_time", 0) or 0) > 0
-            if has_eta or time.time() - self._pending_start[printer_id] >= START_WAIT_S:
+            ready = has_eta and (self._picture_settled(printer_id, state) or waited >= START_PICTURE_WAIT_S)
+            if ready or waited >= START_WAIT_S:
                 del self._pending_start[printer_id]
                 await self._start_missing(printer_id, state, {pid for pid, _ in regs})
         elif key not in START_STATES and key != "paused":
@@ -341,7 +430,7 @@ class LiveActivityPush:
         for provider_id, reg in regs:
             if _unnamed(reg.get("printer_name")):
                 reg = {**reg, "printer_name": await self._printer_name(printer_id)}
-            content, eta_ms = build_content(reg, state, now_ms)
+            content, eta_ms = build_content(reg, state, now_ms, self._picture_for(printer_id, state))
             ending = key not in ACTIVE
             if not ending and not self.should_send(provider_id, printer_id, key, eta_ms, pct, now):
                 continue
@@ -368,7 +457,7 @@ class LiveActivityPush:
                 "printer_name": (start.get("printer_names") or {}).get(str(printer_id))
                 or await self._printer_name(printer_id),
             }
-            content, eta_ms = build_content(reg, state, now_ms)
+            content, eta_ms = build_content(reg, state, now_ms, self._picture_for(printer_id, state))
             attributes = fill_attributes({**DEFAULT_ATTRIBUTES, **(start.get("attributes") or {})}, printer_id)
             alert = {"title": content["title"], "body": content["subtitle"] or content["title"]}
             gone = await self._send(
@@ -443,10 +532,17 @@ class LiveActivityPush:
         if event == "end":
             # leave the final state on the lock screen for a while, like the app does
             payload["dismissal_date"] = int(now) + 30 * 60
+        if len(json.dumps(payload)) > MAX_PUSH_BYTES and _drop_picture(payload):
+            logger.info(
+                "Live Activity push for printer %s too large with the picture: sent without it", reg.get("printer_id")
+            )
         if self._client is None:
             self._client = httpx.AsyncClient(timeout=15)
         try:
             response = await self._client.post(url, json=payload)
+            if response.status_code >= 400 and "PayloadTooLarge" in response.text and _drop_picture(payload):
+                # a picture must never cost the update: try again without it
+                response = await self._client.post(url, json=payload)
         except httpx.HTTPError as exc:
             logger.warning("Live Activity relay not reachable: %s", exc)
             return False

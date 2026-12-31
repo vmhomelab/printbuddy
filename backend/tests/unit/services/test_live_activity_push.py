@@ -165,9 +165,17 @@ START = {
 }
 
 
+@pytest.fixture(autouse=True)
+def _no_cover_lookup(monkeypatch):
+    """The model picture comes from the printer's cover; these tests have none."""
+    monkeypatch.setattr(la, "cover_png", AsyncMock(return_value=None))
+
+
 def _push_with_starter(monkeypatch, regs=None):
     monkeypatch.delenv(la.RELAY_ENV, raising=False)
     push = LiveActivityPush()
+    # no cover is looked for here: the start does not wait for a picture
+    push._ensure_picture = lambda printer_id, state: push._picture_jobs.__setitem__(printer_id, la.job_name(state))
     push._by_printer = {1: regs or []}
     push._starters = [(7, START)]
     push.remove = AsyncMock()
@@ -441,3 +449,136 @@ async def test_a_print_that_ends_before_its_finish_time_is_known_starts_nothing(
     await push.observe(1, _state("RUNNING", progress=0, remaining=90))
     # the second print is a new transition: it starts once, the first one left nothing pending
     assert [c.kwargs["json"]["event"] for c in client.post.call_args_list] == ["start"]
+
+
+# ---- model picture inside the push ----
+
+
+def _noisy_png(size: int = 512) -> bytes:
+    """A plate-sized picture that compresses badly: the worst case for the push size."""
+    import io
+    import os
+
+    from PIL import Image
+
+    image = Image.frombytes("RGB", (size, size), os.urandom(size * size * 3))
+    out = io.BytesIO()
+    image.save(out, "PNG")
+    return out.getvalue()
+
+
+def test_the_picture_is_shrunk_to_fit_the_push():
+    import base64
+
+    from backend.app.services.live_activity_picture import MAX_PICTURE_B64, shrink_to_b64
+
+    text = shrink_to_b64(_noisy_png())
+    assert text is not None and len(text) <= MAX_PICTURE_B64
+    assert base64.b64decode(text)[:2] == b"\xff\xd8"  # a JPEG
+    assert shrink_to_b64(b"not a picture") is None
+
+
+def test_content_carries_the_picture_only_while_a_print_is_active():
+    now = 1_700_000_000_000
+    content, _ = build_content(REG, _state("RUNNING", progress=10, remaining=60), now, "QUJD")
+    assert content["imageName"] == "b64:QUJD"
+    content, _ = build_content(REG, _state("FINISH", progress=100, remaining=0), now, "QUJD")
+    assert "imageName" not in content
+    content, _ = build_content(REG, _state("RUNNING", progress=10, remaining=60), now)
+    assert "imageName" not in content
+
+
+@pytest.mark.asyncio
+async def test_start_push_with_the_picture_stays_under_the_apns_limit(monkeypatch):
+    import json
+
+    from backend.app.services.live_activity_picture import shrink_to_b64
+
+    push, client = _push_with_starter(monkeypatch)
+    await push.observe(1, _state("IDLE", progress=0, remaining=0))
+    push._pictures[1] = ("Benchy", shrink_to_b64(_noisy_png()))
+    await push.observe(1, _state("RUNNING", progress=1, remaining=90))
+    body = client.post.call_args.kwargs["json"]
+    assert body["event"] == "start"
+    assert body["content_state"]["imageName"].startswith("b64:")
+    assert len(json.dumps(body)) <= la.MAX_PUSH_BYTES
+
+
+@pytest.mark.asyncio
+async def test_a_picture_that_makes_the_push_too_large_is_left_out(monkeypatch):
+    push, client = _push_with_starter(monkeypatch)
+    await push.observe(1, _state("IDLE", progress=0, remaining=0))
+    push._pictures[1] = ("Benchy", "A" * 5000)
+    await push.observe(1, _state("RUNNING", progress=1, remaining=90))
+    assert "imageName" not in client.post.call_args.kwargs["json"]["content_state"]
+
+
+@pytest.mark.asyncio
+async def test_payload_too_large_from_apns_is_retried_without_the_picture(monkeypatch):
+    import copy
+
+    push, client = _push_with_starter(monkeypatch)
+    sent = []
+    answers = [
+        SimpleNamespace(status_code=502, text='{"error":"PayloadTooLarge"}'),
+        SimpleNamespace(status_code=200, text="ok"),
+    ]
+
+    async def post(url, json):
+        sent.append(copy.deepcopy(json))
+        return answers[len(sent) - 1]
+
+    client.post = post
+    await push.observe(1, _state("IDLE", progress=0, remaining=0))
+    push._pictures[1] = ("Benchy", "A" * 1200)
+    await push.observe(1, _state("RUNNING", progress=1, remaining=90))
+    first, second = sent
+    assert "imageName" in first["content_state"] and "imageName" not in second["content_state"]
+
+
+@pytest.mark.asyncio
+async def test_the_start_waits_for_the_picture_but_not_for_ever(monkeypatch):
+    import asyncio
+
+    monkeypatch.delenv(la.RELAY_ENV, raising=False)
+    cover = _noisy_png(200)
+    gate = asyncio.Event()
+
+    async def slow_cover(_printer_id):
+        await gate.wait()
+        return cover
+
+    monkeypatch.setattr(la, "cover_png", slow_cover)
+    push = LiveActivityPush()
+    push._by_printer = {1: []}
+    push._starters = [(7, START)]
+    push.remove_starter = AsyncMock()
+    client = MagicMock()
+    client.post = AsyncMock(return_value=SimpleNamespace(status_code=200, text="ok"))
+    push._client = client
+
+    await push.observe(1, _state("IDLE", progress=0, remaining=0))
+    await push.observe(1, _state("RUNNING", progress=1, remaining=90))
+    client.post.assert_not_called()  # finish time known, picture still on its way
+
+    gate.set()
+    await asyncio.sleep(0.05)
+    await push.observe(1, _state("RUNNING", progress=2, remaining=89))
+    assert client.post.call_count == 1
+    assert client.post.call_args.kwargs["json"]["content_state"]["imageName"].startswith("b64:")
+
+    # a printer whose cover never comes: after the grace period the start goes out without it
+    push2 = LiveActivityPush()
+    push2._by_printer = {1: []}
+    push2._starters = [(7, START)]
+    push2._client = client
+    client.post.reset_mock()
+    gate.clear()
+    await push2.observe(1, _state("IDLE", progress=0, remaining=0))
+    await push2.observe(1, _state("RUNNING", progress=1, remaining=90))
+    client.post.assert_not_called()
+    push2._pending_start[1] -= la.START_PICTURE_WAIT_S + 1
+    await push2.observe(1, _state("RUNNING", progress=2, remaining=89))
+    assert client.post.call_count == 1
+    assert "imageName" not in client.post.call_args.kwargs["json"]["content_state"]
+    push2._forget_picture(1)
