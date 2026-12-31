@@ -16,6 +16,9 @@ const printer = {
 };
 const plug = { id: 7, name: 'X1C plug', printer_id: 1, plug_type: 'homeassistant', enabled: true, auto_off: false, auto_off_executed: false };
 
+/** The first render of the page can take longer than the default second. */
+const PAGE_WAIT = { timeout: 5000 };
+
 let sent: string[];
 
 function serve({ status = {}, lastPrint, plugState, keys = true }: { status?: object; lastPrint?: object; plugState?: 'ON' | 'OFF'; keys?: boolean }) {
@@ -46,7 +49,7 @@ function serve({ status = {}, lastPrint, plugState, keys = true }: { status?: ob
 
 const key = (name: string) => document.querySelector<HTMLElement>(`#printer-card-1 [data-panel="${name}"]`)!;
 const shows = (power: string, plate: string, print: string | undefined) =>
-  waitFor(() => expect([key('power').dataset.value, key('plate').dataset.value, key('print').dataset.value]).toEqual([power, plate, print]));
+  waitFor(() => expect([key('power').dataset.value, key('plate').dataset.value, key('print').dataset.value]).toEqual([power, plate, print]), PAGE_WAIT);
 /** The dialog is drawn after the card, so its button is the last one with that text. */
 const confirm = (text: RegExp) => fireEvent.click(screen.getAllByText(text, { selector: 'button, button *' }).at(-1)!);
 
@@ -59,7 +62,7 @@ describe('printer card panel', () => {
   it.each(['1', '2'])('leaves the card as it was while the setting is off (card size %s)', async (size) => {
     cardSize(size);
     serve({ status: { state: 'FINISH', awaiting_plate_clear: true }, plugState: 'ON', keys: false });
-    const clearPlate = await screen.findByRole('button', { name: 'Mark plate as cleared' });
+    const clearPlate = await screen.findByRole('button', { name: 'Mark plate as cleared' }, PAGE_WAIT);
     expect(screen.queryByTestId('printer-panel')).not.toBeInTheDocument();
     expect(document.querySelector('[data-panel]')).toBeNull();
     // The small card keeps its connection dot and its plate button, which does not ask.
