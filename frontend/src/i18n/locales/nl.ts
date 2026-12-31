@@ -446,6 +446,9 @@ export default {
     // Files
     files: 'Bestanden',
     browseFiles: 'Printerbestanden bekijken',
+    openWebUi: 'Webinterface van de printer openen',
+    remoteWebUiLabel: 'Externe link naar webinterface',
+    remoteWebUiHelp: 'Adres van de webinterface van de printer van buiten het thuisnetwerk. Wordt geopend in plaats van het lokale adres wanneer Printbuddy niet via het lokale netwerk wordt bereikt.',
     // Smart plug
     autoOffAfterPrint: 'Automatisch uitschakelen na afdruk',
     autoOffExecuted: 'Automatisch uitschakelen is uitgevoerd - schakel de printer in om te resetten',

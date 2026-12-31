@@ -443,6 +443,9 @@ export default {
     // Files
     files: '文件',
     browseFiles: '浏览打印机文件',
+    openWebUi: '打开打印机网页界面',
+    remoteWebUiLabel: '远程网页界面链接',
+    remoteWebUiHelp: '从家庭网络外访问打印机网页界面的地址。当不是通过本地网络访问 Printbuddy 时，将打开此地址而不是本地地址。',
     // Smart plug
     autoOffAfterPrint: '打印后自动关机',
     autoOffExecuted: '已执行自动关机 - 开启打印机以重置',
