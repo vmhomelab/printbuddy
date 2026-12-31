@@ -464,6 +464,7 @@ export interface Printer {
   external_camera_type: string | null;  // "mjpeg", "rtsp", "snapshot"
   external_camera_enabled: boolean;
   external_camera_snapshot_url: string | null;  // optional single-frame override (#1177)
+  remote_web_ui_url: string | null;  // web interface link used when Printbuddy is opened from outside the LAN
   external_camera_use_wallclock_timestamps: boolean;
   camera_rotation: number;  // 0, 90, 180, 270 degrees
   camera_light_auto: boolean;  // picked for the chamber light when camera_light_mode is 'selected' (#1655)
@@ -839,6 +840,7 @@ export interface PrinterCreate {
   external_camera_type?: string | null;
   external_camera_enabled?: boolean;
   external_camera_snapshot_url?: string | null;
+  remote_web_ui_url?: string | null;
   external_camera_use_wallclock_timestamps?: boolean;
   camera_rotation?: number;
   camera_light_auto?: boolean;

@@ -443,6 +443,9 @@ export default {
     // Files
     files: 'Archivos',
     browseFiles: 'Explorar archivos de la impresora',
+    openWebUi: 'Abrir interfaz web de la impresora',
+    remoteWebUiLabel: 'Enlace remoto a la interfaz web',
+    remoteWebUiHelp: 'Dirección de la interfaz web de la impresora desde fuera de la red local. Se abre en lugar de la dirección local cuando Printbuddy no se usa desde la red local.',
     // Smart plug
     autoOffAfterPrint: 'Apagado automático tras la impresión',
     autoOffExecuted: 'Se ejecutó el apagado automático - encienda la impresora para restablecer',
