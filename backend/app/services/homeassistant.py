@@ -15,6 +15,10 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+# Allowed domains for printer-bound select controls; must mirror
+# SELECT_ENTITY_PATTERN in backend/app/schemas/printer_ha_select.py.
+_SELECT_DOMAINS: dict[str, str] = {"select": "select", "input_select": "input_select"}
+
 
 def tls_failure(exc: BaseException) -> str | None:
     """Why a TLS connection to Home Assistant failed, or None if it was not TLS (#3300).
@@ -461,6 +465,77 @@ class HomeAssistantService:
             logger.warning("Failed to list HA display entities: %s", e)
             return []
 
+    async def list_select_entities(self, url: str, token: str, search: str | None = None) -> list[dict]:
+        """List controllable ``select.*`` and ``input_select.*`` entities from HA.
+
+        Preserves exact option ordering and casing because Home Assistant's
+        ``select_option`` service matches option strings case-sensitively.
+        """
+        try:
+            async with httpx.AsyncClient(timeout=self.timeout) as client:
+                response = await client.get(
+                    f"{url.rstrip('/')}/api/states",
+                    headers={"Authorization": f"Bearer {token}"},
+                )
+                response.raise_for_status()
+
+                entities = []
+                search_lower = search.lower().strip() if search else None
+
+                for entity in response.json():
+                    entity_id = entity.get("entity_id", "")
+                    domain = entity_id.split(".", 1)[0] if "." in entity_id else ""
+                    if domain not in _SELECT_DOMAINS:
+                        continue
+
+                    attrs = entity.get("attributes")
+                    friendly_name = (attrs.get("friendly_name") if isinstance(attrs, dict) else None) or entity_id
+                    if search_lower and (
+                        search_lower not in entity_id.lower() and search_lower not in friendly_name.lower()
+                    ):
+                        continue
+
+                    entities.append(
+                        {
+                            "entity_id": entity_id,
+                            "friendly_name": friendly_name,
+                            "state": entity.get("state"),
+                            "domain": domain,
+                            "options": extract_select_options(attrs),
+                        }
+                    )
+
+                return sorted(entities, key=lambda x: x["friendly_name"].lower())
+        except Exception as e:
+            logger.warning("Failed to list HA select entities: %s", e)
+            return []
+
+    async def select_option(self, entity_id: str, option: str) -> bool:
+        """Select an option on a ``select.*`` or ``input_select.*`` entity.
+
+        Returns True on a 2xx response from Home Assistant, False otherwise.
+        """
+        if not self.base_url or not self.token or not entity_id or "." not in entity_id:
+            return False
+
+        domain = _SELECT_DOMAINS.get(entity_id.split(".", 1)[0])
+        if domain is None:
+            logger.warning("Refusing select_option for unsupported HA domain on %s", entity_id)
+            return False
+
+        try:
+            async with httpx.AsyncClient(timeout=self.timeout) as client:
+                response = await client.post(
+                    f"{self.base_url}/api/services/{domain}/select_option",
+                    headers=self._headers(),
+                    json={"entity_id": entity_id, "option": option},
+                )
+                response.raise_for_status()
+                return True
+        except Exception as e:
+            logger.warning("Failed to select option on HA entity %s: %s", entity_id, e)
+            return False
+
     async def fetch_states(self, entity_ids: list[str]) -> dict[str, dict | None]:
         """Read several entities in one pass, keyed by entity_id.
 
@@ -495,6 +570,16 @@ class HomeAssistantService:
             results = await asyncio.gather(*(_one(e) for e in entity_ids))
 
         return dict(results)
+
+
+def extract_select_options(attributes: object) -> list[str]:
+    """Return string options from a HA entity attributes mapping, preserving order and casing."""
+    if not isinstance(attributes, dict):
+        return []
+    raw = attributes.get("options")
+    if not isinstance(raw, list):
+        return []
+    return list(dict.fromkeys(opt for opt in raw if isinstance(opt, str)))
 
 
 def as_float(value) -> float | None:

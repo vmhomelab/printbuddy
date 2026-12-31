@@ -125,9 +125,15 @@ jobs:
           # PyJWT fix exists or will exist. Printbuddy is safe: backend/app/core/auth.py:184 uses
           # secrets.token_urlsafe(64) (~86 chars of entropy) for auto-generated secrets and
           # rejects file-loaded secrets shorter than 32 chars at :177. Keep ignored permanently.
+          #
+          # CVE-2026-137940: Pillow 13.0.0 ImageMath INT32_MIN // -1 overflow (SIGFPE on a crafted
+          # mode-I TIFF). 13.0.0 is the newest release, so there is nothing to upgrade to. Printbuddy
+          # never calls ImageMath (grep backend/ for it), so the vulnerable path is not reachable.
+          # Remove --ignore-vuln once Pillow ships a patched version.
           pip-audit --desc on \
             --ignore-vuln CVE-2026-4539 \
-            --ignore-vuln CVE-2025-45768
+            --ignore-vuln CVE-2025-45768 \
+            --ignore-vuln CVE-2026-137940
 
   backend-tests:
     name: Backend Tests (shard ${{ matrix.shard }}/4)

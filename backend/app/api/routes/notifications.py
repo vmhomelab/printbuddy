@@ -1,10 +1,13 @@
 """API routes for notification providers."""
 
+import hmac
 import json
 import logging
+import secrets
 import time
 from collections import defaultdict, deque
 from datetime import datetime, timedelta, timezone
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse
@@ -33,6 +36,9 @@ from backend.app.schemas.notification import (
     AppMessageResult,
     LiveActivityEnd,
     LiveActivityRegister,
+    LiveActivityStartEnd,
+    LiveActivityStartRegister,
+    LiveActivityTokenRegister,
     NotificationLogResponse,
     NotificationLogStats,
     NotificationProviderCreate,
@@ -392,9 +398,17 @@ async def register_app_device(
     Idempotent per push token: calling it again updates the device name and
     the event toggles instead of creating a duplicate provider.
     """
-    config = {"push_token": device.push_token, "device_name": device.device_name, "platform": device.platform}
+    config: dict[str, Any] = {
+        "push_token": device.push_token,
+        "device_name": device.device_name,
+        "platform": device.platform,
+    }
     if device.app_server_id:
         config["app_server_id"] = device.app_server_id
+    if device.sounds:
+        config["sounds"] = device.sounds
+    if device.printer_sounds:
+        config["printer_sounds"] = device.printer_sounds
     name = f"Printbuddy App ({device.device_name})"
     provider = await _find_app_device(db, device.push_token)
     if provider is not None:
@@ -402,6 +416,12 @@ async def register_app_device(
         previous = _stored_config(provider)
         if isinstance(previous.get("live_activities"), dict):
             config["live_activities"] = previous["live_activities"]
+        if isinstance(previous.get("live_activity_start"), dict):
+            config["live_activity_start"] = previous["live_activity_start"]
+        if previous.get("device_secret"):
+            config["device_secret"] = previous["device_secret"]
+    # the phone's secret for handing over Live Activity tokens without a sign-in; shown to the phone below, masked everywhere else
+    config.setdefault("device_secret", secrets.token_urlsafe(24))
     if provider is None:
         provider = NotificationProvider(provider_type=ProviderType.PRINTBUDDY_APP.value, enabled=True)
         provider.printers = []
@@ -415,7 +435,10 @@ async def register_app_device(
     await db.commit()
     await db.refresh(provider)
     logger.info("Registered Printbuddy app device: %s", name)
-    return _provider_to_dict(provider)
+    body = _provider_to_dict(provider)
+    # only the phone that registers sees its secret (every other response shows the placeholder)
+    body["config"] = {**body["config"], "device_secret": config["device_secret"]}
+    return body
 
 
 @router.post("/app-devices/live-activity")
@@ -445,6 +468,97 @@ async def register_live_activity(
     await db.commit()
     live_activity_push.invalidate()
     return {"registered": True, "relay": relay_url_for(reg) is not None}
+
+
+@router.post("/app-devices/live-activity/push-to-start")
+async def register_live_activity_start(
+    body: LiveActivityStartRegister,
+    db: AsyncSession = Depends(get_db, scope="function"),
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.NOTIFICATIONS_CREATE),
+):
+    """The phone's push-to-start token: the server starts the Live Activity when a print begins.
+
+    The app sends it again whenever iOS rotates it. Needs the phone to be registered for push
+    (``/app-devices``) and a relay that understands the ``start`` event.
+    """
+    from backend.app.services.live_activity_push import live_activity_push, relay_url_for, valid_relay_url
+
+    if body.relay_url and not valid_relay_url(body.relay_url):
+        raise HTTPException(status_code=422, detail="relay_url must be https to a public host")
+    provider = await _find_app_device(db, body.push_token)
+    if provider is None:
+        raise HTTPException(status_code=404, detail="This phone is not registered for notifications")
+    config = _stored_config(provider)
+    reg = body.model_dump(exclude={"push_token"})
+    config["live_activity_start"] = reg
+    provider.config = json.dumps(config)
+    await db.commit()
+    live_activity_push.invalidate()
+    return {"registered": True, "relay": relay_url_for(reg) is not None}
+
+
+@router.post("/app-devices/live-activity/token")
+async def register_live_activity_token(
+    body: LiveActivityTokenRegister,
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """The token of a Live Activity the server started with the phone's push-to-start token.
+
+    iOS wakes the app in the background and gives it the activity's own push token; the app's native side
+    posts it here, without a user sign-in (it may have expired and JavaScript may not run). The phone proves
+    itself with the ``device_secret`` it got from ``/app-devices``. Only works for a phone that has a push-to-start
+    registration: the relay, labels and time zone come from it.
+    """
+    from backend.app.services.live_activity_push import live_activity_push, relay_url_for
+
+    provider = await _find_app_device(db, body.push_token)
+    config = _stored_config(provider) if provider is not None else {}
+    stored = str(config.get("device_secret") or "")
+    # one answer for "unknown phone" and "wrong secret": nothing to learn about registered phones
+    if provider is None or not stored or not hmac.compare_digest(stored.encode(), body.device_secret.encode()):
+        raise HTTPException(status_code=403, detail="Unknown device")
+    start = config.get("live_activity_start")
+    if not isinstance(start, dict):
+        raise HTTPException(status_code=409, detail="This phone has no push-to-start registration")
+    reg = {
+        "printer_name": str((start.get("printer_names") or {}).get(str(body.printer_id)) or ""),
+        "activity_token": body.activity_token,
+        "environment": start.get("environment", "production"),
+        "bundle_id": start.get("bundle_id"),
+        "relay_url": start.get("relay_url"),
+        "labels": start.get("labels") or {},
+        "time_zone": start.get("time_zone"),
+        "hour12": start.get("hour12"),
+    }
+    activities = dict(config.get("live_activities") or {})
+    activities[str(body.printer_id)] = reg
+    config["live_activities"] = activities
+    provider.config = json.dumps(config)
+    await db.commit()
+    live_activity_push.invalidate()
+    # the activity started with its first state and has been waiting for a token: let the next status update through
+    live_activity_push.reset_sent(body.printer_id, provider.id)
+    return {"registered": True, "relay": relay_url_for(reg) is not None}
+
+
+@router.post("/app-devices/live-activity/push-to-start/end")
+async def end_live_activity_start(
+    body: LiveActivityStartEnd,
+    db: AsyncSession = Depends(get_db, scope="function"),
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.NOTIFICATIONS_CREATE),
+):
+    """The user turned remote Live Activity start off: forget the push-to-start token."""
+    from backend.app.services.live_activity_push import live_activity_push
+
+    provider = await _find_app_device(db, body.push_token)
+    if provider is None:
+        return {"removed": False}
+    config = _stored_config(provider)
+    removed = config.pop("live_activity_start", None) is not None
+    provider.config = json.dumps(config)
+    await db.commit()
+    live_activity_push.invalidate()
+    return {"removed": removed}
 
 
 @router.post("/app-devices/live-activity/end")

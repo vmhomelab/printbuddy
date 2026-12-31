@@ -14,6 +14,7 @@ import httpx
 
 from backend.app.services.bambu_mqtt import FilaSwitchState, NozzleInfo, PrintOptions
 from backend.app.services.printer_providers._http_common import serialized_status_update
+from backend.app.services.printer_providers.base import PrinterClientBase
 
 logger = logging.getLogger(__name__)
 
@@ -803,7 +804,7 @@ _WEBCAM_CACHE_TTL_SECONDS = 600.0
 _MOONRAKER_OBJECTS_CACHE_TTL_SECONDS = 300.0
 
 
-class MoonrakerPrinterClient:
+class MoonrakerPrinterClient(PrinterClientBase):
     """Minimal Klipper/Mainsail provider backed by Moonraker.
 
     Mainsail is a UI; the printer control API is normally Moonraker. This first
@@ -822,6 +823,7 @@ class MoonrakerPrinterClient:
         on_print_start: Any | None = None,
         on_print_complete: Any | None = None,
         on_bed_temp_update: Any | None = None,
+        on_layer_change: Any | None = None,
     ) -> None:
         if not base_url:
             raise ValueError("Moonraker base URL is required for Klipper/Mainsail printers")
@@ -837,6 +839,9 @@ class MoonrakerPrinterClient:
         self.on_print_start = on_print_start
         self.on_print_complete = on_print_complete
         self.on_bed_temp_update = on_bed_temp_update
+        self.on_layer_change = on_layer_change
+        # Highest layer already announced for the current print (#89).
+        self._last_emitted_layer = 0
         self._last_state: str | None = None
         self._has_status_sample = False
         self._last_bed_temp: float | None = None
@@ -1349,12 +1354,23 @@ class MoonrakerPrinterClient:
                     return unit_index * 4 + active
         return None
 
+    # Homing plus CFS heat-and-load can outlast the HTTP window of send_gcode(),
+    # so the slot only becomes active some time after the command "returned".
+    _CFS_VERIFY_TIMEOUT_S = 90.0
+    _CFS_VERIFY_INTERVAL_S = 3.0
+
     def _refresh_and_verify_cfs_slot(self, tray_id: int) -> bool:
-        try:
-            self.request_status_update()
-        except Exception:
-            return False
-        return self._current_cfs_tray_id() == tray_id
+        deadline = time.monotonic() + self._CFS_VERIFY_TIMEOUT_S
+        while True:
+            try:
+                self.request_status_update()
+            except Exception:
+                return False
+            if self._current_cfs_tray_id() == tray_id:
+                return True
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(self._CFS_VERIFY_INTERVAL_S)
 
     # ------------------------------------------------------------------
     # K2-OpenHost (Kalico) CFS control: BOX_* commands, see the firmware's
@@ -2365,6 +2381,37 @@ class MoonrakerPrinterClient:
                 payload["actual_filament_used_mm"] = round(used_mm, 2)
         return payload
 
+    def _timelapse_layer(self) -> int:
+        """Layer index that drives layer-timelapse frame captures (#89).
+
+        Klipper firmwares that fill ``print_stats.info.current_layer`` (via
+        SET_PRINT_STATS_INFO) report real layers. Others -- the Snapmaker U1
+        among them -- leave it at 0, so the timelapse never got a trigger.
+        For those, derive a stand-in from print progress: the slicer's layer
+        count when Moonraker's file metadata has one, else 1 % steps. This is
+        only a capture trigger; ``state.layer_num`` stays what the printer said.
+        """
+        if self.state.layer_num > 0:
+            return self.state.layer_num
+        progress = self.state.progress
+        if not isinstance(progress, (int, float)) or progress <= 0:
+            return 0
+        total = self.state.total_layers
+        if total <= 0:
+            metadata_total = self._current_file_metadata.get("total_layers")
+            total = metadata_total if isinstance(metadata_total, int) and metadata_total > 0 else 0
+        if total > 0:
+            return min(total, int(progress / 100.0 * total) + 1)
+        return int(progress) + 1
+
+    def _emit_layer_change(self) -> None:
+        if not self.on_layer_change or self.state.state != "RUNNING":
+            return
+        layer = self._timelapse_layer()
+        if layer > self._last_emitted_layer:
+            self._last_emitted_layer = layer
+            self.on_layer_change(layer)
+
     def _emit_status_callbacks(self, previous_state: str | None) -> None:
         if self.on_state_change:
             self.on_state_change(self.state)
@@ -2388,6 +2435,7 @@ class MoonrakerPrinterClient:
             # A re-uploaded file may reuse the old name; fetch fresh metadata per print.
             self._current_file_metadata = {}
             self._current_file_metadata_name = None
+            self._last_emitted_layer = 0
             if self.on_print_start:
                 self.on_print_start(self._build_lifecycle_payload())
         elif previous_running and not current_running:
@@ -2405,6 +2453,9 @@ class MoonrakerPrinterClient:
                 payload["status"] = "stopped"
             if self.on_print_complete:
                 self.on_print_complete(payload)
+
+        if current_running:
+            self._emit_layer_change()
 
     def _last_history_job_status(self, filename: str | None) -> str | None:
         """Return Moonraker's recorded end status for the most recent job.
@@ -2688,7 +2739,27 @@ class MoonrakerPrinterClient:
             return self._qidi_box_load(tray_id)
         if _creality_cfs_slot_name(tray_id) is None:
             return False
-        return self.send_gcode(f"M8200 P\nM8200 L I={int(tray_id)}\nM8200 O")
+        # Klipper's legacy M-code parser has no ``KEY=VALUE`` form: ``I=6`` is
+        # ignored and the macro falls back to slot 0 (T1A). Use ``I6``.
+        script = f"M8200 P\nM8200 L I{int(tray_id)}\nM8200 O"
+        if not self._toolhead_fully_homed():
+            # M8200 aborts with "Must home axis first" on an idle, unhomed printer.
+            script = f"G28\n{script}"
+        return self.send_gcode(script)
+
+    def _toolhead_fully_homed(self) -> bool:
+        """True unless Klipper reports X/Y/Z as not all homed.
+
+        If the state cannot be read we assume homed and keep the previous
+        behaviour rather than homing a printer on a guess.
+        """
+        try:
+            toolhead = self._query_objects(["toolhead"]).get("toolhead")
+        except Exception:  # noqa: BLE001 - best effort, never block a load on it
+            return True
+        if not isinstance(toolhead, dict) or "homed_axes" not in toolhead:
+            return True
+        return set("xyz") <= set(str(toolhead.get("homed_axes") or "").lower())
 
     def ams_unload_filament(self, tray_id: int | None = None) -> bool:
         """Unload the currently loaded Creality CFS filament using M8200."""
@@ -2805,4 +2876,5 @@ def create_moonraker_client(printer: Any, **callbacks: Any) -> MoonrakerPrinterC
         on_print_start=callbacks.get("on_print_start"),
         on_print_complete=callbacks.get("on_print_complete"),
         on_bed_temp_update=callbacks.get("on_bed_temp_update"),
+        on_layer_change=callbacks.get("on_layer_change"),
     )

@@ -156,7 +156,6 @@ export function AddExternalLinkModal({ link, onClose }: AddExternalLinkModalProp
   return (
     <div
       className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4"
-      onClick={onClose}
     >
       <div
         className="bg-bambu-dark-secondary rounded-xl border border-bambu-dark-tertiary w-full max-w-md"

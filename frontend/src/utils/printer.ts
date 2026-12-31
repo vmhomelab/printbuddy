@@ -14,6 +14,8 @@ const MODEL_IMAGE_ALIASES: Array<[RegExp, string]> = [
   [/^h2d$/, 'h2d'],
   [/^h2c$/, 'h2c'],
   [/^(?:h3c|n10)$/, 'h3c'],
+  // Bambu Studio's own P3C render (printer_thumbnail_N11_png.png, #90).
+  [/^(?:p3c|n11)$/, 'p3c'],
   [/^h2s$/, 'h2d'],
   [/^o1c$/, 'o1c'],
   [/^o1e$/, 'o1e'],

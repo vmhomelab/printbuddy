@@ -480,6 +480,53 @@ class TestFixedPrinterBranchStillWakes:
 
         assert _woken_printer_ids(power_on) == [2]
 
+    @pytest.mark.asyncio
+    async def test_a_pinned_printer_awaiting_plate_clear_is_left_off(self, queue_db):
+        """Same gate as the class-targeted branch: it would boot into IDLE and wait.
+
+        Without this, switching the printer off by hand is undone on the next
+        pass, for as long as a job is pinned to it.
+        """
+        await _add_plug(queue_db, 1)
+        item_id = await _add_item(queue_db, printer_id=1)
+        power_on = AsyncMock(return_value=True)
+
+        await _run(queue_db, PrintScheduler(), power_on=power_on, awaiting_plate_clear=(1,))
+
+        assert _woken_printer_ids(power_on) == []
+        item = await _get_item(queue_db, item_id)
+        assert item.status == "pending"
+        assert item.waiting_reason == "Waiting for plate confirmation: X1C-1"
+
+    @pytest.mark.asyncio
+    async def test_a_pinned_printer_is_powered_on_once_the_plate_is_confirmed(self, queue_db):
+        await _add_plug(queue_db, 1)
+        await _add_item(queue_db, printer_id=1)
+        scheduler = PrintScheduler()
+        power_on = AsyncMock(return_value=True)
+
+        await _run(queue_db, scheduler, power_on=power_on, awaiting_plate_clear=(1,))
+        assert _woken_printer_ids(power_on) == []
+
+        await _run(queue_db, scheduler, power_on=power_on)
+        assert _woken_printer_ids(power_on) == [1]
+
+    @pytest.mark.asyncio
+    async def test_a_pinned_printer_is_powered_on_when_the_plate_gate_is_off(self, queue_db):
+        await _add_plug(queue_db, 1)
+        await _add_item(queue_db, printer_id=1)
+        power_on = AsyncMock(return_value=True)
+
+        await _run(
+            queue_db,
+            PrintScheduler(),
+            power_on=power_on,
+            awaiting_plate_clear=(1,),
+            require_plate_clear=False,
+        )
+
+        assert _woken_printer_ids(power_on) == [1]
+
 
 class TestFilamentIsCheckedBeforeSwitchingOn:
     """#2876: the colours are readable while the printers are off.

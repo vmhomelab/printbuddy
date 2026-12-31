@@ -16,6 +16,7 @@ miss still ends in #2780's cheap fallback with its reason intact.
 """
 
 import logging
+from contextlib import ExitStack
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -285,28 +286,30 @@ async def _run_print_start(url, *, probe_hit, added, handshake_blocked=False):
     archive_service = MagicMock()
     archive_service.archive_print = AsyncMock(return_value=MagicMock(id=20, print_name="test", status="printing"))
 
-    with (
-        patch("backend.app.main.async_session") as session_maker,
-        patch("backend.app.main.notification_service") as notif,
-        patch("backend.app.main.smart_plug_manager") as plug,
-        patch("backend.app.main.ws_manager") as ws,
-        patch("backend.app.main.mqtt_relay") as relay,
-        patch("backend.app.main.printer_manager") as pm,
-        patch("backend.app.main.download_file_try_paths_async", new=probe),
-        patch("backend.app.main.download_file_async", new=AsyncMock(return_value=False)),
-        patch("backend.app.main.with_ftp_retry", new=AsyncMock(return_value=False)),
-        patch("backend.app.main.get_cached_3mf", return_value=None),
-        patch("backend.app.main.cache_3mf_download") as cache,
-        patch("backend.app.services.bambu_ftp.list_files_async", new=AsyncMock(return_value=[])),
-        patch("backend.app.main.ftps_handshake_blocked", return_value=handshake_blocked),
-        patch("backend.app.main.get_ftp_retry_settings", new=AsyncMock(return_value=(False, 3, 2.0, 30))),
-        patch("backend.app.main.ArchiveService", return_value=archive_service),
-        patch("backend.app.main.peek_plate_index_in_3mf", return_value=None),
-        patch("backend.app.main._record_energy_start", new_callable=AsyncMock),
-        patch("backend.app.main._send_print_start_notification", new_callable=AsyncMock),
-        patch("backend.app.main._maybe_start_layer_timelapse"),
-        patch("backend.app.main._capture_timelapse_baseline_at_start", new_callable=AsyncMock),
-    ):
+    with ExitStack() as stack:
+        session_maker = stack.enter_context(patch("backend.app.main.async_session"))
+        notif = stack.enter_context(patch("backend.app.main.notification_service"))
+        plug = stack.enter_context(patch("backend.app.main.smart_plug_manager"))
+        ws = stack.enter_context(patch("backend.app.main.ws_manager"))
+        relay = stack.enter_context(patch("backend.app.main.mqtt_relay"))
+        pm = stack.enter_context(patch("backend.app.main.printer_manager"))
+        stack.enter_context(patch("backend.app.main.download_file_try_paths_async", new=probe))
+        stack.enter_context(patch("backend.app.main.download_internal_3mf_async", new=AsyncMock(return_value=None)))
+        stack.enter_context(patch("backend.app.main.download_file_async", new=AsyncMock(return_value=False)))
+        stack.enter_context(patch("backend.app.main.with_ftp_retry", new=AsyncMock(return_value=False)))
+        stack.enter_context(patch("backend.app.main.get_cached_3mf", return_value=None))
+        cache = stack.enter_context(patch("backend.app.main.cache_3mf_download"))
+        stack.enter_context(patch("backend.app.services.bambu_ftp.list_files_async", new=AsyncMock(return_value=[])))
+        stack.enter_context(patch("backend.app.main.ftps_handshake_blocked", return_value=handshake_blocked))
+        stack.enter_context(
+            patch("backend.app.main.get_ftp_retry_settings", new=AsyncMock(return_value=(False, 3, 2.0, 30)))
+        )
+        stack.enter_context(patch("backend.app.main.ArchiveService", return_value=archive_service))
+        stack.enter_context(patch("backend.app.main.peek_plate_index_in_3mf", return_value=None))
+        stack.enter_context(patch("backend.app.main._record_energy_start", new_callable=AsyncMock))
+        stack.enter_context(patch("backend.app.main._send_print_start_notification", new_callable=AsyncMock))
+        stack.enter_context(patch("backend.app.main._maybe_start_layer_timelapse"))
+        stack.enter_context(patch("backend.app.main._capture_timelapse_baseline_at_start", new_callable=AsyncMock))
         session_maker.return_value = session
         notif.on_print_start = AsyncMock()
         plug.on_print_start = AsyncMock()

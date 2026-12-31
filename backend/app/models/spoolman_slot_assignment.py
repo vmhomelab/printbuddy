@@ -6,9 +6,12 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from backend.app.core.database import Base
 
 # The CHECKs below, shared with core.database's migration.
-AMS_ID_CHECK = "(ams_id >= 0 AND ams_id <= 7) OR ams_id = 32 OR (ams_id >= 128 AND ams_id <= 191) OR ams_id = 255"
-# Slots 0-3; 4-8 only on the H3C's AMS 3H (32) and among its per-hotend external inputs (255).
-TRAY_ID_CHECK = "tray_id >= 0 AND (tray_id <= 3 OR (ams_id IN (32, 255) AND tray_id <= 8))"
+AMS_ID_CHECK = (
+    "(ams_id >= 0 AND ams_id <= 7) OR ams_id IN (32, 33) OR (ams_id >= 128 AND ams_id <= 191) OR ams_id = 255"
+)
+# Slots 0-3; 4-8 only on a rack AMS (the H3C's AMS 3H 32, the P3C's AMS 3P 33,
+# which has 0-6) and among a rack printer's per-hotend external inputs (255).
+TRAY_ID_CHECK = "tray_id >= 0 AND (tray_id <= 3 OR (ams_id IN (32, 33, 255) AND tray_id <= 8))"
 
 
 class SpoolmanSlotAssignment(Base):
@@ -33,7 +36,8 @@ class SpoolmanSlotAssignment(Base):
 
     __table_args__ = (
         UniqueConstraint("printer_id", "ams_id", "tray_id", name="uq_slot_assignment"),
-        # 0-7: standard AMS units. 32: the H3C's AMS 3H. 128-191: AMS-HT (each
+        # 0-7: standard AMS units. 32: the H3C's AMS 3H, 33: the P3C's AMS 3P.
+        # 128-191: AMS-HT (each
         # unit uses ams_id 128+, single tray). 255: external / VT tray. See
         # #1274 — H2C with AMS-HT on the left nozzle reports ams_id=128.
         CheckConstraint(AMS_ID_CHECK, name="ck_ams_id_range"),

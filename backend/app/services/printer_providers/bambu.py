@@ -13,5 +13,6 @@ def create_bambu_client(printer: Any, **callbacks: Any) -> BambuMQTTClient:
         serial_number=printer.serial_number,
         access_code=printer.access_code,
         model=printer.model,
+        monitor_only=bool(getattr(printer, "bambu_monitor_only", False)),
         **callbacks,
     )

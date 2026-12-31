@@ -72,6 +72,7 @@ def _entries(printer_id: int) -> dict[str, tuple]:
         "_progress_job_key": (printer_id, "job"),
         "_last_progress_value": (printer_id, 50.0),
         "_pending_progress_milestone": (printer_id, 75),
+        "_progress_milestone_restored": (printer_id, None),
         "_print_almost_done_notified": (printer_id, True),
         "_print_almost_done_last_progress": (printer_id, 97.0),
         "_first_layer_notified": (printer_id, True),

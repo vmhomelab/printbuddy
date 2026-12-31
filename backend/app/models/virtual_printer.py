@@ -78,6 +78,10 @@ class VirtualPrinter(Base):
     )  # queue mode: opt this VP's Send/Print jobs into per-model G-code snippet
     # injection (#1516). Default off so existing gcode_snippets users don't
     # silently start injecting; no-op when no snippets exist for the model.
+    access_code_resynced: Mapped[bool] = mapped_column(
+        Boolean, server_default="false", default=False
+    )  # set by the startup backfill when it rewrote this VP's access code to the target printer's (#84); the
+    # slicer still holds the old code, so the card shows a notice until the user dismisses it.
     model: Mapped[str | None] = mapped_column(String(50), nullable=True)  # SSDP model code (server mode)
     access_code: Mapped[str | None] = mapped_column(String(8), nullable=True)  # 8 chars (server mode)
     target_printer_id: Mapped[int | None] = mapped_column(

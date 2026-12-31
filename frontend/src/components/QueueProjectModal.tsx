@@ -95,7 +95,7 @@ export function QueueProjectModal({ itemIds, currentProjectId, onClose }: QueueP
   const isPending = linkMutation.isPending;
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4" onClick={onClose}>
+    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
       <Card className="w-full max-w-md max-h-[80vh] flex flex-col" onClick={(e: React.MouseEvent) => e.stopPropagation()}>
         <CardContent className="p-0 flex flex-col min-h-0">
           <div className="flex items-center justify-between p-4 border-b border-bambu-dark-tertiary shrink-0">

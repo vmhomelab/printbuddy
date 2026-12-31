@@ -9,6 +9,7 @@ import re
 import secrets
 import shutil
 import tempfile
+import threading
 import time
 import zipfile
 from collections.abc import Awaitable, Callable
@@ -24,6 +25,16 @@ from backend.app.services.bambu_ftp import (
     DownloadInsufficientSpace,
     DownloadLimitExceeded,
     download_file_async,
+)
+from backend.app.services.bambu_tunnel import (
+    TunnelCancelled,
+    TunnelDownloadLimitExceededError,
+    TunnelInsufficientSpaceError,
+    TunnelTransientError,
+    download_internal_3mf_async,
+    is_internal_storage_path,
+    sanitize_internal_path,
+    supports_tunnel_media,
 )
 
 logger = logging.getLogger(__name__)
@@ -83,16 +94,17 @@ class PrinterFilesJobStatus:
     message: str | None = None
 
 
-class _FileCancelSignal:
-    """Cross-worker cancellation signal checked by the FTP callback thread."""
+class _FileCancelSignal(threading.Event):
+    """Cross-worker cancellation signal checked by FTP and tunnel download threads."""
 
     def __init__(self, path: Path):
+        super().__init__()
         self.path = path
         self._last_check = 0.0
         self._cached = False
 
     def is_set(self) -> bool:
-        if self._cached:
+        if super().is_set() or self._cached:
             return True
         now = time.monotonic()
         if now - self._last_check >= 0.25:
@@ -326,6 +338,84 @@ def _check_initial_space(root: Path, sizes: dict[str, int]) -> None:
         )
 
 
+async def _download_remote_printer_file(
+    printer,
+    remote_path: str,
+    local_path: Path,
+    *,
+    expected_size: int | None,
+    max_bytes: int,
+    cancel_signal: _FileCancelSignal | None,
+) -> bool:
+    """Download one Bambu file via TCP 6000 for ``/userdata`` paths or FTPS otherwise."""
+    if is_internal_storage_path(remote_path):
+        safe_path = sanitize_internal_path(remote_path)
+        if not safe_path or not supports_tunnel_media(printer.model):
+            raise FileNotFoundError(f"Invalid printer file path: {remote_path}")
+        if cancel_signal is not None and cancel_signal.is_set():
+            raise DownloadCancelled("Printer file download cancelled")
+        if max_bytes <= 0 or (expected_size is not None and expected_size > max_bytes):
+            raise DownloadLimitExceeded(f"Downloaded file exceeds the {max_bytes}-byte limit")
+        free = (await asyncio.to_thread(shutil.disk_usage, local_path.parent)).free
+        if free < PRINTER_ZIP_FREE_SPACE_RESERVE + (expected_size or 0):
+            raise DownloadInsufficientSpace(f"Insufficient free space to stage {safe_path}")
+        try:
+            tunnel_hit = await download_internal_3mf_async(
+                printer.ip_address,
+                printer.access_code,
+                [PurePosixPath(safe_path).name],
+                local_path,
+                remote_paths=[safe_path],
+                printer_model=printer.model,
+                timeout=min(float(MAX_PRINTER_ZIP_PREPARE_SECONDS), 600.0),
+                raise_on_transient=True,
+                cancel_event=cancel_signal,
+                max_bytes=max_bytes,
+                min_free_bytes=PRINTER_ZIP_FREE_SPACE_RESERVE,
+            )
+        except TunnelCancelled as exc:
+            raise DownloadCancelled("Printer file download cancelled") from exc
+        except TunnelDownloadLimitExceededError as exc:
+            raise DownloadLimitExceeded(str(exc)) from exc
+        except TunnelInsufficientSpaceError as exc:
+            raise DownloadInsufficientSpace(str(exc)) from exc
+        except TunnelTransientError as exc:
+            if "timed out" in str(exc).lower():
+                raise DownloadDeadlineExceeded(str(exc)) from exc
+            raise PrinterFileDownloadError(str(exc)) from exc
+        if not tunnel_hit:
+            raise FileNotFoundError(f"File not found: {safe_path}")
+        file_size = (await asyncio.to_thread(local_path.stat)).st_size
+        if file_size > max_bytes:
+            await asyncio.to_thread(local_path.unlink, missing_ok=True)
+            raise DownloadLimitExceeded(f"Downloaded file exceeds the {max_bytes}-byte limit")
+        return True
+
+    return await download_file_async(
+        printer.ip_address,
+        printer.access_code,
+        remote_path,
+        local_path,
+        timeout=600,
+        socket_timeout=60,
+        # The job's budget, not print start's 300 s: a 250 MB
+        # /ipcam chunk at a few hundred KB/s needs ~15 minutes,
+        # and a dead link still ends at the socket timeout.
+        max_total_timeout=MAX_PRINTER_ZIP_PREPARE_SECONDS,
+        printer_model=printer.model,
+        expected_size=expected_size,
+        max_bytes=max_bytes,
+        cancel_event=cancel_signal,
+        min_free_bytes=PRINTER_ZIP_FREE_SPACE_RESERVE,
+        # Outside the per-printer download gate (#2957), in both
+        # directions. A selection of ~250 MB /ipcam chunks holds
+        # the printer for as long as it legitimately takes, and
+        # nothing else should be made to wait that out; equally,
+        # each file here must not stall behind a thumbnail.
+        serialize=False,
+    )
+
+
 async def build_printer_files_zip(
     printer,
     paths: list[str],
@@ -380,28 +470,13 @@ async def build_printer_files_zip(
                             raise PrinterFilesZipInsufficientSpaceError(
                                 "The app data volume lacks space for the next selected file"
                             )
-                    downloaded = await download_file_async(
-                        printer.ip_address,
-                        printer.access_code,
+                    downloaded = await _download_remote_printer_file(
+                        printer,
                         remote_path,
                         staged_path,
-                        timeout=600,
-                        socket_timeout=60,
-                        # The job's budget, not print start's 300 s: a 250 MB
-                        # /ipcam chunk at a few hundred KB/s needs ~15 minutes,
-                        # and a dead link still ends at the socket timeout.
-                        max_total_timeout=MAX_PRINTER_ZIP_PREPARE_SECONDS,
-                        printer_model=printer.model,
                         expected_size=expected_size,
                         max_bytes=MAX_PRINTER_ZIP_BYTES - total_bytes,
-                        cancel_event=cancel_signal,
-                        min_free_bytes=PRINTER_ZIP_FREE_SPACE_RESERVE,
-                        # Outside the per-printer download gate (#2957), in both
-                        # directions. A selection of ~250 MB /ipcam chunks holds
-                        # the printer for as long as it legitimately takes, and
-                        # nothing else should be made to wait that out; equally,
-                        # each file here must not stall behind a thumbnail.
-                        serialize=False,
+                        cancel_signal=cancel_signal,
                     )
                     if not downloaded:
                         failed_paths.append(remote_path)
@@ -516,22 +591,13 @@ async def build_printer_file(
     try:
         await asyncio.to_thread(bundle_dir.mkdir, mode=0o700)
         local_path = bundle_dir / "printer-file"
-        downloaded = await download_file_async(
-            printer.ip_address,
-            printer.access_code,
+        downloaded = await _download_remote_printer_file(
+            printer,
             remote_path,
             local_path,
-            timeout=600,
-            socket_timeout=60,
-            max_total_timeout=MAX_PRINTER_ZIP_PREPARE_SECONDS,
-            printer_model=printer.model,
             expected_size=expected_size,
             max_bytes=MAX_PRINTER_ZIP_BYTES,
-            cancel_event=cancel_signal,
-            min_free_bytes=PRINTER_ZIP_FREE_SPACE_RESERVE,
-            # The lock-free promise in this function's docstring, kept: a preview
-            # must not queue behind somebody else's selection (#2957).
-            serialize=False,
+            cancel_signal=cancel_signal,
         )
         if not downloaded:
             raise PrinterFileDownloadError("The selected printer file could not be downloaded")

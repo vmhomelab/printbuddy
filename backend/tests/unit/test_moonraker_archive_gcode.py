@@ -99,16 +99,16 @@ def archive_env(tmp_path, monkeypatch, test_engine):
 async def _fileless_archive(session_maker, **overrides):
     from backend.app.models.archive import PrintArchive
 
+    fields = {"filename": "parts/benchy.gcode", **overrides}
     async with session_maker() as db:
         archive = PrintArchive(
             printer_id=None,
-            filename="parts/benchy.gcode",
             file_path="",
             file_size=0,
             print_name="benchy",
             status="printing",
             extra_data={"no_3mf_available": True},
-            **overrides,
+            **fields,
         )
         db.add(archive)
         await db.commit()
@@ -274,3 +274,38 @@ async def test_fetch_reports_why_nothing_was_copied(archive_env, monkeypatch):
     assert await main.fetch_moonraker_gcode_into_archive(1, archive_id, None, log) == (False, "not_connected")
 
     assert await main.fetch_moonraker_gcode_into_archive(1, archive_id + 999, None, log) == (False, "no_archive")
+
+
+@pytest.mark.asyncio
+async def test_attach_copies_gcode_3mf_files_stored_by_qidi_printers(archive_env, monkeypatch):
+    """QIDI/Klipper profiles store ``name.gcode.3mf`` on the printer; it must be copied too."""
+    import logging
+
+    main, session_maker, tmp_path = archive_env
+    fake = _FakeClient(GCODE)
+    monkeypatch.setattr(main.printer_manager, "get_client", lambda printer_id: fake)
+    archive_id = await _fileless_archive(session_maker, filename="Frontblende_Servercase.gcode.3mf")
+
+    assert (
+        await main._attach_moonraker_gcode(1, archive_id, "Frontblende_Servercase.gcode.3mf", logging.getLogger("t"))
+        is True
+    )
+
+    archive = await _load(session_maker, archive_id)
+    assert archive.file_path == f"archive/{archive_id}/Frontblende_Servercase.gcode.3mf"
+    assert archive.file_size == len(GCODE)
+    assert fake.calls == [("Frontblende_Servercase.gcode.3mf", 200 * 1024 * 1024)]
+    assert (tmp_path / archive.file_path).read_bytes() == GCODE
+
+
+@pytest.mark.asyncio
+async def test_attach_still_ignores_plain_3mf_files(archive_env, monkeypatch):
+    import logging
+
+    main, session_maker, _ = archive_env
+    fake = _FakeClient(GCODE)
+    monkeypatch.setattr(main.printer_manager, "get_client", lambda printer_id: fake)
+    archive_id = await _fileless_archive(session_maker)
+
+    assert await main._attach_moonraker_gcode(1, archive_id, "model.3mf", logging.getLogger("t")) is False
+    assert fake.calls == []

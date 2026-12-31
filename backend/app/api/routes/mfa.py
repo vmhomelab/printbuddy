@@ -20,7 +20,6 @@ import base64
 import hashlib
 import io
 import logging
-import os
 import re
 import secrets
 import string
@@ -39,7 +38,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload, undefer
 
 from backend.app.api.routes._oidc_helpers import assert_safe_public_https_url
-from backend.app.api.routes.settings import get_setting, set_setting
+from backend.app.api.routes.settings import get_external_base_url, get_setting, set_setting
 from backend.app.core.auth import (
     RequireAdminIfAuthEnabled,
     RequirePermissionIfAuthEnabled,
@@ -2346,7 +2345,4 @@ async def remove_oidc_link(
 # ---------------------------------------------------------------------------
 async def _get_base_external_url(db: AsyncSession) -> str:
     """Return the base external URL (no trailing slash, no /login suffix)."""
-    external_url = await get_setting(db, "external_url")
-    if external_url:
-        return external_url.rstrip("/")
-    return os.environ.get("APP_URL", "http://localhost:5173").rstrip("/")
+    return await get_external_base_url(db)

@@ -89,8 +89,8 @@ from backend.app.utils.filament_ids import (
     normalize_slicer_filament,
 )
 from backend.app.utils.filament_types import nozzle_temp_range, printer_filament_type
-from backend.app.utils.printer_models import has_ams3h
-from backend.app.utils.tray_ids import AMS3H_UNIT_ID
+from backend.app.utils.printer_models import model_rack_ams
+from backend.app.utils.tray_ids import AMS3H_UNIT_ID, AMS3P_UNIT_ID, RACK_SLOT_COUNTS, AmsType
 
 logger = logging.getLogger(__name__)
 
@@ -534,9 +534,14 @@ def _validate_spoolman_slot_shape(ams_id: int, tray_id: int) -> None:
         raise HTTPException(status_code=422, detail="Invalid tray ID")
     # The H3C's AMS 3H: one unit (32) with nine slots.
     if ams_id == AMS3H_UNIT_ID:
-        if 0 <= tray_id <= 8:
+        if 0 <= tray_id < RACK_SLOT_COUNTS[AmsType.ZMULTI_A]:
             return
         raise HTTPException(status_code=422, detail="AMS 3H assignments support tray_id 0-8")
+    # The P3C's AMS 3P: one unit (33) with seven slots.
+    if ams_id == AMS3P_UNIT_ID:
+        if 0 <= tray_id < RACK_SLOT_COUNTS[AmsType.ZMULTI_B]:
+            return
+        raise HTTPException(status_code=422, detail="AMS 3P assignments support tray_id 0-6")
     if ams_id == SPOOLMAN_EXTERNAL_AMS_ID:
         # 2-8: an H3C's per-hotend external inputs (247-253); checked against
         # the printer by _validate_spoolman_slot_for_printer.
@@ -546,12 +551,18 @@ def _validate_spoolman_slot_shape(ams_id: int, tray_id: int) -> None:
     raise HTTPException(status_code=422, detail="Invalid AMS ID")
 
 
+RACK_AMS_FOR_UNIT = {AMS3H_UNIT_ID: AmsType.ZMULTI_A, AMS3P_UNIT_ID: AmsType.ZMULTI_B}
+
+
 def _validate_spoolman_slot_for_printer(printer: Printer, ams_id: int, tray_id: int) -> None:
-    """Refuse the H3C-only slots (AMS 3H 32, external inputs 2-8) on any other printer."""
-    h3c_only = ams_id == AMS3H_UNIT_ID or (ams_id == SPOOLMAN_EXTERNAL_AMS_ID and tray_id >= 2)
-    if h3c_only and not has_ams3h(printer.model):
-        if ams_id == SPOOLMAN_EXTERNAL_AMS_ID:
+    """Refuse the rack-only slots (AMS 3H 32, AMS 3P 33, external inputs 2-8) on a printer without that rack AMS."""
+    rack_ams = model_rack_ams(printer.model)
+    if ams_id == SPOOLMAN_EXTERNAL_AMS_ID:
+        if tray_id >= 2 and rack_ams is None:
             raise HTTPException(status_code=422, detail="External/loaded Spoolman assignments support tray_id 0 or 1")
+        return
+    # A rack unit belongs to its own model only: the H3C has 32, the P3C 33.
+    if ams_id in (AMS3H_UNIT_ID, AMS3P_UNIT_ID) and rack_ams is not RACK_AMS_FOR_UNIT[ams_id]:
         raise HTTPException(status_code=422, detail="Invalid AMS ID")
 
 
@@ -564,7 +575,7 @@ class SpoolSlotAssignmentRequest(BaseModel):
     spoolman_spool_id: int = Field(..., gt=0)
     printer_id: int = Field(..., gt=0)
     ams_id: SlotAmsId
-    # 4-8 only on an H3C (AMS 3H 32, external inputs 255); see _validate_spoolman_slot_shape.
+    # 4-8 only on a rack printer (AMS 3H 32, AMS 3P 33, external inputs 255); see _validate_spoolman_slot_shape.
     tray_id: int = Field(..., ge=0, le=8)
     # The spool also leaves any other slot it is assigned to, in the same
     # transaction (#1574): a scanned spool is the one in the user's hand.

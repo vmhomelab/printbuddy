@@ -657,6 +657,7 @@ async def init_db():
         print_queue,
         printer,
         printer_fleet_group,
+        printer_ha_select,
         printer_ha_sensor,
         printer_location,
         printer_sensor_history,
@@ -1685,15 +1686,17 @@ async def _migrate_update_auto_link_constraint(conn) -> None:
 
 
 async def _migrate_widen_spoolman_slot_ams_id_range(conn) -> None:
-    """Bring spoolman_slot_assignments' CHECKs up to the model's (AMS-HT #1274, the H3C's AMS 3H).
+    """Bring spoolman_slot_assignments' CHECKs up to the model's (AMS-HT #1274, the H3C's AMS 3H, the P3C's AMS 3P).
 
     ck_ams_id_range, oldest formula: (ams_id >= 0 AND ams_id <= 7) OR ams_id = 255
     #1274 added AMS-HT:  ... OR (ams_id >= 128 AND ams_id <= 191) OR ams_id = 255
-    Now also the AMS 3H: ... OR ams_id = 32 OR ...
-    ck_tray_id_range:    tray_id 0-3, and 4-8 for ams_id 32 / 255 (models.spoolman_slot_assignment)
+    Then the AMS 3H:     ... OR ams_id = 32 OR ...
+    Now also the AMS 3P: ... OR ams_id IN (32, 33) OR ...
+    ck_tray_id_range:    tray_id 0-3, and 4-8 for ams_id 32 / 33 / 255 (models.spoolman_slot_assignment)
 
     The H2C/H2D AMS-HT reports ams_id 128+. The H3C's AMS 3H is unit 32 with
-    nine slots, and its per-hotend external inputs are stored as (255, 2-8).
+    nine slots, the P3C's AMS 3P unit 33 with seven (#3737), and their
+    per-hotend external inputs are stored as (255, 2-8).
     The old constraints rejected every such slot link with
     `IntegrityError: CHECK constraint failed`. The new constraints only widen
     the old ones, so every existing row stays valid.
@@ -1731,7 +1734,8 @@ async def _migrate_widen_spoolman_slot_ams_id_range(conn) -> None:
         return
     sql = row[0] or ""
     # Already in the final form (a previous start, or the fresh-install CREATE TABLE).
-    if "ams_id = 32" in sql and "ams_id IN (32, 255)" in sql:
+    # Compared against the model's own text, so the next widening is picked up too.
+    if AMS_ID_CHECK in sql and TRAY_ID_CHECK in sql:
         return
     # Pre-migration table without any CHECK constraint at all → leave alone;
     # the app-level validation handles correctness and we don't risk a
@@ -3034,6 +3038,14 @@ async def _run_migrations(conn):
     else:
         await _safe_execute(conn, "ALTER TABLE virtual_printers ADD COLUMN gcode_injection BOOLEAN DEFAULT FALSE")
 
+    # Migration: access_code_resynced on virtual_printers (#84). Set by the access-code
+    # backfill below when it replaces an existing code (a slicer may hold the old one),
+    # cleared by the user from the VP card.
+    if is_sqlite():
+        await _safe_execute(conn, "ALTER TABLE virtual_printers ADD COLUMN access_code_resynced BOOLEAN DEFAULT 0")
+    else:
+        await _safe_execute(conn, "ALTER TABLE virtual_printers ADD COLUMN access_code_resynced BOOLEAN DEFAULT FALSE")
+
     # Migration: nozzle_mapping + nozzles_info on print_queue for H2C rack-swap
     # slicer-pick preservation (#1780). Opaque JSON-string column carrying
     # BambuStudio's per-filament physical nozzle position IDs, forwarded
@@ -3459,6 +3471,7 @@ async def _run_migrations(conn):
     await _safe_execute(conn, "ALTER TABLE printers ADD COLUMN external_camera_type VARCHAR(20)")
     await _safe_execute(conn, "ALTER TABLE printers ADD COLUMN external_camera_enabled BOOLEAN DEFAULT 0")
     await _safe_execute(conn, "ALTER TABLE printers ADD COLUMN external_camera_snapshot_url VARCHAR(500)")
+    await _safe_execute(conn, "ALTER TABLE printers ADD COLUMN remote_web_ui_url VARCHAR(500)")
 
     # Migration: Add external_url column to print_archives for user-defined links (Printables, etc.)
     await _safe_execute(conn, "ALTER TABLE print_archives ADD COLUMN external_url VARCHAR(500)")
@@ -4132,18 +4145,28 @@ async def _run_migrations(conn):
     # that pre-date that change. Idempotent (re-running on synced rows is a
     # no-op because the WHERE clause excludes them). SQLite and Postgres both
     # accept correlated subqueries in UPDATE — no driver-specific syntax.
+    # Only Bambu VPs bridging a Bambu target take part (#83): a Moonraker/
+    # OctoPrint-compatible VP targets a non-Bambu printer whose credential is
+    # not a Bambu access code and may exceed the column's VARCHAR(8) (PostgreSQL
+    # aborted startup with 22001; SQLite silently stored the wrong secret).
     mismatch_result = await conn.execute(
         text(
             "SELECT vp.id AS vp_id, vp.name AS vp_name, p.name AS target_name "
             "FROM virtual_printers vp "
             "JOIN printers p ON vp.target_printer_id = p.id "
             "WHERE vp.mode != 'proxy' "
+            "  AND vp.protocol = 'bambu' "
+            "  AND p.provider = 'bambu' "
+            "  AND LENGTH(p.access_code) <= 8 "
             "  AND (vp.access_code IS NULL OR vp.access_code != p.access_code)"
         )
     )
     for row in mismatch_result.fetchall():
-        logger.info(
-            "VP %r (id=%d) access code synced from target printer %r",
+        # WARNING, not INFO (#84): the slicer still holds the previous code and
+        # reports "wrong password" until it is re-entered. Never log the codes.
+        logger.warning(
+            "VP %r (id=%d) access code synced from target printer %r; "
+            "re-enter the target printer's access code in the slicer if it reports a wrong password",
             row.vp_name,
             row.vp_id,
             row.target_name,
@@ -4153,9 +4176,12 @@ async def _run_migrations(conn):
             "UPDATE virtual_printers "
             "SET access_code = ("
             "    SELECT access_code FROM printers WHERE printers.id = virtual_printers.target_printer_id"
-            ") "
+            "), access_code_resynced = (virtual_printers.access_code IS NOT NULL) "
             "WHERE virtual_printers.target_printer_id IS NOT NULL "
             "  AND virtual_printers.mode != 'proxy' "
+            "  AND virtual_printers.protocol = 'bambu' "
+            "  AND EXISTS (SELECT 1 FROM printers WHERE printers.id = virtual_printers.target_printer_id "
+            "      AND printers.provider = 'bambu' AND LENGTH(printers.access_code) <= 8) "
             "  AND (virtual_printers.access_code IS NULL OR virtual_printers.access_code != ("
             "      SELECT access_code FROM printers WHERE printers.id = virtual_printers.target_printer_id"
             "  ))"
@@ -4886,7 +4912,7 @@ async def _run_migrations(conn):
     # Replaces the pattern of writing spool.location in Spoolman (which polluted the
     # user-editable storage_location field in the UI).
     # ck_ams_id_range formula was widened in #1274 to admit AMS-HT (ams_id 128-191),
-    # and for the H3C's AMS 3H (as models.spoolman_slot_assignment).
+    # and for the H3C's AMS 3H and the P3C's AMS 3P (as models.spoolman_slot_assignment).
     await _safe_execute(
         conn,
         """
@@ -4898,8 +4924,8 @@ async def _run_migrations(conn):
             spoolman_spool_id INTEGER NOT NULL,
             assigned_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
             CONSTRAINT uq_slot_assignment UNIQUE(printer_id, ams_id, tray_id),
-            CONSTRAINT ck_ams_id_range CHECK ((ams_id >= 0 AND ams_id <= 7) OR ams_id = 32 OR (ams_id >= 128 AND ams_id <= 191) OR ams_id = 255),
-            CONSTRAINT ck_tray_id_range CHECK (tray_id >= 0 AND (tray_id <= 3 OR (ams_id IN (32, 255) AND tray_id <= 8)))
+            CONSTRAINT ck_ams_id_range CHECK ((ams_id >= 0 AND ams_id <= 7) OR ams_id IN (32, 33) OR (ams_id >= 128 AND ams_id <= 191) OR ams_id = 255),
+            CONSTRAINT ck_tray_id_range CHECK (tray_id >= 0 AND (tray_id <= 3 OR (ams_id IN (32, 33, 255) AND tray_id <= 8)))
         )
         """
         if is_sqlite()
@@ -4912,8 +4938,8 @@ async def _run_migrations(conn):
             spoolman_spool_id INTEGER NOT NULL,
             assigned_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
             CONSTRAINT uq_slot_assignment UNIQUE(printer_id, ams_id, tray_id),
-            CONSTRAINT ck_ams_id_range CHECK ((ams_id >= 0 AND ams_id <= 7) OR ams_id = 32 OR (ams_id >= 128 AND ams_id <= 191) OR ams_id = 255),
-            CONSTRAINT ck_tray_id_range CHECK (tray_id >= 0 AND (tray_id <= 3 OR (ams_id IN (32, 255) AND tray_id <= 8)))
+            CONSTRAINT ck_ams_id_range CHECK ((ams_id >= 0 AND ams_id <= 7) OR ams_id IN (32, 33) OR (ams_id >= 128 AND ams_id <= 191) OR ams_id = 255),
+            CONSTRAINT ck_tray_id_range CHECK (tray_id >= 0 AND (tray_id <= 3 OR (ams_id IN (32, 33, 255) AND tray_id <= 8)))
         )
         """,
     )
@@ -6106,6 +6132,20 @@ async def _run_migrations(conn):
             text("UPDATE printers SET camera_light_auto = :off WHERE camera_light_auto IS NULL"), {"off": False}
         )
 
+    # Migration: opt-in wall-clock timestamps for external RTSP live streams.
+    # Off by default so healthy external RTSP feeds keep their RTP timestamps.
+    await _safe_execute(
+        conn, "ALTER TABLE printers ADD COLUMN external_camera_use_wallclock_timestamps BOOLEAN DEFAULT FALSE"
+    )
+    async with conn.begin_nested():
+        await conn.execute(
+            text(
+                "UPDATE printers SET external_camera_use_wallclock_timestamps = :off "
+                "WHERE external_camera_use_wallclock_timestamps IS NULL"
+            ),
+            {"off": False},
+        )
+
     # Migration: printer-scoped groups (#1727). Defaults off, so no existing
     # group narrows anyone's printers on upgrade; the group_printers table
     # itself comes from create_all(). The backfill covers a table create_all()
@@ -6269,6 +6309,16 @@ async def _run_migrations(conn):
     # default; filled from the archived 3MF after startup
     # (``print_cost_estimate.fill_plate_estimates``).
     await _safe_execute(conn, "ALTER TABLE print_archives ADD COLUMN plate_estimates JSON")
+
+    # Migration: Bambu monitor-only mode, per printer (#88). Off by default, so
+    # no printer stops accepting commands on upgrade. The backfill covers a
+    # table create_all() already gave the column (the ALTER is then swallowed
+    # as a duplicate and existing rows keep NULL).
+    await _safe_execute(conn, "ALTER TABLE printers ADD COLUMN bambu_monitor_only BOOLEAN DEFAULT FALSE")
+    async with conn.begin_nested():
+        await conn.execute(
+            text("UPDATE printers SET bambu_monitor_only = :off WHERE bambu_monitor_only IS NULL"), {"off": False}
+        )
 
     await _backfill_archive_run_photos(conn)
 
@@ -6449,12 +6499,15 @@ _PG_COLUMNS_SET_FROM_MODEL = (
     ("print_queue", "nozzle_offset_cali"),
     ("print_queue", "preheat_override"),
     ("print_queue", "skip_filament_check"),
+    ("printers", "bambu_monitor_only"),
     ("printers", "camera_light_auto"),
+    ("printers", "external_camera_use_wallclock_timestamps"),
     ("smart_plugs", "auto_off_after_drying"),
     ("smart_plugs", "controls_printer_power"),
     ("smart_plugs", "off_delay_after_drying_minutes"),
     ("smart_plugs", "rest_energy_total_multiplier"),
     ("spool", "weight_used_baseline"),
+    ("virtual_printers", "access_code_resynced"),
     ("virtual_printers", "gcode_injection"),
     ("virtual_printers", "queue_force_color_match"),
     ("virtual_printers", "save_ams_mapping"),

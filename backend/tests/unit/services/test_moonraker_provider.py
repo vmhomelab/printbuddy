@@ -626,7 +626,7 @@ def test_moonraker_cfs_load_uses_verified_m8200_slot_select(monkeypatch):
 
     assert client.ams_load_filament(2) is True
 
-    assert sent == ["M8200 P\nM8200 L I=2\nM8200 O"]
+    assert sent == ["M8200 P\nM8200 L I2\nM8200 O"]
 
 
 def test_moonraker_cfs_unload_uses_verified_m8200_sequence(monkeypatch):
@@ -656,7 +656,7 @@ def test_moonraker_start_print_selects_mapped_cfs_slot_before_print(monkeypatch)
 
     def send_gcode(script: str) -> bool:
         sent.append(script)
-        if "M8200 L I=1" in script:
+        if "M8200 L I1" in script:
             client.state.tray_now = 1
         elif "M8200 R" in script:
             client.state.tray_now = 255
@@ -670,7 +670,7 @@ def test_moonraker_start_print_selects_mapped_cfs_slot_before_print(monkeypatch)
 
     assert sent == [
         "M8200 P\nM8200 C\nM8200 R\nM8200 O",
-        "M8200 P\nM8200 L I=1\nM8200 O",
+        "M8200 P\nM8200 L I1\nM8200 O",
     ]
     assert posts == [("printer/print/start", {"filename": "models/cube.gcode"})]
 
@@ -704,12 +704,14 @@ def test_moonraker_start_print_aborts_when_cfs_slot_selection_cannot_be_verified
     monkeypatch.setattr(client, "send_gcode", lambda script: sent.append(script) or True)
     monkeypatch.setattr(client, "request_status_update", lambda: True)
     monkeypatch.setattr(client, "_post", lambda path, payload: posts.append((path, payload)) or {})
+    monkeypatch.setattr(client, "_toolhead_fully_homed", lambda: True)
+    monkeypatch.setattr(MoonrakerPrinterClient, "_CFS_VERIFY_TIMEOUT_S", 0.0)
 
     assert client.start_print("models/cube.gcode", ams_mapping=[1]) is False
 
     assert sent == [
         "M8200 P\nM8200 C\nM8200 R\nM8200 O",
-        "M8200 P\nM8200 L I=1\nM8200 O",
+        "M8200 P\nM8200 L I1\nM8200 O",
     ]
     assert posts == []
 
@@ -1347,3 +1349,68 @@ def test_moonraker_refresh_background_caches_skips_when_offline_and_survives_err
     client.refresh_background_caches()
 
     assert client.primary_webcam is None
+
+
+def _k2() -> MoonrakerPrinterClient:
+    return MoonrakerPrinterClient("http://k2-plus.local:7125", printer_model="Creality K2 Plus")
+
+
+def test_moonraker_cfs_load_prepends_home_when_axes_not_homed(monkeypatch):
+    client = _k2()
+    sent: list[str] = []
+    monkeypatch.setattr(client, "send_gcode", lambda script: sent.append(script) or True)
+    monkeypatch.setattr(client, "_query_objects", lambda names: {"toolhead": {"homed_axes": "x"}})
+
+    assert client.ams_load_filament(6) is True
+    assert sent == ["G28\nM8200 P\nM8200 L I6\nM8200 O"]
+
+
+def test_moonraker_cfs_load_skips_home_when_fully_homed(monkeypatch):
+    client = _k2()
+    sent: list[str] = []
+    monkeypatch.setattr(client, "send_gcode", lambda script: sent.append(script) or True)
+    monkeypatch.setattr(client, "_query_objects", lambda names: {"toolhead": {"homed_axes": "xyz"}})
+
+    assert client.ams_load_filament(6) is True
+    assert sent == ["M8200 P\nM8200 L I6\nM8200 O"]
+
+
+def test_moonraker_cfs_load_does_not_home_when_state_unreadable(monkeypatch):
+    client = _k2()
+    sent: list[str] = []
+    monkeypatch.setattr(client, "send_gcode", lambda script: sent.append(script) or True)
+
+    def boom(names):
+        raise httpx.ConnectError("down")
+
+    monkeypatch.setattr(client, "_query_objects", boom)
+
+    assert client.ams_load_filament(6) is True
+    assert sent == ["M8200 P\nM8200 L I6\nM8200 O"]
+
+
+def test_moonraker_cfs_verify_polls_until_slot_becomes_active(monkeypatch):
+    client = _k2()
+    client.state.tray_now = 0
+    polls = {"n": 0}
+
+    def refresh() -> bool:
+        polls["n"] += 1
+        if polls["n"] == 3:
+            client.state.tray_now = 6
+        return True
+
+    monkeypatch.setattr(client, "request_status_update", refresh)
+    monkeypatch.setattr(MoonrakerPrinterClient, "_CFS_VERIFY_INTERVAL_S", 0.0)
+
+    assert client._refresh_and_verify_cfs_slot(6) is True
+    assert polls["n"] == 3
+
+
+def test_moonraker_cfs_verify_gives_up_after_timeout(monkeypatch):
+    client = _k2()
+    client.state.tray_now = 0
+    monkeypatch.setattr(client, "request_status_update", lambda: True)
+    monkeypatch.setattr(MoonrakerPrinterClient, "_CFS_VERIFY_TIMEOUT_S", 0.0)
+
+    assert client._refresh_and_verify_cfs_slot(6) is False

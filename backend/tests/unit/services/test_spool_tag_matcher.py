@@ -589,6 +589,42 @@ async def test_get_spool_by_tag_four_byte_uid_ignores_cascade_level_1_links(db_s
     assert await get_spool_by_tag(db_session, "04ECE673", "") is None
 
 
+@pytest.mark.asyncio
+async def test_auto_assign_moves_spool_out_of_its_previous_slot(db_session, printer_factory):
+    """A spool sits in one slot only: RFID-assigning it to slot B drops its row on slot A (#111).
+
+    The row on A would otherwise survive as a ghost, and A's hover card would show
+    this spool's name, colour and fill instead of what the tray reports.
+    """
+    from unittest.mock import MagicMock
+
+    printer = await printer_factory()
+    other_printer = await printer_factory()
+    spool = Spool(material="PLA", label_weight=1000, core_weight=250)
+    spool.k_profiles = []
+    spool.assignments = []
+    db_session.add(spool)
+    await db_session.flush()
+
+    mock_pm = MagicMock()
+    mock_pm.get_status.return_value = None
+    mock_pm.get_client.return_value = None
+
+    await auto_assign_spool(printer.id, 33, 1, spool, mock_pm, db_session)
+    await auto_assign_spool(other_printer.id, 0, 0, spool, mock_pm, db_session)
+    await db_session.commit()
+
+    await auto_assign_spool(printer.id, 33, 3, spool, mock_pm, db_session)
+    await db_session.commit()
+
+    rows = (
+        (await db_session.execute(select(SpoolAssignment).where(SpoolAssignment.spool_id == spool.id))).scalars().all()
+    )
+    held = {(r.printer_id, r.ams_id, r.tray_id) for r in rows}
+    # Slot 1 on this printer is vacated; the other printer's row is untouched.
+    assert held == {(printer.id, 33, 3), (other_printer.id, 0, 0)}
+
+
 # -- auto_assign_spool (SpoolAssignment creation) ---------------------------
 
 

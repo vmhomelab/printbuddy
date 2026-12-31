@@ -47,6 +47,7 @@ from backend.app.api.routes import (
     github_backup,
     groups,
     gyroidvault,
+    ha_selects,
     ha_sensors,
     inventory,
     kprofiles,
@@ -133,9 +134,11 @@ from backend.app.services.bambu_ftp import (
     with_ftp_retry,
 )
 from backend.app.services.bambu_mqtt import PrinterState
+from backend.app.services.bambu_tunnel import download_internal_3mf_async
 from backend.app.services.camera_light import camera_light
 from backend.app.services.energy_plug import energy_plug_candidates, select_energy_reading
 from backend.app.services.github_backup import github_backup_service
+from backend.app.services.ha_select_manager import ha_select_manager
 from backend.app.services.ha_sensor_manager import ha_sensor_manager
 from backend.app.services.library_trash import library_trash_service
 from backend.app.services.local_backup import local_backup_service
@@ -155,7 +158,9 @@ from backend.app.services.print_storage import (
     REASON_FTPS_COOLOFF,
     external_storage_present,
     ftp_probe_paths,
+    internal_download_candidates,
     print_file_reachable_over_ftp,
+    probe_filename_from_url,
 )
 from backend.app.services.printer_manager import (
     fire_client_call,
@@ -167,6 +172,7 @@ from backend.app.services.printer_manager import (
     resolve_plate_id,
     run_client_call,
 )
+from backend.app.services.progress_milestone_store import progress_milestone_store, same_print
 from backend.app.services.slot_kprofile import find_slot_kprofile_for_extruder
 from backend.app.services.slot_nozzle import (
     nozzle_diameter_for_extruder,
@@ -553,6 +559,8 @@ _last_progress_milestone: dict[int, int] = {}
 _progress_job_key: dict[int, str] = {}
 _last_progress_value: dict[int, float] = {}
 _pending_progress_milestone: dict[int, int] = {}
+# Printers whose saved milestone was already looked up since this start (see progress_milestone_store).
+_progress_milestone_restored: set[int] = set()
 
 # Progress percentage that triggers the almost-done notification.
 PRINT_ALMOST_DONE_PROGRESS_THRESHOLD = 97
@@ -1504,6 +1512,7 @@ async def forget_printer(printer_id: int) -> None:
     for marked in (
         _unauthorized_print_kill_sent,
         _user_stopped_printers,
+        _progress_milestone_restored,
         _kill_switch_stopped,
         _printer_offline_published,
         _nozzle_count_updated,
@@ -2062,6 +2071,11 @@ async def _moonraker_archive_gcode_limit_bytes() -> int:
     return max(limit_mb, 0) * 1024 * 1024
 
 
+# File names Moonraker prints can have: plain/binary G-code, plus the
+# ``.gcode.3mf`` that QIDI and other Klipper slicer profiles store on the printer.
+MOONRAKER_COPYABLE_SUFFIXES = (".gcode", ".bgcode", ".gcode.3mf")
+
+
 async def fetch_moonraker_gcode_into_archive(
     printer_id: int,
     archive_id: int,
@@ -2108,7 +2122,7 @@ async def fetch_moonraker_gcode_into_archive(
                 return False, "has_file"
             remote = str(remote_filename or archive.filename or "").replace("\\", "/").strip().lstrip("/")
             name = Path(remote).name
-            if not name.lower().endswith((".gcode", ".bgcode")):
+            if not name.lower().endswith(MOONRAKER_COPYABLE_SUFFIXES):
                 logger.info("[MOONRAKER] Not copying %r into archive %s: not a G-code file", remote, archive_id)
                 return False, "not_gcode"
             client = printer_manager.get_client(printer_id)
@@ -2610,6 +2624,7 @@ def _maybe_start_layer_timelapse(printer, printer_id: int, archive_id: int) -> b
         effective_camera.camera_type or "mjpeg",
         snapshot_url=effective_camera.snapshot_url,
         rotation=getattr(printer, "camera_rotation", 0),
+        headers=effective_camera.headers,
     )
     logging.getLogger(__name__).info("Started layer timelapse for printer %s, archive %s", printer_id, archive_id)
     return True
@@ -2706,6 +2721,17 @@ def _progress_tracking_job_key(state: PrinterState) -> str | None:
     if job_id is None and not filename:
         return None
     return f"{job_id or 'unknown'}:{filename or 'unknown'}"
+
+
+def _print_has_ended(state: PrinterState) -> bool:
+    """True when the printer itself reports that no print is running any more.
+
+    A lost MQTT connection (``connected=False``), the ``unknown`` state set on a presumed
+    power-off, a pause or a preparation phase say nothing about the print being over. Progress
+    notification tracking (announced milestones, job key) must survive those, or every brief
+    reconnect makes the same print look new and announces its milestone again.
+    """
+    return bool(state.connected) and state.state in ("IDLE", "FINISH", "FAILED")
 
 
 def _reset_progress_notification_tracking(printer_id: int, *, clear_job_key: bool = False) -> None:
@@ -3426,7 +3452,10 @@ async def on_printer_status_change(printer_id: int, state: PrinterState):
                 printer_manager.is_awaiting_plate_clear(printer_id),
             )
     except Exception:
-        pass  # Don't fail status callback if MQTT fails
+        # Don't fail the status callback if MQTT fails, but never swallow it
+        # silently: the status topic is retained, so a silent failure leaves
+        # subscribers trusting a stale state (#118).
+        logging.getLogger(__name__).exception("MQTT relay status publish failed for printer %s", printer_id)
 
     if _last_status_broadcast.get(printer_id) == status_key:
         return  # No change, skip WebSocket broadcast
@@ -3443,10 +3472,39 @@ async def on_printer_status_change(printer_id: int, state: PrinterState):
 
     if is_printing:
         job_key = _progress_tracking_job_key(state)
+
+        # After a restart the milestone this print already announced is gone from memory; take it
+        # from the saved one, or the next status update would announce 75% again (and 25/50 never).
+        if job_key and printer_id not in _progress_milestone_restored and printer_id not in _progress_job_key:
+            _progress_milestone_restored.add(printer_id)
+            try:
+                async with async_session() as db:
+                    restored = await progress_milestone_store.restore(db, printer_id, job_key, progress)
+                if restored:
+                    _last_progress_milestone[printer_id] = restored
+                    _progress_job_key[printer_id] = job_key
+                    logger.info(
+                        "[PROGRESS_NOTIFY] restored milestone after restart: printer=%s milestone=%s job=%s",
+                        printer_id,
+                        restored,
+                        job_key,
+                    )
+            except Exception:
+                logger.debug("Could not restore progress milestone", exc_info=True)
+
         previous_job_key = _progress_job_key.get(printer_id)
-        if job_key and job_key != previous_job_key:
+        if job_key and job_key != previous_job_key and previous_job_key and same_print(job_key, previous_job_key):
+            # the printer reported the job id / file name late or briefly not at all: same print
+            _progress_job_key[printer_id] = job_key
+        elif job_key and job_key != previous_job_key:
             _progress_job_key[printer_id] = job_key
             _reset_progress_notification_tracking(printer_id)
+            if progress_milestone_store.may_hold(printer_id):
+                try:
+                    async with async_session() as db:
+                        await progress_milestone_store.save(db, printer_id, None, 0)
+                except Exception:
+                    logger.debug("Could not clear progress milestone", exc_info=True)
             _print_almost_done_notified[printer_id] = False
             _first_layer_notified[printer_id] = False
             logger.info(
@@ -3519,6 +3577,14 @@ async def on_printer_status_change(printer_id: int, state: PrinterState):
                 logger=logger,
             ):
                 _last_progress_milestone[printer_id] = current_milestone
+                # saved before the (slow) snapshot and send: a restart in between must not repeat it
+                try:
+                    async with async_session() as db:
+                        await progress_milestone_store.save(
+                            db, printer_id, _progress_job_key.get(printer_id), current_milestone
+                        )
+                except Exception:
+                    logger.debug("Could not save progress milestone", exc_info=True)
                 logger.info(
                     "[PROGRESS_NOTIFY] sending progress milestone: printer=%s provider=%s progress=%.2f milestone=%s last=%s job=%s",
                     printer_id,
@@ -3601,10 +3667,18 @@ async def on_printer_status_change(printer_id: int, state: PrinterState):
                     )
             except Exception as e:
                 logger.warning(f"Print almost-done notification failed: {e}")
-    else:
+    elif _print_has_ended(state):
         _reset_progress_notification_tracking(printer_id, clear_job_key=True)
         _print_almost_done_notified[printer_id] = False
         _first_layer_notified[printer_id] = False
+        # The saved milestone is dropped only when the print is really over. Right after a restart a
+        # printer is briefly not "printing" yet, and a pause must keep it too.
+        if progress_milestone_store.may_hold(printer_id):
+            try:
+                async with async_session() as db:
+                    await progress_milestone_store.save(db, printer_id, None, 0)
+            except Exception:
+                logger.debug("Could not clear progress milestone", exc_info=True)
 
     # HMS error codes that should not trigger notifications even though they
     # have known descriptions (e.g. user-initiated actions, not real errors).
@@ -4927,13 +5001,13 @@ async def _finish_photo_for_notification(
     ``_FINISH_PHOTO_ATTACH_MAX_BYTES`` are linked but not attached. Returns
     ``(None, None)`` when the photo can't be found.
     """
-    from backend.app.api.routes.settings import get_setting
+    from backend.app.api.routes.settings import get_configured_external_url
     from backend.app.core.auth import is_auth_enabled
     from backend.app.utils.archive_paths import find_archive_photo
     from backend.app.utils.notification_photos import save_notification_photo
 
     log = logging.getLogger(__name__)
-    base = ((await get_setting(db, "external_url")) or "").strip().rstrip("/")
+    base = await get_configured_external_url(db)
     url: str | None = f"{base}/api/v1/archives/{archive_id}/photos/{filename}"
 
     photo_bytes: bytes | None = None
@@ -4943,6 +5017,8 @@ async def _finish_photo_for_notification(
             photo_bytes = await asyncio.to_thread(photo_path.read_bytes)
     except Exception as e:
         log.warning("[NOTIFY-BG] Failed to read finish photo bytes: %s", e)
+    if photo_bytes is None:
+        log.warning("[NOTIFY-BG] Finish photo %s of archive %s not found; sending without photo", filename, archive_id)
 
     try:
         auth_on = await is_auth_enabled(db)
@@ -4992,6 +5068,7 @@ async def _capture_snapshot_frame(printer_id: int, printer, logger) -> bytes | N
             capture_enabled = await get_setting(db, "capture_finish_photo")
 
         if capture_enabled is not None and capture_enabled.lower() != "true":
+            logger.info("[SNAPSHOT] No snapshot for printer %s: capture_finish_photo setting is off", printer_id)
             return None
 
         from backend.app.services.elegoo_camera import get_effective_camera_source, is_elegoo_sdcp_camera_source
@@ -5038,10 +5115,17 @@ async def _capture_snapshot_frame(printer_id: int, printer, logger) -> bytes | N
                     effective_camera.url,
                     effective_camera.camera_type or "mjpeg",
                     snapshot_url=effective_camera.snapshot_url,
+                    headers=effective_camera.headers,
                 )
             if frame_data and len(frame_data) <= 2_500_000:
                 logger.info("[SNAPSHOT] External camera frame: %s bytes", len(frame_data))
                 return _apply_camera_rotation(frame_data, printer, logger)
+            if frame_data:
+                logger.warning(
+                    "[SNAPSHOT] External camera frame for printer %s too large to attach: %s bytes",
+                    printer_id,
+                    len(frame_data),
+                )
             if should_activate_elegoo:
                 logger.warning(
                     "[SNAPSHOT] Elegoo SDCP camera failed for printer %s; not falling back to built-in camera path",
@@ -5081,6 +5165,11 @@ async def _capture_snapshot_frame(printer_id: int, printer, logger) -> bytes | N
         if frame_data and len(frame_data) <= 2_500_000:
             logger.info("[SNAPSHOT] Fresh camera frame: %s bytes", len(frame_data))
             return _apply_camera_rotation(frame_data, printer, logger)
+        logger.warning(
+            "[SNAPSHOT] No usable fresh frame for printer %s (%s)",
+            printer_id,
+            f"{len(frame_data)} bytes, too large to attach" if frame_data else "camera returned nothing",
+        )
 
     except Exception as e:
         logger.warning("[SNAPSHOT] Failed to capture snapshot for printer %s: %s", printer_id, e)
@@ -5283,6 +5372,10 @@ def _load_pauses_from_3mf(threemf_path, printer_id: int, *, warned_layers=(), pa
     if not client:
         return
     state = client.state
+    if not hasattr(state, "pause_points"):
+        # Slicer pauses are tracked for Bambu printers only; the other
+        # providers' state has no such field (Moonraker, OctoPrint, ...).
+        return
     read_for = state.pause_points
     try:
         plate_id = resolve_plate_id(state)
@@ -5349,7 +5442,7 @@ async def _restore_printable_objects(printer_id: int, state, db, logger) -> None
     reload path on ``GET /print/objects`` covers that case on demand.
     """
     client = printer_manager.get_client(printer_id)
-    if client is None or (client.state.printable_objects and client.state.pause_points):
+    if client is None or (client.state.printable_objects and getattr(client.state, "pause_points", True)):
         return
 
     archive = await running_print_archive(db, printer_id, state, printing_only=True, by_name=False)
@@ -5357,7 +5450,7 @@ async def _restore_printable_objects(printer_id: int, state, db, logger) -> None
         if not client.state.printable_objects:
             _load_objects_from_archive(archive, printer_id, logger)
         # The slicer's pauses are in-memory only as well (#2984).
-        if not client.state.pause_points:
+        if hasattr(client.state, "pause_points") and not client.state.pause_points:
             _load_pauses_from_3mf(
                 app_settings.base_dir / archive.file_path,
                 printer_id,
@@ -5912,10 +6005,10 @@ async def dispatch_outcome_confirmation(
         holder.confirm_token_used_at = None
         await db.commit()
 
-    from backend.app.api.routes.settings import get_external_base_url, get_setting
+    from backend.app.api.routes.settings import get_configured_external_url, get_external_base_url
 
     base = await get_external_base_url(db)
-    if not await get_setting(db, "external_url"):
+    if not await get_configured_external_url(db):
         # Both the Telegram inline keyboard and the ntfy action buttons need an
         # absolute URL, so an unconfigured install used to get a message body
         # with two unusable relative paths and no buttons at all. The shared
@@ -5923,7 +6016,7 @@ async def dispatch_outcome_confirmation(
         # them resolve from a phone.
         logger.warning(
             "[#1898] No external_url configured — the outcome prompt's Good/Reject links point at %s. "
-            "Set Settings → External URL so they resolve away from this host.",
+            "Set Settings → External URL (or PRINTBUDDY_EXTERNAL_URL) so they resolve away from this host.",
             base,
         )
     token = holder.confirm_token
@@ -6982,6 +7075,7 @@ async def on_print_start(printer_id: int, data: dict):
         # Try to find and download the 3MF file
         temp_path = None
         downloaded_filename = None
+        tunnel_downloaded = False
         attempt_bambu_ftp_archive = _should_attempt_bambu_ftp_archive(printer)
         if not attempt_bambu_ftp_archive:
             logger.info(
@@ -6989,12 +7083,26 @@ async def on_print_start(printer_id: int, data: dict):
                 getattr(printer, "provider", None),
             )
 
+        # Does this printer keep the sliced file somewhere FTPS can reach? On
+        # H2-series and P2S the answer is routinely no — the file stays on
+        # internal eMMC and port 990 only ever serves external storage — and
+        # then the whole sweep below (six filenames x five directories x four
+        # retries, then the directory walk) is ~110 connections that cannot
+        # succeed. Skip it and say why (#2780).
+        printer_state = printer_manager.get_status(printer_id)
+        current_project_url = getattr(printer_state, "current_project_url", None)
+        url_filename = probe_filename_from_url(current_project_url)
+        storage = print_file_reachable_over_ftp(printer_state)
+
         # Cache check: cover endpoint may have already pulled this 3MF during
         # the print (frontend opens the card and shows the thumbnail) — reuse
         # that file instead of re-downloading 36MB over the same FTP link that
         # just served it (#972). The cache keys on a normalized filename so
         # variants like "X", "X.3mf", "X.gcode.3mf" all collapse to one entry.
-        for try_filename in possible_names if attempt_bambu_ftp_archive else []:
+        cache_candidates = list(possible_names)
+        if url_filename and url_filename not in cache_candidates:
+            cache_candidates.insert(0, url_filename)
+        for try_filename in cache_candidates if attempt_bambu_ftp_archive else []:
             if not try_filename.endswith(".3mf"):
                 continue
             cached = get_cached_3mf(printer_id, try_filename)
@@ -7003,14 +7111,6 @@ async def on_print_start(printer_id: int, data: dict):
                 temp_path = cached
                 downloaded_filename = try_filename
                 break
-
-        # Does this printer keep the sliced file somewhere FTPS can reach? On
-        # H2-series and P2S the answer is routinely no — the file stays on
-        # internal eMMC and port 990 only ever serves external storage — and
-        # then the whole sweep below (six filenames x five directories x four
-        # retries, then the directory walk) is ~110 connections that cannot
-        # succeed. Skip it and say why (#2780).
-        storage = print_file_reachable_over_ftp(printer_manager.get_status(printer_id))
 
         # Set when a lookup is abandoned because the printer's FTPS cool-off is
         # running rather than because the file is somewhere unreachable. The
@@ -7098,6 +7198,38 @@ async def on_print_start(printer_id: int, data: dict):
                         probe_hit,
                         printer_id,
                         storage.reason,
+                    )
+
+        if attempt_bambu_ftp_archive and not storage.reachable and not downloaded_filename:
+            # FTPS could not read the file (no external storage or probe miss).
+            # Try Bambu's local TCP port 6000 tunnel for internal eMMC models
+            # (e.g. H3C firmware advertising allow_internal_model_download=true).
+            tunnel_names, tunnel_paths = internal_download_candidates(current_project_url, possible_names)
+            if tunnel_names or tunnel_paths:
+                tunnel_basename = tunnel_names[0] if tunnel_names else Path(tunnel_paths[0]).name
+                tunnel_temp_path = app_settings.archive_dir / "temp" / f"tunnel_{printer_id}" / tunnel_basename
+                try:
+                    tunnel_hit = await download_internal_3mf_async(
+                        printer.ip_address,
+                        printer.access_code,
+                        tunnel_names,
+                        tunnel_temp_path,
+                        remote_paths=tunnel_paths,
+                        printer_model=printer.model,
+                        timeout=ftp_timeout,
+                    )
+                except Exception as e:
+                    logger.debug("TCP 6000 internal 3MF lookup for %s failed: %s", tunnel_basename, e)
+                    tunnel_hit = None
+                if tunnel_hit:
+                    downloaded_filename = Path(tunnel_hit).name or tunnel_basename
+                    temp_path = tunnel_temp_path
+                    tunnel_downloaded = True
+                    logger.info(
+                        "Downloaded %s from internal storage over TCP 6000 (%s) for printer %s",
+                        downloaded_filename,
+                        tunnel_hit,
+                        printer_id,
                     )
 
         if attempt_bambu_ftp_archive and not storage.reachable and not downloaded_filename:
@@ -7295,6 +7427,41 @@ async def on_print_start(printer_id: int, data: dict):
                 ftp_transfer_failed = True
                 walk_transfer_failed = True
 
+        # If FTPS failed to locate a matching external file and no external
+        # dispatch URL was seen (e.g. restart mid-print on an H3C with USB
+        # inserted while the job went to internal eMMC), try TCP port 6000 once
+        # before falling back to an earlier archive or FTPS recovery retry.
+        # Keep the existing FTPS retry policy when the directory walk positively
+        # listed the file on external storage (walk_transfer_failed=True).
+        if attempt_bambu_ftp_archive and storage.reachable and not downloaded_filename and not walk_transfer_failed:
+            tunnel_names, tunnel_paths = internal_download_candidates(current_project_url, possible_names)
+            if tunnel_names or tunnel_paths:
+                tunnel_basename = tunnel_names[0] if tunnel_names else Path(tunnel_paths[0]).name
+                tunnel_temp_path = app_settings.archive_dir / "temp" / f"tunnel_{printer_id}" / tunnel_basename
+                try:
+                    tunnel_hit = await download_internal_3mf_async(
+                        printer.ip_address,
+                        printer.access_code,
+                        tunnel_names,
+                        tunnel_temp_path,
+                        remote_paths=tunnel_paths,
+                        printer_model=printer.model,
+                        timeout=ftp_timeout,
+                    )
+                except Exception as e:
+                    logger.debug("TCP 6000 internal 3MF fallback failed: %s", e)
+                    tunnel_hit = None
+                if tunnel_hit:
+                    downloaded_filename = Path(tunnel_hit).name or tunnel_basename
+                    temp_path = tunnel_temp_path
+                    tunnel_downloaded = True
+                    logger.info(
+                        "Downloaded %s from internal storage over TCP 6000 (%s) for printer %s",
+                        downloaded_filename,
+                        tunnel_hit,
+                        printer_id,
+                    )
+
         # A "Print again" on the printer's screen names no file Printbuddy can
         # find: only its history copy under a generic name, and the 3MF's
         # internal title (#3307). When an earlier run of the same job was
@@ -7467,6 +7634,10 @@ async def on_print_start(printer_id: int, data: dict):
                     # model*, so the project part is right either way (#3126).
                     display_name_after_plate_reject = corrected_subtask or subtask_name or None
                     subtask_name = corrected_subtask or ""
+            elif tunnel_downloaded:
+                # Publish accepted tunnel downloads to the shared cache only after
+                # the plate check passes so cover requests never read a stale plate.
+                cache_3mf_download(printer_id, downloaded_filename, temp_path)
 
         # Deleted while the 3MF was being fetched (that can take minutes): no
         # archive, timelapse or tracking for a printer that will never report
@@ -8729,6 +8900,7 @@ async def _attach_first_unclaimed_timelapse(
         verified=expected_size is not None,
         printer_model=printer.model,
         printer_name=printer.name,
+        monitor_only=bool(getattr(printer, "bambu_monitor_only", False)),
     )
     return True
 
@@ -10289,6 +10461,7 @@ async def _cleanup_sd_card_after_print(
                                 printer.access_code,
                                 remote_path,
                                 printer_model=printer.model,
+                                monitor_only=bool(getattr(printer, "bambu_monitor_only", False)),
                             )
                         except Exception as e:
                             delete_result = DeleteResult.FAILED
@@ -11708,6 +11881,7 @@ async def _close_out_print(printer_id: int, data: dict):
                                     effective_camera.url,
                                     effective_camera.camera_type or "mjpeg",
                                     snapshot_url=effective_camera.snapshot_url,
+                                    headers=effective_camera.headers,
                                 )
                         if frame_data:
                             frame_data = _apply_camera_rotation(frame_data, printer, logger)
@@ -13674,6 +13848,7 @@ async def lifespan(app: FastAPI):
 
     # Start the Home Assistant sensor poller (#1148)
     ha_sensor_manager.start()
+    ha_select_manager.start()
     location_ha_sensor_manager.start()
 
     # Resume any pending auto-offs that were interrupted by restart
@@ -13774,6 +13949,7 @@ async def lifespan(app: FastAPI):
     print_scheduler.stop()
     smart_plug_manager.stop_scheduler()
     ha_sensor_manager.stop()
+    ha_select_manager.stop()
     location_ha_sensor_manager.stop()
     notification_service.stop_digest_scheduler()
     notify_live_activity_service.stop_scheduler()
@@ -13921,6 +14097,16 @@ PUBLIC_API_ROUTES = {
     "/api/v1/camwall/printers",
     # Overlay branding: the route enforces overlay-scoped token authentication.
     "/api/v1/overlay-branding/logo",
+    # GyroidVault thumbnail proxy (#94): loaded via <img>, which cannot send an
+    # Authorization header. "Public" only means the middleware steps aside; the
+    # route still runs require_media_token_permission(LIBRARY_READ), which
+    # rejects an absent, invalid, or under-privileged token. Exact match on
+    # purpose -- no other GyroidVault route becomes reachable without a JWT.
+    "/api/v1/gyroidvault/asset",
+    # The Printbuddy app's native side hands over the token of a Live Activity the server started, while the
+    # app runs in the background: no JavaScript, and the sign-in may have expired. The route checks the
+    # phone's per-device secret itself (see api/routes/notifications.py).
+    "/api/v1/notifications/app-devices/live-activity/token",
 }
 
 # Route prefixes that are public (for routes with dynamic segments)
@@ -14417,6 +14603,7 @@ app.include_router(orca_cloud.router, prefix=app_settings.api_prefix)
 app.include_router(local_presets.router, prefix=app_settings.api_prefix)
 app.include_router(smart_plugs.router, prefix=app_settings.api_prefix)
 app.include_router(ha_sensors.router, prefix=app_settings.api_prefix)
+app.include_router(ha_selects.router, prefix=app_settings.api_prefix)
 app.include_router(location_ha_sensors.router, prefix=app_settings.api_prefix)
 app.include_router(print_log.router, prefix=app_settings.api_prefix)
 app.include_router(print_queue.router, prefix=app_settings.api_prefix)

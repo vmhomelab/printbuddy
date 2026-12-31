@@ -17,6 +17,7 @@ import httpx
 
 from backend.app.services.bambu_mqtt import FilaSwitchState, NozzleInfo, PrintOptions
 from backend.app.services.printer_providers._http_common import serialized_status_update
+from backend.app.services.printer_providers.base import PrinterClientBase
 
 logger = logging.getLogger(__name__)
 
@@ -229,7 +230,7 @@ def _sdcp_light_enabled(value: Any) -> bool:
     return bool(_as_int(value))
 
 
-class ElegooSDCPPrinterClient:
+class ElegooSDCPPrinterClient(PrinterClientBase):
     """Minimal Elegoo SDCP provider client for status/test integration.
 
     Original Elegoo Centauri Carbon SDCP exposes a LAN WebSocket at

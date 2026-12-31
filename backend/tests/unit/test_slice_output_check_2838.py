@@ -20,6 +20,7 @@ import zipfile
 import pytest
 
 from backend.app.services.slice_output_check import (
+    is_bambu_printer_preset,
     missing_start_gcode_message,
     start_gcode_is_missing,
 )
@@ -115,3 +116,21 @@ class TestTheMessage:
 
     def test_it_says_the_file_was_not_kept(self):
         assert "not saved" in missing_start_gcode_message("Bambu Lab P1S 0.4 nozzle")
+
+
+class TestOnlyBambuPrintersAreChecked:
+    """The marker is a Bambu convention; Klipper presets never carry it."""
+
+    @pytest.mark.parametrize(
+        "name",
+        ["Bambu Lab X1 Carbon 0.4 nozzle", "# Bambu Lab P1S 0.4 nozzle", "bambu lab h2d 0.4 nozzle"],
+    )
+    def test_bambu_presets_are_checked(self, name):
+        assert is_bambu_printer_preset(name)
+
+    @pytest.mark.parametrize(
+        "name",
+        ["Creality K2 Plus 0.4 nozzle", "Elegoo Neptune 4 Pro (0.4 nozzle)", "Snapmaker U1 0.4 nozzle", "", None],
+    )
+    def test_other_presets_are_not(self, name):
+        assert not is_bambu_printer_preset(name)

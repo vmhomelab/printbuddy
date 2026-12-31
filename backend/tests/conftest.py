@@ -242,6 +242,16 @@ def reset_printer_file_cache():
 
 
 @pytest.fixture(autouse=True)
+def reset_bambu_tunnel_cache():
+    """Drop cached TCP 6000 capabilities between tests."""
+    from backend.app.services.bambu_tunnel import clear_tunnel_capability_cache
+
+    clear_tunnel_capability_cache()
+    yield
+    clear_tunnel_capability_cache()
+
+
+@pytest.fixture(autouse=True)
 def reset_spoolman_location_sync_cache():
     """Drop the per-URL Spoolman location-sync TTL cache between tests.
 

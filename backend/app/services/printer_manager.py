@@ -86,6 +86,7 @@ CHAMBER_TEMP_SUPPORTED_MODELS = frozenset(
         "H2DPRO",
         "H2S",  # H2 series
         "H3C",  # H3 series
+        "P3C",  # P3 series (support_chamber in Studio's N11.json, #3737)
         "CENTAURICARBON",  # Elegoo SDCP / CC1 ("Centauri Carbon", spaces dropped)
         "ELEGOOCENTAURICARBON",
         "CENTAURI-CARBON",
@@ -102,6 +103,7 @@ CHAMBER_TEMP_SUPPORTED_MODELS = frozenset(
         "O2D",  # H2D Pro (alternate code)
         "N7",  # P2S
         "N10",  # H3C
+        "N11",  # P3C
     ]
 )
 
@@ -212,9 +214,11 @@ CHAMBER_AIRDUCT_MODELS = frozenset(
         "H2D",
         "H2DPRO",
         "H2S",
+        "P3C",  # has the flap (device.airduct) but, like the P2S, no heater (#3737)
         # Internal codes (from MQTT/SSDP)
         "N7",  # P2S
         "N6",  # X2D
+        "N11",  # P3C
         "O1C",  # H2C
         "O1C2",  # H2C dual-nozzle variant
         "O1D",  # H2D
@@ -1043,6 +1047,7 @@ class PrinterManager:
                 on_finish_photo_moment=on_finish_photo_moment,
                 on_assignment_verified=on_assignment_verified,
                 on_tray_change=on_tray_change,
+                monitor_only=bool(getattr(printer, "bambu_monitor_only", False)),
             )
         else:
             client = create_printer_client(
@@ -1325,6 +1330,8 @@ class PrinterManager:
         provider: str = "bambu",
         api_url: str | None = None,
         auth_token: str | None = None,
+        provider_options: str | None = None,
+        bambu_monitor_only: bool = False,
     ) -> dict:
         """Test connection to a printer without persisting.
 
@@ -1343,7 +1350,7 @@ class PrinterManager:
                     "api_url": api_url,
                     "auth_token": auth_token,
                     "ip_address": ip_address,
-                    "provider_options": None,
+                    "provider_options": provider_options,
                 },
             )()
             client = create_printer_client(probe_printer)
@@ -1351,6 +1358,7 @@ class PrinterManager:
             model_label = {
                 "prusalink": "PrusaLink",
                 "prusaconnect": "Prusa Connect Mobile",
+                "prusaconnectlocal": "Prusa Connect Local",
                 "elegoo_sdcp": "Elegoo SDCP",
                 "octoprint": "OctoPrint",
             }.get(provider_name, "Klipper/Moonraker")
@@ -1398,6 +1406,7 @@ class PrinterManager:
             ip_address=ip_address,
             serial_number=serial_number,
             access_code=access_code,
+            monitor_only=bambu_monitor_only,
         )
 
         try:

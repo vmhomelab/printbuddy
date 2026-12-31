@@ -31,6 +31,8 @@ SECRET_FIELDS: dict[str, tuple[str, ...]] = {
     # recipients list holds a token too (SECRET_LIST_FIELDS).
     "notify": ("device_token",),
     "homeassistant": (),
+    # the phone's secret for handing over Live Activity tokens (api/routes/notifications.py)
+    "printbuddy_app": ("device_secret",),
 }
 
 # Config fields holding a list of entries, each with secret fields of its own:
@@ -207,6 +209,9 @@ SETTINGS_SECRETS: dict[str, tuple[str, ...]] = {
     "obico_ml_token": ("obico_ml_url",),
     "prometheus_token": (),
     "ldap_bind_password": ("ldap_server_url", "ldap_security"),
+    # Google's endpoints are fixed; the credentials have no destination setting.
+    "gdrive_client_secret": (),
+    "gdrive_refresh_token": (),
 }
 
 # Settings rows that hold a credential, by name: a Git backup writes them as

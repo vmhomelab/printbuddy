@@ -1,3 +1,4 @@
+import json
 from datetime import datetime
 from typing import Any, Literal
 from urllib.parse import urlparse
@@ -11,6 +12,21 @@ from backend.app.services.elegoo_camera import (
     get_effective_camera_source,
 )
 from backend.app.utils.printer_models import supports_nozzle_flow_type
+
+
+def normalize_web_ui_url(value: str | None) -> str | None:
+    """A printer web-interface link: http(s) with a host and no login, or None.
+
+    The browser opens it as-is, so any other scheme (``javascript:``) is refused,
+    and a login in the URL would be shown to every reader of the printer list.
+    """
+    value = (value or "").strip()
+    if not value:
+        return None
+    parsed = urlparse(value)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password:
+        raise ValueError("remote_web_ui_url must be an http(s) URL without credentials")
+    return value
 
 
 def _mask_url_login(url: str | None) -> str | None:
@@ -34,10 +50,18 @@ def _mask_url_login(url: str | None) -> str | None:
 
 
 PrinterProvider = Literal[
-    "bambu", "klipper", "mainsail", "fluidd", "prusalink", "prusaconnect", "elegoo_sdcp", "octoprint"
+    "bambu",
+    "klipper",
+    "mainsail",
+    "fluidd",
+    "prusalink",
+    "prusaconnect",
+    "prusaconnectlocal",
+    "elegoo_sdcp",
+    "octoprint",
 ]
 MOONRAKER_PROVIDERS = {"klipper", "mainsail", "fluidd"}
-HTTP_PROVIDERS = MOONRAKER_PROVIDERS | {"prusalink", "prusaconnect", "elegoo_sdcp", "octoprint"}
+HTTP_PROVIDERS = MOONRAKER_PROVIDERS | {"prusalink", "prusaconnect", "prusaconnectlocal", "elegoo_sdcp", "octoprint"}
 PRUSA_CONNECT_MOBILE_BASE_URL = "https://connect-mobile-api.prusa3d.com"
 
 
@@ -60,6 +84,22 @@ def _synthetic_prusa_connect_serial(value: object) -> str:
     raw = str(value or "prusaconnect").strip().upper()
     normalized = "".join(ch if ch.isalnum() else "-" for ch in raw).strip("-") or "PRUSACONNECT"
     return f"PRUSACONNECT-{normalized}"[:50]
+
+
+def _synthetic_prusa_connect_local_serial(value: object) -> str:
+    raw = str(value or "device").strip().upper()
+    normalized = "".join(ch if ch.isalnum() else "-" for ch in raw).strip("-") or "DEVICE"
+    return f"PCL-{normalized}"[:50]
+
+
+def _prusa_connect_local_device_id(provider_options: object) -> str:
+    if not provider_options:
+        return ""
+    try:
+        options = json.loads(provider_options) if isinstance(provider_options, str) else provider_options
+    except (TypeError, ValueError):
+        return ""
+    return str(options.get("pcl_device_id") or "").strip() if isinstance(options, dict) else ""
 
 
 def _synthetic_elegoo_sdcp_serial(value: object) -> str:
@@ -197,6 +237,15 @@ class PrinterBase(BaseModel):
                 data["access_code"] = "octoprint"
             if not data.get("api_url") and data.get("ip_address"):
                 data["api_url"] = f"http://{str(data['ip_address']).strip()}:5000"
+        elif provider == "prusaconnectlocal":
+            if not str(data.get("serial_number") or "").strip():
+                data["serial_number"] = _synthetic_prusa_connect_local_serial(
+                    _prusa_connect_local_device_id(data.get("provider_options")) or data.get("ip_address")
+                )
+            if not str(data.get("access_code") or "").strip():
+                data["access_code"] = "pcl"
+            if not data.get("api_url") and data.get("ip_address"):
+                data["api_url"] = f"http://{str(data['ip_address']).strip()}:8080"
         elif provider == "elegoo_sdcp":
             if not str(data.get("serial_number") or "").strip():
                 data["serial_number"] = _synthetic_elegoo_sdcp_serial(data.get("ip_address"))
@@ -256,8 +305,16 @@ class PrinterBase(BaseModel):
     external_camera_type: str | None = None  # "mjpeg", "rtsp", "snapshot", "usb"
     external_camera_enabled: bool = False
     external_camera_snapshot_url: str | None = None  # Optional single-frame override; #1177
+    remote_web_ui_url: str | None = Field(default=None, max_length=500)
+    external_camera_use_wallclock_timestamps: bool = False
     camera_rotation: int = 0  # 0, 90, 180, 270 degrees
     camera_light_auto: bool = False  # #1655, used when camera_light_mode is "selected"
+    bambu_monitor_only: bool = False  # #88, Bambu only: read status, never write
+
+    @field_validator("remote_web_ui_url", mode="after")
+    @classmethod
+    def _remote_web_ui_url(cls, value: str | None) -> str | None:
+        return normalize_web_ui_url(value)
 
 
 class PrinterCreate(PrinterBase):
@@ -311,10 +368,18 @@ class PrinterUpdate(IgnoresNullForRequiredColumns):
     external_camera_type: str | None = None
     external_camera_enabled: bool | None = None
     external_camera_snapshot_url: str | None = None  # #1177
+    remote_web_ui_url: str | None = Field(default=None, max_length=500)
+    external_camera_use_wallclock_timestamps: bool | None = None
     camera_rotation: int | None = None  # 0, 90, 180, 270 degrees
     camera_light_auto: bool | None = None  # #1655
+    bambu_monitor_only: bool | None = None  # #88
     plate_detection_enabled: bool | None = None
     plate_detection_roi: PlateDetectionROI | None = None
+
+    @field_validator("remote_web_ui_url", mode="after")
+    @classmethod
+    def _remote_web_ui_url(cls, value: str | None) -> str | None:
+        return normalize_web_ui_url(value)
 
 
 class PrinterResponse(PrinterBase):
@@ -333,8 +398,10 @@ class PrinterResponse(PrinterBase):
     external_camera_type: str | None = None
     external_camera_enabled: bool = False
     external_camera_snapshot_url: str | None = None  # #1177
+    external_camera_use_wallclock_timestamps: bool = False
     camera_rotation: int = 0  # 0, 90, 180, 270 degrees
     camera_light_auto: bool = False  # #1655
+    bambu_monitor_only: bool = False  # #88
     plate_detection_enabled: bool = False
     plate_detection_roi: PlateDetectionROI | None = None
     created_at: datetime
@@ -371,8 +438,13 @@ class PrinterResponse(PrinterBase):
             "external_camera_type": effective_camera.camera_type,
             "external_camera_enabled": effective_camera.enabled,
             "external_camera_snapshot_url": effective_camera.snapshot_url,
+            "remote_web_ui_url": getattr(printer, "remote_web_ui_url", None),
+            "external_camera_use_wallclock_timestamps": bool(
+                getattr(printer, "external_camera_use_wallclock_timestamps", False)
+            ),
             "camera_rotation": printer.camera_rotation,
             "camera_light_auto": getattr(printer, "camera_light_auto", False),
+            "bambu_monitor_only": bool(getattr(printer, "bambu_monitor_only", False)),
             "is_active": printer.is_active,
             "nozzle_count": printer.nozzle_count,
             "supports_nozzle_flow_type": supports_nozzle_flow_type(printer.model),
@@ -816,6 +888,7 @@ class DiagnosticRequest(BaseModel):
     ip_address: str
     serial_number: str | None = None
     access_code: str | None = None
+    bambu_monitor_only: bool = False  # #88: the probe client must not write
 
 
 class PrinterFilesDownloadRequest(BaseModel):

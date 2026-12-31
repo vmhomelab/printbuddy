@@ -99,6 +99,7 @@ type Connection = {
   ip_address: string;
   serial_number?: string;
   access_code?: string;
+  bambu_monitor_only?: boolean;
 };
 
 // Keep in sync with backend `PUBLISH_WAIT_DEFAULT` in

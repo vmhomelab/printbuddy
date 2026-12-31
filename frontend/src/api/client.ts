@@ -416,7 +416,7 @@ export interface OverlayStatus {
 }
 
 // Printer types
-export type PrinterProvider = 'bambu' | 'klipper' | 'mainsail' | 'fluidd' | 'prusalink' | 'prusaconnect' | 'elegoo_sdcp' | 'octoprint';
+export type PrinterProvider = 'bambu' | 'klipper' | 'mainsail' | 'fluidd' | 'prusalink' | 'prusaconnect' | 'prusaconnectlocal' | 'elegoo_sdcp' | 'octoprint';
 
 // Printer locations (groups) and their appearance (#2962). `id` is null for a
 // location only printers carry, with no row of its own yet.
@@ -464,8 +464,11 @@ export interface Printer {
   external_camera_type: string | null;  // "mjpeg", "rtsp", "snapshot"
   external_camera_enabled: boolean;
   external_camera_snapshot_url: string | null;  // optional single-frame override (#1177)
+  remote_web_ui_url: string | null;  // web interface link used when Printbuddy is opened from outside the LAN
+  external_camera_use_wallclock_timestamps: boolean;
   camera_rotation: number;  // 0, 90, 180, 270 degrees
   camera_light_auto: boolean;  // picked for the chamber light when camera_light_mode is 'selected' (#1655)
+  bambu_monitor_only?: boolean;  // Bambu only: read status, never write (#88)
   plate_detection_enabled: boolean;  // Check plate before print
   plate_detection_roi?: PlateDetectionROI;  // ROI for plate detection
   wear_cost_per_hour: number | null;  // Wear cost per printing hour (#694)
@@ -552,8 +555,8 @@ export interface AMSUnit {
   dry_sf_reason: number[]; // Cannot-dry reasons (1=InsufficientPower, 8=NeedPluginPower)
   dry_target_temp: number | null; // Active-cycle target °C (Bambu does not echo)
   dry_filament: string | null;    // Active-cycle filament name we sent
-  module_type: string;    // "ams", "ams_f1", "n3f", "n3s", "n10a" (the H3C's AMS 3H)
-  ams_type?: number | null;  // Bambu Studio's AMS type; 6 = AMS 3H (H3C, nine slots)
+  module_type: string;    // "ams", "ams_f1", "n3f", "n3s", "n10a" (the H3C's AMS 3H), "n11a" (the P3C's AMS 3P)
+  ams_type?: number | null;  // Bambu Studio's AMS type; 6 = AMS 3H (H3C, nine slots), 7 = AMS 3P (P3C, seven slots)
   dry_zone_slots?: number[]; // AMS 3H: the slots (0-8) of the zone that can dry
 }
 
@@ -837,11 +840,96 @@ export interface PrinterCreate {
   external_camera_type?: string | null;
   external_camera_enabled?: boolean;
   external_camera_snapshot_url?: string | null;
+  remote_web_ui_url?: string | null;
+  external_camera_use_wallclock_timestamps?: boolean;
   camera_rotation?: number;
   camera_light_auto?: boolean;
+  bambu_monitor_only?: boolean;  // #88
   plate_detection_enabled?: boolean;
   plate_detection_roi?: PlateDetectionROI;
   wear_cost_per_hour?: number | null;
+}
+
+export interface PrusaConnectLocalDevice {
+  id: string;
+  name: string | null;
+  vendor: string | null;
+  model: string | null;
+  serial: string | null;
+  firmware: string | null;
+  driver?: string | null;
+  connected: boolean;
+  state: string | null;
+  retired: boolean;
+  can_operate: boolean;
+  printbuddy_serial: string;
+  already_added: boolean;
+  camera: PrusaConnectLocalCamera | null;
+}
+
+export interface PrusaConnectLocalCamera {
+  name: string;
+  serving: boolean;
+  stream: boolean;
+  snapshot: boolean;
+  watch: boolean;
+}
+
+export interface PrusaConnectLocalPrinterCamera {
+  name: string;
+  stream: boolean;
+  snapshot: boolean;
+  /** A manually configured external camera takes precedence over this one. */
+  overridden: boolean;
+}
+
+export interface PrusaConnectLocalDiscoverResult {
+  api_url: string;
+  printers: PrusaConnectLocalDevice[];
+}
+
+export interface PrusaConnectLocalVerbArgument {
+  name: string;
+  type?: string;
+  required?: boolean;
+  minimum?: number;
+  maximum?: number;
+  enum?: string[];
+  unit?: string;
+  max_length?: number;
+}
+
+export interface PrusaConnectLocalTool {
+  index: number;
+  active: boolean;
+  nozzle_diameter: number | null;
+  high_flow: boolean | null;
+  hardened: boolean | null;
+  material: string | null;
+  nozzle_temp: number | null;
+  nozzle_target_temp: number | null;
+}
+
+export interface PrusaConnectLocalControls {
+  device_id: string;
+  connected: boolean;
+  can_operate: boolean;
+  state: string | null;
+  verbs: Record<string, PrusaConnectLocalVerbArgument[]>;
+  position: { x: number | null; y: number | null; z: number | null };
+  speed: number | null;
+  flow: number | null;
+  temperatures: {
+    nozzle: number | null;
+    nozzle_target: number | null;
+    bed: number | null;
+    bed_target: number | null;
+    chamber: number | null;
+    chamber_target: number | null;
+  };
+  hostname: string | null;
+  tools: PrusaConnectLocalTool[];
+  camera: PrusaConnectLocalPrinterCamera | null;
 }
 
 export interface MoonrakerWebcamCandidate {
@@ -1752,6 +1840,11 @@ export interface AppSettings {
   local_backup_time: string;
   local_backup_retention: number;
   local_backup_path: string;
+  // Google Drive upload; the two secrets read back as '********' when set
+  gdrive_backup_enabled: boolean;
+  gdrive_client_id: string;
+  gdrive_client_secret: string;
+  gdrive_refresh_token: string;
   // Print modal settings
   per_printer_mapping_expanded: boolean;  // Whether custom mapping is expanded by default in print modal
   // Date/time format settings
@@ -1801,6 +1894,7 @@ export interface AppSettings {
   ha_enabled: boolean;
   ha_url: string;
   ha_token: string;
+  external_url_from_env: boolean;
   ha_url_from_env: boolean;
   ha_token_from_env: boolean;
   ha_env_managed: boolean;
@@ -3134,6 +3228,53 @@ export interface PrinterHASensorCreate {
 }
 
 export type PrinterHASensorUpdate = Partial<Omit<PrinterHASensorCreate, 'printer_id'>>;
+
+export interface PrinterHASelect {
+  id: number;
+  printer_id: number;
+  name: string;
+  entity_id: string;
+  show_on_printer_card: boolean;
+  show_in_camera_view: boolean;
+  sort_order: number;
+  last_state: string | null;
+  last_options: string[] | null;
+  last_changed: string | null;
+  last_checked: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PrinterHASelectState {
+  id: number;
+  name: string;
+  entity_id: string;
+  state: string | null;
+  options: string[];
+  reachable: boolean;
+  show_on_printer_card: boolean;
+  show_in_camera_view: boolean;
+  last_changed: string | null;
+}
+
+export interface PrinterHASelectCreate {
+  printer_id: number;
+  name: string;
+  entity_id: string;
+  show_on_printer_card?: boolean;
+  show_in_camera_view?: boolean;
+  sort_order?: number;
+}
+
+export type PrinterHASelectUpdate = Partial<Omit<PrinterHASelectCreate, 'printer_id'>>;
+
+export interface HASelectEntity {
+  entity_id: string;
+  friendly_name: string;
+  state: string | null;
+  domain: string;  // "select" | "input_select"
+  options: string[];
+}
 
 export interface LocationHASensor {
   id: number;
@@ -5793,6 +5934,11 @@ const haSensorReadingsBatch = batched(
   async (ids) => byId(await request<Record<string, PrinterHASensorReading[]>>(`/bulk/ha-sensor-readings?${idsParam(ids)}`)),
 );
 
+const haSelectCardStatesBatch = batched(
+  (id) => request<PrinterHASelectState[]>(`/ha-selects/by-printer/${id}/states?surface=card`),
+  async (ids) => byId(await request<Record<string, PrinterHASelectState[]>>(`/bulk/ha-select-states?${idsParam(ids)}&surface=card`)),
+);
+
 const firmwareUpdateBatch = batched(
   (id) => request<FirmwareUpdateInfo>(`/firmware/updates/${id}`),
   async (ids) =>
@@ -6123,6 +6269,23 @@ export const api = {
     request<Printer>(`/printers/${id}`, {
       method: 'PATCH',
       body: JSON.stringify(data),
+    }),
+  discoverPrusaConnectLocalPrinters: (params: { host: string; port?: number; api_key: string }) =>
+    request<PrusaConnectLocalDiscoverResult>('/printers/prusa-connect-local/discover', {
+      method: 'POST',
+      body: JSON.stringify(params),
+    }),
+  getPrusaConnectLocalControls: (printerId: number) =>
+    request<PrusaConnectLocalControls>(`/printers/${printerId}/prusa-connect-local/controls`),
+  detectPrusaConnectLocalCamera: (printerId: number) =>
+    request<{ camera: PrusaConnectLocalPrinterCamera | null; webrtc_only: string[] }>(
+      `/printers/${printerId}/prusa-connect-local/camera/detect`,
+      { method: 'POST' },
+    ),
+  sendPrusaConnectLocalCommand: (printerId: number, verb: string, args?: Record<string, string | number | boolean>) =>
+    request<{ success: boolean; verb: string }>(`/printers/${printerId}/prusa-connect-local/commands`, {
+      method: 'POST',
+      body: JSON.stringify({ verb, args: args ?? {} }),
     }),
   discoverMoonrakerWebcams: (params: {
     api_url: string;
@@ -7779,6 +7942,31 @@ export const api = {
   deleteHASensor: (id: number) =>
     request<{ message: string }>(`/ha-sensors/${id}`, { method: 'DELETE' }),
 
+  // Home Assistant select / input_select entities bound to a printer
+  getHASelects: (printerId?: number) =>
+    request<PrinterHASelect[]>(`/ha-selects/${printerId ? `?printer_id=${printerId}` : ''}`),
+  getHASelectStates: (printerId: number, surface?: 'card' | 'camera') =>
+    surface === 'card'
+      ? haSelectCardStatesBatch(printerId)
+      : request<PrinterHASelectState[]>(
+          `/ha-selects/by-printer/${printerId}/states${surface ? `?surface=${surface}` : ''}`
+        ),
+  getBindableHASelectEntities: (search?: string) => {
+    const params = search ? `?search=${encodeURIComponent(search)}` : '';
+    return request<HASelectEntity[]>(`/ha-selects/entities${params}`);
+  },
+  createHASelect: (data: PrinterHASelectCreate) =>
+    request<PrinterHASelect>('/ha-selects/', { method: 'POST', body: JSON.stringify(data) }),
+  updateHASelect: (id: number, data: PrinterHASelectUpdate) =>
+    request<PrinterHASelect>(`/ha-selects/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
+  deleteHASelect: (id: number) =>
+    request<{ message: string }>(`/ha-selects/${id}`, { method: 'DELETE' }),
+  chooseHASelectOption: (id: number, option: string) =>
+    request<PrinterHASelectState>(`/ha-selects/${id}/select`, {
+      method: 'POST',
+      body: JSON.stringify({ option }),
+    }),
+
   getLocationHASensors: (locationId?: number) =>
     request<LocationHASensor[]>(`/location-ha-sensors/${locationId ? `?location_id=${locationId}` : ''}`),
   getLocationHASensorReadings: (locationId: number, showOnCard = true) =>
@@ -7845,6 +8033,9 @@ export const api = {
     }),
   cancelQueueItem: (id: number) =>
     request<{ message: string }>(`/queue/${id}/cancel`, { method: 'POST' }),
+  /** Queue one more copy of a pending or printing item; a batch member's copy joins its batch. */
+  duplicateQueueItem: (id: number) =>
+    request<PrintQueueItem>(`/queue/${id}/duplicate`, { method: 'POST' }),
   stopQueueItem: (id: number) =>
     request<{ message: string }>(`/queue/${id}/stop`, { method: 'POST' }),
   /**
@@ -8803,6 +8994,7 @@ export const api = {
     ip_address: string;
     serial_number?: string;
     access_code?: string;
+    bambu_monitor_only?: boolean;
   }) =>
     request<PrinterDiagnosticResult>('/printers/diagnostic', {
       method: 'POST',
@@ -9518,6 +9710,9 @@ export const api = {
 
   triggerLocalBackup: () =>
     request<{ success: boolean; message: string; filename?: string }>('/local-backup/run', { method: 'POST' }),
+
+  testGoogleDriveBackup: () =>
+    request<{ success: boolean; message: string }>('/local-backup/gdrive/test', { method: 'POST' }),
 
   checkLocalBackupPath: () =>
     request<LocalBackupPathCheck>('/local-backup/path-check'),
@@ -10380,6 +10575,8 @@ export interface VirtualPrinterConfig {
   model: string | null;
   model_name: string | null;
   access_code_set: boolean;
+  /** The startup backfill replaced this VP's access code with the target printer's (#84); the slicer may still hold the old one. */
+  access_code_resynced: boolean;
   serial: string;
   target_printer_id: number | null;
   auto_dispatch: boolean;
@@ -10442,6 +10639,8 @@ export const multiVirtualPrinterApi = {
     default_project_id?: number | null;
     save_ams_mapping?: boolean;
     gcode_injection?: boolean;
+    /** false dismisses the access-code-rewritten notice. */
+    access_code_resynced?: boolean;
     tailscale_disabled?: boolean;
     bind_ip?: string;
     remote_interface_ip?: string;

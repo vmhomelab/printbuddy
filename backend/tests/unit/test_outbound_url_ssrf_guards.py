@@ -668,6 +668,10 @@ GUARDED_BODY_URLS = {
     # host names only, plus assert_safe_public_https_url) on register and
     # again before every send.
     ("LiveActivityRegister", "relay_url"),
+    ("LiveActivityStartRegister", "relay_url"),
+    # Add-printer discovery: routes.printers.discover_prusa_connect_local_printers
+    # applies assert_safe_lan_service_url to the server URL before any request.
+    ("PrusaConnectLocalDiscoverRequest", "api_url"),
 }
 
 # Not a destination Printbuddy requests — no guard applies.
@@ -688,6 +692,9 @@ NOT_A_FETCH_TARGET = {
     ("MaintenanceTypeCreate", "wiki_url"),  # documentation link surfaced in the UI/notifications
     ("MaintenanceTypeUpdate", "wiki_url"),
     ("ArchiveUpdate", "external_url"),  # stored source link for the model, never fetched
+    # Printer web-interface link: validated as http(s) without a login, handed to the browser, never requested.
+    ("PrinterCreate", "remote_web_ui_url"),
+    ("PrinterUpdate", "remote_web_ui_url"),
 }
 
 # Genuinely unguarded, and deliberately recorded rather than quietly exempted.

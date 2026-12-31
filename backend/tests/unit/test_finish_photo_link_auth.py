@@ -84,3 +84,13 @@ class TestFinishPhotoLink:
 
         assert url is not None
         assert data is None
+
+
+class TestMissingFinishPhotoIsLogged:
+    @pytest.mark.asyncio
+    async def test_missing_photo_file_logs_why_no_photo_is_attached(self, caplog):
+        with caplog.at_level("WARNING"):
+            url, data = await _call(auth_on=False, photo_path=None)
+
+        assert data is None
+        assert "not found; sending without photo" in caplog.text

@@ -140,6 +140,7 @@ async def _run_print_start(state, added, probe_hit=None, download_fails_in_trans
         patch("backend.app.main.printer_manager") as pm,
         patch("backend.app.main.download_file_async", new=download),
         patch("backend.app.main.download_file_try_paths_async", new=probe),
+        patch("backend.app.main.download_internal_3mf_async", new=AsyncMock(return_value=None)),
         patch("backend.app.main.with_ftp_retry", new=AsyncMock(return_value=False)) as retry,
         patch("backend.app.main.get_cached_3mf", return_value=None),
         # Imported inside the function, so it has to be patched at its source
