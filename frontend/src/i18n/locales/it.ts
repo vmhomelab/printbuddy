@@ -1825,6 +1825,7 @@ export default {
       released: 'Stampa rilasciata in coda',
       startFailed: 'Avvio stampa non riuscito',
       reorderFailed: 'Riordino coda non riuscito',
+      savedNotMoved: 'Salvato, ma non è stato possibile spostare la stampa in cima alla coda',
       historyCleared: 'Cancellati {{count}} elementi cronologia',
       clearHistoryFailed: 'Svuotamento cronologia non riuscito',
       updateFailed: 'Aggiornamento elementi non riuscito',

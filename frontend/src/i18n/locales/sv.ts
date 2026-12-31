@@ -1823,6 +1823,7 @@ export default {
       released: 'Utskrift släppt till kö',
       startFailed: 'Kunde inte starta utskrift',
       reorderFailed: 'Kunde inte ordna om kö',
+      savedNotMoved: 'Sparat, men utskriften kunde inte flyttas först i kön',
       historyCleared: 'Rensade {{count}} historikpost(er)',
       clearHistoryFailed: 'Kunde inte rensa historik',
       updateFailed: 'Kunde inte uppdatera poster',

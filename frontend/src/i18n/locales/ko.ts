@@ -1801,6 +1801,7 @@ export default {
       released: '인쇄가 대기열에 릴리스되었습니다',
       startFailed: '인쇄 시작 실패',
       reorderFailed: '대기열 순서 변경 실패',
+      savedNotMoved: '저장했지만 출력을 대기열 맨 앞으로 옮기지 못했습니다',
       historyCleared: '{{count}}개 기록 항목이 지워졌습니다',
       clearHistoryFailed: '기록 지우기 실패',
       updateFailed: '항목 업데이트 실패',

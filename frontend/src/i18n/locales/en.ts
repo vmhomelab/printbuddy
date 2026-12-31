@@ -1843,6 +1843,7 @@ export default {
       released: 'Print released to queue',
       startFailed: 'Failed to start print',
       reorderFailed: 'Failed to reorder queue',
+      savedNotMoved: 'Saved, but the print could not be moved to the front of the queue',
       historyCleared: 'Cleared {{count}} history item(s)',
       clearHistoryFailed: 'Failed to clear history',
       updateFailed: 'Failed to update items',
