@@ -565,6 +565,19 @@ export default {
       notCleared: 'Platte nicht freigegeben',
       inUse: 'Platte in Benutzung',
     },
+    // Keys on top of the card
+    panel: {
+      on: 'Ein',
+      unseen: 'Ein, nicht verbunden',
+      off: 'Aus',
+      plateFree: 'Frei',
+      plateWaiting: 'Zu räumen',
+      plateInUse: 'Belegt',
+      cancelled: 'Abgebrochen',
+      locked: 'Druck läuft: vor dem Ausschalten den Druck stoppen',
+      unseenPowerOff: 'Printbuddy sieht "{{name}}" nicht. Vor dem Ausschalten prüfen, ob gerade gedruckt wird.',
+      plateConfirm: 'Ist die Platte von "{{name}}" leer? Ein Druck in der Warteschlange kann sofort starten.',
+    },
     // Queue info
     queue: {
       inQueue: '{{count}} Druck in Warteschlange',
@@ -2275,6 +2288,8 @@ export default {
       },
     },
     appearance: 'Erscheinungsbild',
+    printerStatusKeys: "Statustasten auf den Druckerkarten",
+    printerStatusKeysDescription: "Zeigt oben auf jeder Druckerkarte drei Tasten: Strom, Druckplatte und Druck. Strom schaltet die zugewiesene smarte Steckdose, Druckplatte markiert sie als frei; beide fragen vorher nach.",
     notifications: 'Benachrichtigungen',
     smartPlugs: 'Smart Plugs',
     spoolman: 'Spoolman',

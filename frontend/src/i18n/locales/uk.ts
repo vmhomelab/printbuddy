@@ -568,6 +568,19 @@ export default {
       notCleared: 'Друкарську пластину не очищено',
       inUse: 'Друкарська пластина використовується',
     },
+    // Keys on top of the card
+    panel: {
+      on: 'Увімкнено',
+      unseen: 'Увімкнено, немає зв\'язку',
+      off: 'Вимкнено',
+      plateFree: 'Вільний',
+      plateWaiting: 'Звільнити',
+      plateInUse: 'Зайнятий',
+      cancelled: 'Скасовано',
+      locked: 'Триває друк: зупиніть його перед вимкненням',
+      unseenPowerOff: 'Printbuddy не бачить "{{name}}". Перед вимкненням переконайтеся, що друк не триває.',
+      plateConfirm: 'Стіл "{{name}}" порожній? Друк із черги може початися одразу.',
+    },
     // Queue info
     queue: {
       inQueue: 'У черзі: {{count}}',
@@ -2292,6 +2305,8 @@ export default {
       },
     },
     appearance: 'Зовнішній вигляд',
+    printerStatusKeys: "Кнопки стану на картках принтерів",
+    printerStatusKeysDescription: "Показує три кнопки вгорі кожної картки: живлення, стіл і друк. Живлення перемикає призначену розумну розетку, стіл позначає його вільним; обидві спершу просять підтвердження.",
     notifications: 'Сповіщення',
     smartPlugs: 'Розумні розетки',
     spoolman: 'Spoolman',

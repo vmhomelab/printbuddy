@@ -568,6 +568,19 @@ export default {
       notCleared: 'Plaat niet leeg',
       inUse: 'Plaat in gebruik',
     },
+    // Keys on top of the card
+    panel: {
+      on: 'Aan',
+      unseen: 'Aan, niet verbonden',
+      off: 'Uit',
+      plateFree: 'Vrij',
+      plateWaiting: 'Leegmaken',
+      plateInUse: 'In gebruik',
+      cancelled: 'Geannuleerd',
+      locked: 'Bezig met printen: stop de print voor het uitschakelen',
+      unseenPowerOff: 'Printbuddy ziet "{{name}}" niet. Controleer of er niet geprint wordt voordat je uitschakelt.',
+      plateConfirm: 'Is de plaat van "{{name}}" leeg? Een print in de wachtrij kan meteen starten.',
+    },
     // Queue info
     queue: {
       inQueue: '{{count}} afdruk in wachtrij',
@@ -2293,6 +2306,8 @@ export default {
       },
     },
     appearance: 'Uiterlijk',
+    printerStatusKeys: "Statustoetsen op de printerkaarten",
+    printerStatusKeysDescription: "Toont drie toetsen boven aan elke printerkaart: stroom, printbed en afdruk. Stroom schakelt de toegewezen slimme stekker, printbed markeert het als vrij; beide vragen eerst om bevestiging.",
     notifications: 'Meldingen',
     smartPlugs: 'Slimme stekkers',
     spoolman: 'Spoolman',

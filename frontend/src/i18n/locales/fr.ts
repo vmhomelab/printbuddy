@@ -565,6 +565,19 @@ export default {
       notCleared: 'Plateau non dégagé',
       inUse: 'Plateau en cours d\'utilisation',
     },
+    // Keys on top of the card
+    panel: {
+      on: 'Allumée',
+      unseen: 'Allumée, non connectée',
+      off: 'Éteinte',
+      plateFree: 'Libre',
+      plateWaiting: 'À vider',
+      plateInUse: 'Occupé',
+      cancelled: 'Annulée',
+      locked: 'Impression en cours : arrêtez-la avant d\'éteindre',
+      unseenPowerOff: 'Printbuddy ne voit pas "{{name}}". Vérifiez qu\'elle n\'imprime pas avant de l\'éteindre.',
+      plateConfirm: 'Le plateau de "{{name}}" est-il vide ? Une impression en file peut démarrer aussitôt.',
+    },
     // Queue info
     queue: {
       inQueue: '{{count}} impression en file',
@@ -2274,6 +2287,8 @@ export default {
       },
     },
     appearance: 'Apparence',
+    printerStatusKeys: "Touches d’état sur les cartes d’imprimante",
+    printerStatusKeysDescription: "Affiche trois touches en haut de chaque carte : alimentation, plateau et impression. Alimentation commande la prise connectée associée, plateau le marque comme libre ; les deux demandent confirmation.",
     notifications: 'Notifications',
     smartPlugs: 'Prises connectées',
     spoolman: 'Spoolman',

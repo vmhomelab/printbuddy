@@ -564,6 +564,19 @@ export default {
       notCleared: 'プレート未クリア',
       inUse: 'プレート使用中',
     },
+    // Keys on top of the card
+    panel: {
+      on: '電源オン',
+      unseen: '電源オン、未接続',
+      off: '電源オフ',
+      plateFree: '空き',
+      plateWaiting: '要片付け',
+      plateInUse: '使用中',
+      cancelled: 'キャンセル済み',
+      locked: '印刷中です。電源を切る前に印刷を停止してください',
+      unseenPowerOff: 'Printbuddy は「{{name}}」を認識できません。電源を切る前に印刷中でないことを確認してください。',
+      plateConfirm: '「{{name}}」のプレートは空ですか？キューに印刷があれば、すぐに始まることがあります。',
+    },
     // Queue info
     queue: {
       inQueue: 'キュー内 {{count}} 件',
@@ -2274,6 +2287,8 @@ export default {
       },
     },
     appearance: '外観',
+    printerStatusKeys: "プリンターカードの状態キー",
+    printerStatusKeysDescription: "各プリンターカードの上部に電源、プレート、印刷の3つのキーを表示します。電源は割り当てたスマートプラグを切り替え、プレートは空きとして記録します。どちらも先に確認します。",
     notifications: '通知',
     smartPlugs: 'スマートプラグ',
     spoolman: 'Spoolman',

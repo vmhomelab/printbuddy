@@ -570,6 +570,19 @@ export default {
       notCleared: 'Plate not Clear',
       inUse: 'Plate in Use',
     },
+    // Keys on top of the card
+    panel: {
+      on: 'On',
+      unseen: 'On, not connected',
+      off: 'Off',
+      plateFree: 'Clear',
+      plateWaiting: 'To clear',
+      plateInUse: 'In use',
+      cancelled: 'Cancelled',
+      locked: 'Printing: stop the print before switching off',
+      unseenPowerOff: 'Printbuddy cannot see "{{name}}". Check that it is not printing before you switch it off.',
+      plateConfirm: 'Is the plate of "{{name}}" empty? If a print is queued, it can start right away.',
+    },
     // Queue info
     queue: {
       inQueue: '{{count}} print in queue',
@@ -2296,6 +2309,8 @@ export default {
       },
     },
     appearance: 'Appearance',
+    printerStatusKeys: "Status keys on printer cards",
+    printerStatusKeysDescription: "Shows three keys on top of every printer card: power, plate and print. Power switches the assigned smart plug, plate marks the plate as cleared; both ask first.",
     notifications: 'Notifications',
     smartPlugs: 'Smart Plugs',
     spoolman: 'Spoolman',

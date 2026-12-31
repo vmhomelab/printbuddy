@@ -546,6 +546,19 @@ export default {
       notCleared: "Пластина не очищена",
       inUse: "Пластина используется",
     },
+    // Keys on top of the card
+    panel: {
+      on: 'Включён',
+      unseen: 'Включён, нет связи',
+      off: 'Выключен',
+      plateFree: 'Свободен',
+      plateWaiting: 'Освободить',
+      plateInUse: 'Занят',
+      cancelled: 'Отменена',
+      locked: 'Идёт печать: остановите её перед выключением',
+      unseenPowerOff: 'Printbuddy не видит "{{name}}". Перед выключением убедитесь, что печать не идёт.',
+      plateConfirm: 'Стол "{{name}}" пуст? Печать из очереди может начаться сразу.',
+    },
     queue: {
       inQueue: "В очереди: {{count}} задание",
       inQueue_plural: "В очереди: {{count}} заданий",
@@ -2180,6 +2193,8 @@ export default {
       },
     },
     appearance: "Внешний вид",
+    printerStatusKeys: "Кнопки состояния на карточках принтеров",
+    printerStatusKeysDescription: "Показывает три кнопки вверху каждой карточки: питание, стол и печать. Питание переключает назначенную умную розетку, стол отмечает его как свободный; обе сначала запрашивают подтверждение.",
     notifications: "Уведомления",
     smartPlugs: "Умные розетки",
     spoolman: "Spoolman",

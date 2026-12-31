@@ -241,7 +241,8 @@ import { getPrinterFileRuleSet, isPrintableForProvider } from '../utils/printerF
 import type { CameraViewMode } from '../api/client';
 import { canOpenPrinterCamera } from '../utils/printerCamera';
 import { getAssignedPandaBreathState } from '../utils/pandaBreath';
-import { classifyPrinterStatus as classifySharedPrinterStatus } from '../utils/printerStatus';
+import { classifyPrinterStatus as classifySharedPrinterStatus, printerPanelState } from '../utils/printerStatus';
+import { PrinterPanel } from '../components/PrinterPanel';
 import { NumberInput } from '../components/NumberInput';
 import { getCurrencySymbol } from '../utils/currency';
 import { useUiSettings } from '../hooks/useUiSettings';
@@ -2673,6 +2674,7 @@ function PrinterCard({
   checkPrinterFirmware = true,
   dryingPresets = DRYING_PRESETS,
   requirePlateClear = false,
+  showStatusKeys = false,
   pandaBreathState,
   obicoSettings,
   allPrinterIds = [],
@@ -2721,6 +2723,8 @@ function PrinterCard({
   checkPrinterFirmware?: boolean;
   dryingPresets?: Record<string, DryingPreset>;
   requirePlateClear?: boolean;
+  /** Power / plate / print keys on top of the card (#130), a display setting. */
+  showStatusKeys?: boolean;
   pandaBreathState?: PandaBreathStatus['state'] | null;
   obicoSettings?: Pick<AppSettings, 'obico_enabled' | 'obico_ml_url' | 'obico_enabled_printers' | 'external_url'>;
   allPrinterIds?: number[];
@@ -2757,6 +2761,7 @@ function PrinterCard({
   const [showMQTTDebug, setShowMQTTDebug] = useState(false);
   const [showPowerOnConfirm, setShowPowerOnConfirm] = useState(false);
   const [showPowerOffConfirm, setShowPowerOffConfirm] = useState(false);
+  const [showPlateConfirm, setShowPlateConfirm] = useState(false);
   const [haToggleConfirm, setHaToggleConfirm] = useState<SmartPlug | null>(null);
   const [showHMSModal, setShowHMSModal] = useState(false);
   // #1546: AI failure detection modal — opens from the AI badge.
@@ -3522,6 +3527,15 @@ function PrinterCard({
   // Auto Power Off the printer is powered down exactly when the operator clears the
   // plate. Hiding the control there left no way to release the gate (#2864).
   const showClearPlateButton = needsPlateClear && !isPrintingOrPaused;
+  const panelState = printerPanelState({
+    status,
+    plugState: smartPlug ? plugStatus?.state : null,
+    hasSevereError: filterKnownHMSErrors(status?.hms_errors ?? []).some(isSevereHMSError),
+    requirePlateClear,
+    awaitingPlateClear: status?.awaiting_plate_clear === true,
+    lastPrintStatus: lastPrint?.status,
+  });
+  const panelPrintActive = panelState.print === 'printing' || panelState.print === 'paused' || panelState.print === 'fault';
   const activePrintName = status?.current_print && isPrintingOrPaused
     ? formatPrintName(status.subtask_name || status.current_print || null, status.gcode_file, t, activePlateLabel)
     : null;
@@ -3671,6 +3685,7 @@ function PrinterCard({
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['smartPlugStatus', smartPlug?.id] });
     },
+    onError: (error: Error) => showToast(error.message || t('printers.toast.failedToSendCommand'), 'error'),
   });
 
   const toggleAutoOffMutation = useMutation({
@@ -4986,6 +5001,29 @@ function PrinterCard({
           </div>
         </div>
       )}
+      {showStatusKeys && (
+        <PrinterPanel
+          state={panelState}
+          compact={viewMode === 'compact'}
+          power={smartPlug ? {
+            onClick: () => (panelState.power === 'off' ? setShowPowerOnConfirm(true) : setShowPowerOffConfirm(true)),
+            // One touch on top of the card is too easy to cut a running print with.
+            disabled: panelPrintActive || !hasPermission('smart_plugs:control'),
+            pending: powerControlMutation.isPending,
+            hint: !hasPermission('smart_plugs:control')
+              ? t('printers.permission.noSmartPlugControl')
+              : panelPrintActive
+                ? t('printers.panel.locked')
+                : panelState.power === 'off' ? t('printers.confirm.powerOnTitle') : t('printers.confirm.powerOffTitle'),
+          } : undefined}
+          plate={{
+            onClick: () => setShowPlateConfirm(true),
+            disabled: !hasPermission('printers:clear_plate'),
+            pending: clearPlateMutation.isPending,
+            hint: hasPermission('printers:clear_plate') ? t('printers.plateStatus.markCleared') : t('printers.permission.noControl'),
+          }}
+        />
+      )}
       <CardContent className={`${cardSize >= 3 ? 'p-5' : ''} flex flex-1 flex-col`}>
         {/* Header */}
         <div className={getSpacing()}>
@@ -5008,8 +5046,8 @@ function PrinterCard({
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-2">
                     <h3 className={`font-semibold text-white ${getTitleSize()}`}>{printer.name}</h3>
-                    {/* Connection indicator dot for compact mode */}
-                    {viewMode === 'compact' && (() => {
+                    {/* Connection indicator dot for compact mode; the status keys say more */}
+                    {viewMode === 'compact' && !showStatusKeys && (() => {
                       const hmsErrors = status?.connected && status.hms_errors ? filterKnownHMSErrors(status.hms_errors) : [];
                       const hasSevere = hmsErrors.some(isSevereHMSError);
                       const hasWarning = hmsErrors.length > 0;
@@ -5082,7 +5120,7 @@ function PrinterCard({
                       );
                     })()}
                   </div>
-                  {viewMode === 'compact' && showClearPlateButton && (
+                  {viewMode === 'compact' && !showStatusKeys && showClearPlateButton && (
                     <button
                       type="button"
                       onClick={() => clearPlateMutation.mutate()}
@@ -8823,6 +8861,21 @@ function PrinterCard({
         </div>
       )}
 
+      {/* Plate confirmation from the panel: it can start the next print */}
+      {showPlateConfirm && (
+        <ConfirmModal
+          title={t('printers.plateStatus.markCleared')}
+          message={t('printers.panel.plateConfirm', { name: printer.name })}
+          confirmText={t('common.confirm')}
+          variant="default"
+          onConfirm={() => {
+            clearPlateMutation.mutate();
+            setShowPlateConfirm(false);
+          }}
+          onCancel={() => setShowPlateConfirm(false)}
+        />
+      )}
+
       {/* Power On Confirmation */}
       {showPowerOnConfirm && smartPlug && (
         <ConfirmModal
@@ -8863,6 +8916,8 @@ function PrinterCard({
           message={
             status?.state === 'RUNNING'
               ? t('printers.confirm.powerOffWarning', { name: printer.name })
+              : showStatusKeys && panelState.power === 'unseen'
+              ? t('printers.panel.unseenPowerOff', { name: printer.name })
               : t('printers.confirm.powerOffMessage', { name: printer.name })
           }
           confirmText={t('printers.confirm.powerOffButton')}
@@ -12399,6 +12454,7 @@ export function PrintersPage() {
         chamberTempPresets={effectiveChamberTempPresets}
         fanSpeedPresets={effectiveFanSpeedPresets}
         requirePlateClear={settings?.require_plate_clear === true}
+        showStatusKeys={settings?.printer_status_keys === true}
         pandaBreathState={getAssignedPandaBreathState(printer.id, settings?.panda_breath_printer_assignments, pandaBreathStatus)}
         obicoSettings={obicoSettings}
         allPrinterIds={allPrinterIds}

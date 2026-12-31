@@ -567,6 +567,19 @@ export default {
       notCleared: '플레이트 미비움',
       inUse: '플레이트 사용 중',
     },
+    // Keys on top of the card
+    panel: {
+      on: '켜짐',
+      unseen: '켜짐, 연결 안 됨',
+      off: '꺼짐',
+      plateFree: '비어 있음',
+      plateWaiting: '비우기 필요',
+      plateInUse: '사용 중',
+      cancelled: '취소됨',
+      locked: '출력 중입니다. 끄기 전에 출력을 중지하세요',
+      unseenPowerOff: 'Printbuddy가 "{{name}}"을(를) 볼 수 없습니다. 끄기 전에 출력 중이 아닌지 확인하세요.',
+      plateConfirm: '"{{name}}"의 플레이트가 비어 있나요? 대기열의 출력이 바로 시작될 수 있습니다.',
+    },
     // Queue info
     queue: {
       inQueue: '대기열에 {{count}}개',
@@ -2282,6 +2295,8 @@ export default {
       },
     },
     appearance: '모양',
+    printerStatusKeys: "프린터 카드의 상태 키",
+    printerStatusKeysDescription: "각 프린터 카드 위에 전원, 플레이트, 출력 키 세 개를 표시합니다. 전원은 지정된 스마트 플러그를 켜고 끄며, 플레이트는 비워진 것으로 표시합니다. 둘 다 먼저 확인을 요청합니다.",
     notifications: '알림',
     smartPlugs: '스마트 플러그',
     spoolman: 'Spoolman',

@@ -559,6 +559,12 @@ class AppSettings(BaseModel):
         description="Require per-printer plate-clear confirmation before starting queued prints on finished printers",
     )
 
+    # Power / plate / print keys on top of the printer cards (#130)
+    printer_status_keys: bool = Field(
+        default=False,
+        description="Show three status keys (power, plate, print) on top of every printer card",
+    )
+
     # Print farm monitor kiosk refresh interval
     print_farm_monitor_refresh_interval: int = Field(
         default=15,
@@ -948,6 +954,7 @@ class AppSettingsUpdate(BaseModel):
     finance_budget_reset_day: int | None = Field(default=None, ge=1, le=31)
     finance_budget_reset_timezone: str | None = None
     require_plate_clear: bool | None = None
+    printer_status_keys: bool | None = None
     print_farm_monitor_refresh_interval: int | None = Field(default=None, ge=5, le=300)
     queue_shortest_first: bool | None = None
     queue_max_concurrent_uploads: int | None = Field(default=None, ge=1, le=16)

@@ -107,6 +107,7 @@ function inferExternalCameraType(url: string): string {
 // own component file, call registerSettingsSearch at that file's module scope).
 registerSettingsSearch({ labelKey: 'settings.general', tab: 'general', keywords: 'language date time format printer model printers cards', anchor: 'card-general' });
 registerSettingsSearch({ labelKey: 'settings.appearance', tab: 'general', keywords: 'theme dark light mode colors', anchor: 'card-appearance' });
+registerSettingsSearch({ labelKey: 'settings.printerStatusKeys', tab: 'general', keywords: 'printer card status keys power plate print', anchor: 'card-appearance' });
 registerSettingsSearch({ labelKey: 'settings.archiveSettings', tab: 'general', keywords: 'archive auto save thumbnails captures', anchor: 'card-archive' });
 registerSettingsSearch({ labelKey: 'settings.camera', tab: 'camera', keywords: 'camera external video stream rtsp mjpeg usb snapshot rotation chamber light led lamp', anchor: 'card-camera' });
 registerSettingsSearch({ labelKey: 'settings.costTracking', tab: 'general', keywords: 'currency filament cost energy kwh price', anchor: 'card-cost' });
@@ -1447,6 +1448,7 @@ export function SettingsPage() {
       baseline.per_printer_mapping_expanded !== localSettings.per_printer_mapping_expanded ||
       baseline.date_format !== localSettings.date_format ||
       baseline.time_format !== localSettings.time_format ||
+      (baseline.printer_status_keys ?? false) !== (localSettings.printer_status_keys ?? false) ||
       baseline.default_printer_id !== localSettings.default_printer_id ||
       (baseline.pipeline_max_copies ?? 50) !== (localSettings.pipeline_max_copies ?? 50) ||
       (baseline.docker_compose_dir ?? '') !== (localSettings.docker_compose_dir ?? '') ||
@@ -1584,6 +1586,7 @@ export function SettingsPage() {
         per_printer_mapping_expanded: localSettings.per_printer_mapping_expanded,
         date_format: localSettings.date_format,
         time_format: localSettings.time_format,
+        printer_status_keys: localSettings.printer_status_keys,
         default_printer_id: localSettings.default_printer_id,
         pipeline_max_copies: localSettings.pipeline_max_copies ?? 50,
         docker_compose_dir: localSettings.docker_compose_dir ?? '',
@@ -2330,6 +2333,23 @@ export function SettingsPage() {
               <p className="text-xs text-bambu-gray">
                 {t('settings.themeToggleHint')}
               </p>
+
+              <div className="flex items-center justify-between border-t border-bambu-dark-tertiary pt-3">
+                <div className="flex-1 mr-4">
+                  <p className="text-sm text-white">{t('settings.printerStatusKeys')}</p>
+                  <p className="text-xs text-bambu-gray mt-1">{t('settings.printerStatusKeysDescription')}</p>
+                </div>
+                <label className="relative inline-flex items-center cursor-pointer">
+                  <input
+                    type="checkbox"
+                    aria-label={t('settings.printerStatusKeys')}
+                    checked={localSettings.printer_status_keys ?? false}
+                    onChange={(e) => updateSetting('printer_status_keys', e.target.checked)}
+                    className="sr-only peer"
+                  />
+                  <div className="w-11 h-6 bg-bambu-dark-tertiary peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-bambu-green"></div>
+                </label>
+              </div>
 
             </CardContent>
           </Card>

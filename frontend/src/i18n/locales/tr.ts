@@ -568,6 +568,19 @@ export default {
       notCleared: 'Plaka Temiz Değil',
       inUse: 'Plaka Kullanımda',
     },
+    // Keys on top of the card
+    panel: {
+      on: 'Açık',
+      unseen: 'Açık, bağlı değil',
+      off: 'Kapalı',
+      plateFree: 'Boş',
+      plateWaiting: 'Boşaltılacak',
+      plateInUse: 'Kullanımda',
+      cancelled: 'İptal edildi',
+      locked: 'Yazdırıyor: kapatmadan önce baskıyı durdurun',
+      unseenPowerOff: 'Printbuddy "{{name}}" yazıcısını görmüyor. Kapatmadan önce baskı yapmadığını kontrol edin.',
+      plateConfirm: '"{{name}}" tablası boş mu? Kuyruktaki bir baskı hemen başlayabilir.',
+    },
     // Queue info
     queue: {
       inQueue: 'Kuyrukta {{count}} baskı',
@@ -2289,6 +2302,8 @@ export default {
       },
     },
     appearance: 'Görünüm',
+    printerStatusKeys: "Yazıcı kartlarında durum tuşları",
+    printerStatusKeysDescription: "Her yazıcı kartının üstünde üç tuş gösterir: güç, tabla ve baskı. Güç, atanmış akıllı prizi açıp kapatır; tabla onu boş olarak işaretler. İkisi de önce onay ister.",
     notifications: 'Bildirimler',
     smartPlugs: 'Akıllı Prizler',
     spoolman: 'Spoolman',

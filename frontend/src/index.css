@@ -792,6 +792,19 @@ body {
   transition: background-color 0.2s ease, border-color 0.2s ease;
 }
 
+/* Printer card panel: a key that waits for someone blinks. */
+.printer-panel-blink {
+  animation: printer-panel-blink 1.4s ease-in-out infinite;
+}
+
+@keyframes printer-panel-blink {
+  50% { opacity: 0.3; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .printer-panel-blink { animation: none; }
+}
+
 /* Toast slide-in animation */
 @keyframes slide-in {
   from {

@@ -565,6 +565,19 @@ export default {
       notCleared: 'Piatto non libero',
       inUse: 'Piatto in uso',
     },
+    // Keys on top of the card
+    panel: {
+      on: 'Accesa',
+      unseen: 'Accesa, non collegata',
+      off: 'Spenta',
+      plateFree: 'Libero',
+      plateWaiting: 'Da pulire',
+      plateInUse: 'In uso',
+      cancelled: 'Annullata',
+      locked: 'Sta stampando: per spegnere, prima ferma la stampa',
+      unseenPowerOff: 'Printbuddy non vede "{{name}}". Prima di spegnere, controlla che non stia stampando.',
+      plateConfirm: 'Il piatto di "{{name}}" è vuoto? Se c\'è una stampa in coda, può partire subito.',
+    },
     // Queue info
     queue: {
       inQueue: '{{count}} stampa in coda',
@@ -2274,6 +2287,8 @@ export default {
       },
     },
     appearance: 'Aspetto',
+    printerStatusKeys: "Pulsanti di stato sulle schede delle stampanti",
+    printerStatusKeysDescription: "Mostra tre caselle in cima a ogni scheda: accensione, piatto e stampa. Accensione comanda la presa smart assegnata, piatto lo segna come libero; entrambe chiedono conferma.",
     notifications: 'Notifiche',
     smartPlugs: 'Prese smart',
     spoolman: 'Spoolman',
