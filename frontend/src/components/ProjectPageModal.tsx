@@ -14,6 +14,7 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import { api, withMediaToken } from '../api/client';
+import { proxyCdnUrlsInHtml } from '../utils/makerworldCdn';
 import { Button } from './Button';
 import { RichTextEditor } from './RichTextEditor';
 
@@ -94,9 +95,12 @@ export function ProjectPageModal({ archiveId, archiveName, onClose }: ProjectPag
     setEditData({});
   };
 
-  // Sanitize HTML content using DOMPurify
+  // MakerWorld 3MF descriptions are authored HTML with CDN <img> tags.
+  // Proxy those hosts first (CSP blocks hotlinking), then sanitize.
+  // Same pipeline as MakerworldPage — without the proxy step, Project Page
+  // shows empty image boxes for nearly every MakerWorld archive.
   const sanitizeHtml = (html: string) => {
-    return DOMPurify.sanitize(html, {
+    return DOMPurify.sanitize(proxyCdnUrlsInHtml(html), {
       ALLOWED_TAGS: ['p', 'br', 'b', 'strong', 'i', 'em', 'u', 'a', 'ul', 'ol', 'li', 'figure', 'img'],
       ALLOWED_ATTR: ['href', 'src', 'target', 'rel', 'style'],
       ADD_ATTR: ['target'],
