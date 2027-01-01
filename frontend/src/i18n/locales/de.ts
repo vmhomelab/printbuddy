@@ -1841,6 +1841,7 @@ export default {
       released: 'Druck in Warteschlange freigegeben',
       startFailed: 'Druck konnte nicht gestartet werden',
       reorderFailed: 'Warteschlange konnte nicht neu geordnet werden',
+      savedNotMoved: 'Gespeichert, aber der Druck konnte nicht an den Anfang der Warteschlange verschoben werden',
       historyCleared: '{{count}} Verlaufselement(e) gelöscht',
       clearHistoryFailed: 'Verlauf konnte nicht gelöscht werden',
       updateFailed: 'Elemente konnten nicht aktualisiert werden',

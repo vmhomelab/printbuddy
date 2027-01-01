@@ -1841,6 +1841,7 @@ export default {
       released: '打印已释放到队列',
       startFailed: '开始打印失败',
       reorderFailed: '重新排序队列失败',
+      savedNotMoved: '已保存，但无法将打印任务移到队列最前面',
       historyCleared: '已清除 {{count}} 条历史记录',
       clearHistoryFailed: '清除历史失败',
       updateFailed: '更新项目失败',

@@ -1841,6 +1841,7 @@ export default {
       released: 'Impressão liberada para a fila',
       startFailed: 'Falha ao iniciar impressão',
       reorderFailed: 'Falha ao reordenar fila',
+      savedNotMoved: 'Salvo, mas não foi possível mover a impressão para o início da fila',
       historyCleared: 'Limpar {{count}} item(s) do histórico',
       clearHistoryFailed: 'Falha ao limpar histórico',
       updateFailed: 'Falha ao atualizar itens',

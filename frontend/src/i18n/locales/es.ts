@@ -1841,6 +1841,7 @@ export default {
       released: 'Impresión liberada a la cola',
       startFailed: 'Error al iniciar la impresión',
       reorderFailed: 'Error al reordenar la cola',
+      savedNotMoved: 'Guardado, pero no se pudo mover la impresión al principio de la cola',
       historyCleared: 'Se borraron {{count}} elemento(s) del historial',
       clearHistoryFailed: 'Error al borrar el historial',
       updateFailed: 'Error al actualizar los elementos',
