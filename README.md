@@ -238,6 +238,12 @@ Each printer stores its provider plus provider metadata; provider-specific clien
 
 Bambu remains the default provider for backwards compatibility.
 
+### Choosing a Prusa CORE One model
+
+When adding or editing a Prusa printer, choose **CORE One** or **CORE One L** in the **Model** dropdown. Each model has its own thumbnail. Prusa Connect Local selects **CORE One L** automatically when the device reports `CoreOneL`.
+
+If you previously saved a CORE One L as **CORE One**, edit the printer, select **CORE One L**, and save. Existing printer records stay unchanged until you edit them.
+
 ---
 
 ## Home Assistant
