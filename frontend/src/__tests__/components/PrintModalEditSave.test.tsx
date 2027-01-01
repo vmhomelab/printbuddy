@@ -90,4 +90,89 @@ describe('PrintModal edit-queue-item save', () => {
     expect(mockShowToast.mock.calls[0][1]).toBe('error');
     expect(onClose).not.toHaveBeenCalled();
   });
+
+  /** ASAP and Queue differ only in the place in line, so ASAP has to move the item. */
+  describe('ASAP', () => {
+    type Row = { id: number; position: number };
+    const NOT_MOVED = 'Saved, but the print could not be moved to the front of the queue';
+    let line: Row[];
+    let reorders: Row[][];
+    /** Rows /reorder leaves out while still answering 200, as the backend does. */
+    let skipped: number[];
+
+    beforeEach(() => {
+      line = [{ id: 7, position: 2 }, { id: 9, position: 3 }, { id: 5, position: 1 }];
+      reorders = [];
+      skipped = [];
+      server.use(
+        http.patch('/api/v1/queue/:id', () => HttpResponse.json({ id: 9, status: 'pending' })),
+        http.get('/api/v1/queue/', () => HttpResponse.json(line.map((row) => ({ ...queueItem, ...row })))),
+        http.post('/api/v1/queue/reorder', async ({ request }) => {
+          const { items } = (await request.json()) as { items: Row[] };
+          reorders.push(items);
+          line = line.map((row) =>
+            skipped.includes(row.id) ? row : { ...row, position: items.find((i) => i.id === row.id)!.position });
+          return HttpResponse.json({ message: 'ok' });
+        }),
+      );
+    });
+
+    const save = async (pick?: 'ASAP') => {
+      const user = userEvent.setup();
+      const { onClose } = renderModal();
+      if (pick) await user.click(await screen.findByRole('button', { name: pick }));
+      await user.click(await screen.findByRole('button', { name: /save/i }));
+      await waitFor(() => expect(onClose).toHaveBeenCalled());
+    };
+
+    it('moves a queued item to the front and keeps the order of the others', async () => {
+      await save('ASAP');
+      expect(reorders).toEqual([[{ id: 9, position: 1 }, { id: 5, position: 2 }, { id: 7, position: 3 }]]);
+      expect(mockShowToast.mock.calls).toEqual([['Queue item updated']]);
+    });
+
+    it('does not reorder when Queue stays selected', async () => {
+      await save();
+      expect(reorders).toEqual([]);
+      expect(mockShowToast.mock.calls).toEqual([['Queue item updated']]);
+    });
+
+    it('does not reorder an item that is already first', async () => {
+      line = [{ id: 7, position: 6 }, { id: 9, position: 4 }];
+      await save('ASAP');
+      expect(reorders).toEqual([]);
+      expect(mockShowToast.mock.calls).toEqual([['Queue item updated']]);
+    });
+
+    it('reports an error when the reorder is refused', async () => {
+      server.use(http.post('/api/v1/queue/reorder', () => HttpResponse.json({ detail: 'no' }, { status: 403 })));
+      await save('ASAP');
+      expect(mockShowToast.mock.calls).toEqual([[NOT_MOVED, 'error']]);
+    });
+
+    it('reports an error when the reorder answers 200 but skipped the item', async () => {
+      skipped = [9];
+      await save('ASAP');
+      expect(reorders).toHaveLength(1);
+      expect(mockShowToast.mock.calls).toEqual([[NOT_MOVED, 'error']]);
+    });
+
+    it('reports an error when the item is no longer pending', async () => {
+      line = [{ id: 7, position: 2 }, { id: 5, position: 1 }];
+      await save('ASAP');
+      expect(reorders).toEqual([]);
+      expect(mockShowToast.mock.calls).toEqual([[NOT_MOVED, 'error']]);
+    });
+
+    it('does not move anything when the edit itself fails', async () => {
+      server.use(http.patch('/api/v1/queue/:id', () => HttpResponse.json({ detail: 'printing' }, { status: 409 })));
+      const user = userEvent.setup();
+      const { onClose } = renderModal();
+      await user.click(await screen.findByRole('button', { name: 'ASAP' }));
+      await user.click(screen.getByRole('button', { name: /save/i }));
+      await waitFor(() => expect(mockShowToast).toHaveBeenCalled());
+      expect(reorders).toEqual([]);
+      expect(onClose).not.toHaveBeenCalled();
+    });
+  });
 });
