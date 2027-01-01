@@ -7,6 +7,9 @@ The historical upstream changelog is preserved after that section for fork/upstr
 
 ### Unreleased
 
+#### Fixed
+- **Changing a queued print to ASAP moves it to the front (#131)** — in the edit dialog of a queue item, switching from **Queue** (or **Scheduled**) to **ASAP** saved without an error but left the item where it was, because ASAP is only a place in line and an edit never touched the order. Saving now moves the item to the front of the queue, as ASAP does for a new print. The order is only written when the item is not first already. If it could not be moved (no permission to reorder, or the item is being sent to the printer), the other changes are kept and an error says that the print stayed where it was.
+
 ### 0.2.5.7 - 2026-12-31
 
 #### Added

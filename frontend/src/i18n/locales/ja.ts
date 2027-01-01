@@ -1827,6 +1827,7 @@ export default {
       released: '印刷をキューにリリースしました',
       startFailed: '印刷の開始に失敗しました',
       reorderFailed: 'キューの並べ替えに失敗しました',
+      savedNotMoved: '保存しましたが、印刷をキューの先頭に移動できませんでした',
       historyCleared: '{{count}}件の履歴をクリアしました',
       clearHistoryFailed: '履歴のクリアに失敗しました',
       updateFailed: 'アイテムの更新に失敗しました',

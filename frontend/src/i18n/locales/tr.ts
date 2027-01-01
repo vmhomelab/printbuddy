@@ -1823,6 +1823,7 @@ export default {
       released: 'Baskı kuyruğa bırakıldı',
       startFailed: 'Baskı başlatılamadı',
       reorderFailed: 'Kuyruk yeniden sıralanamadı',
+      savedNotMoved: 'Kaydedildi, ancak baskı kuyruğun başına taşınamadı',
       historyCleared: '{{count}} geçmiş öğesi temizlendi',
       clearHistoryFailed: 'Geçmiş temizlenemedi',
       updateFailed: 'Öğeler güncellenemedi',
