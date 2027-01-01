@@ -7,6 +7,9 @@ The historical upstream changelog is preserved after that section for fork/upstr
 
 ### Unreleased
 
+#### Added
+- **Status keys on top of the printer cards (#130)** — new display setting **Settings → General → Appearance → Status keys on printer cards** (`printer_status_keys`, off by default). When on, every printer card starts with three keys that always sit in the same order, so a page of cards can be read at a glance: **power** (green on, red off; a press switches the assigned smart plug), **plate** (green clear, orange to clear, grey in use; a press marks it as cleared) and **print** (yellow printing, blinking yellow paused, green finished or available, red failed, blinking red when it stopped on a known error but can go on). Both presses ask first, and the power key does nothing during a print, heating or pause. The keys also work for a printer that is switched off. On small cards they replace the connection dot and the small plate button. With the setting off the cards are unchanged. A smart plug command that fails now shows an error instead of nothing.
+
 #### Fixed
 - **Changing a queued print to ASAP moves it to the front (#131)** — in the edit dialog of a queue item, switching from **Queue** (or **Scheduled**) to **ASAP** saved without an error but left the item where it was, because ASAP is only a place in line and an edit never touched the order. Saving now moves the item to the front of the queue, as ASAP does for a new print. The order is only written when the item is not first already. If it could not be moved (no permission to reorder, or the item is being sent to the printer), the other changes are kept and an error says that the print stayed where it was.
 

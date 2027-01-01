@@ -75,6 +75,17 @@ describe('SettingsPage fields that were never saved', () => {
     await waitFor(() => expect(saves.at(-1)).toMatchObject({ pipeline_max_copies: 200 }), { timeout: 3000 });
   });
 
+  it('saves the status keys on printer cards, which are off by default (#130)', async () => {
+    await open();
+
+    const toggle = await screen.findByRole('checkbox', { name: 'Status keys on printer cards' });
+    expect(toggle).not.toBeChecked();
+    fireEvent.click(toggle);
+
+    await waitFor(() => expect(saves.at(-1)).toMatchObject({ printer_status_keys: true }), { timeout: 3000 });
+    expect(toggle).toBeChecked();
+  });
+
   it('saves the Docker compose directory', async () => {
     const user = await open();
 

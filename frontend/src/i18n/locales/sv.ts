@@ -571,6 +571,19 @@ export default {
       notCleared: 'Platta ej tömd',
       inUse: 'Platta i användning',
     },
+    // Keys on top of the card
+    panel: {
+      on: 'På',
+      unseen: 'På, inte ansluten',
+      off: 'Av',
+      plateFree: 'Ledig',
+      plateWaiting: 'Ska tömmas',
+      plateInUse: 'Används',
+      cancelled: 'Avbruten',
+      locked: 'Skriver ut: stoppa utskriften innan du stänger av',
+      unseenPowerOff: 'Printbuddy ser inte "{{name}}". Kontrollera att den inte skriver ut innan du stänger av.',
+      plateConfirm: 'Är plattan på "{{name}}" tom? En utskrift i kön kan starta direkt.',
+    },
     // Queue info
     queue: {
       inQueue: '{{count}} utskrift i kö',
@@ -2296,6 +2309,8 @@ export default {
       },
     },
     appearance: 'Utseende',
+    printerStatusKeys: "Statusknappar på skrivarkorten",
+    printerStatusKeysDescription: "Visar tre knappar högst upp på varje skrivarkort: ström, platta och utskrift. Ström styr den tilldelade smarta kontakten, platta markerar den som ledig; båda frågar först.",
     notifications: 'Notiser',
     smartPlugs: 'Smarta kontakter',
     spoolman: 'Spoolman',

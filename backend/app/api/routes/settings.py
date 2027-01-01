@@ -398,6 +398,7 @@ _BOOL_SETTING_KEYS = frozenset(
         "ambient_drying_enabled",
         "print_drying_enabled",
         "require_plate_clear",
+        "printer_status_keys",
         "queue_shortest_first",
         # default_bed_levelling / default_flow_cali / default_nozzle_offset_cali
         # are tri-state strings (off/on/auto) — parsed via the raw-string else
@@ -925,6 +926,8 @@ _UI_PREFERENCE_FIELDS: tuple[str, ...] = (
     "bed_cooled_threshold",
     "panda_breath_printer_assignments",
     "print_farm_monitor_refresh_interval",
+    # Whether the printer cards show the power / plate / print keys (#130).
+    "printer_status_keys",
     # Temperature / fan-speed presets for the printer-card popovers. Numbers
     # only; no PII / credentials.
     "nozzle_temp_presets",

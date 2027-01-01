@@ -568,6 +568,19 @@ export default {
       notCleared: 'Placa não liberada',
       inUse: 'Placa em uso',
     },
+    // Keys on top of the card
+    panel: {
+      on: 'Ligada',
+      unseen: 'Ligada, sem conexão',
+      off: 'Desligada',
+      plateFree: 'Livre',
+      plateWaiting: 'A esvaziar',
+      plateInUse: 'Em uso',
+      cancelled: 'Cancelada',
+      locked: 'Imprimindo: pare a impressão antes de desligar',
+      unseenPowerOff: 'O Printbuddy não vê "{{name}}". Verifique se não está imprimindo antes de desligar.',
+      plateConfirm: 'A mesa de "{{name}}" está vazia? Uma impressão na fila pode começar na hora.',
+    },
     // Queue info
     queue: {
       inQueue: '{{count}} impressão na fila',
@@ -2278,6 +2291,8 @@ export default {
       },
     },
     appearance: 'Aparência',
+    printerStatusKeys: "Teclas de estado nos cartões das impressoras",
+    printerStatusKeysDescription: "Mostra três teclas no topo de cada cartão: energia, mesa e impressão. Energia aciona a tomada inteligente atribuída e mesa a marca como livre; ambas pedem confirmação.",
     notifications: 'Notificações',
     smartPlugs: 'Tomadas Inteligentes',
     spoolman: 'Spoolman',

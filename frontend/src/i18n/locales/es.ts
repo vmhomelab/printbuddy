@@ -568,6 +568,19 @@ export default {
       notCleared: 'Cama no despejada',
       inUse: 'Cama en uso',
     },
+    // Keys on top of the card
+    panel: {
+      on: 'Encendida',
+      unseen: 'Encendida, sin conexión',
+      off: 'Apagada',
+      plateFree: 'Libre',
+      plateWaiting: 'Por vaciar',
+      plateInUse: 'En uso',
+      cancelled: 'Cancelada',
+      locked: 'Imprimiendo: detén la impresión antes de apagar',
+      unseenPowerOff: 'Printbuddy no ve "{{name}}". Comprueba que no esté imprimiendo antes de apagarla.',
+      plateConfirm: '¿Está vacía la placa de "{{name}}"? Si hay una impresión en cola, puede empezar enseguida.',
+    },
     // Queue info
     queue: {
       inQueue: '{{count}} impresión en cola',
@@ -2281,6 +2294,8 @@ export default {
       },
     },
     appearance: 'Apariencia',
+    printerStatusKeys: "Teclas de estado en las tarjetas de impresora",
+    printerStatusKeysDescription: "Muestra tres teclas en la parte superior de cada tarjeta: encendido, placa e impresión. Encendido acciona el enchufe inteligente asignado y placa la marca como libre; ambas piden confirmación.",
     notifications: 'Notificaciones',
     smartPlugs: 'Enchufes inteligentes',
     spoolman: 'Spoolman',

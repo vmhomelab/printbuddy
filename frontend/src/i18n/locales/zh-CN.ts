@@ -568,6 +568,19 @@ export default {
       notCleared: '打印板未清理',
       inUse: '打印板使用中',
     },
+    // Keys on top of the card
+    panel: {
+      on: '已开机',
+      unseen: '已开机，未连接',
+      off: '已关机',
+      plateFree: '空闲',
+      plateWaiting: '待清理',
+      plateInUse: '使用中',
+      cancelled: '已取消',
+      locked: '正在打印：关机前请先停止打印',
+      unseenPowerOff: 'Printbuddy 看不到“{{name}}”。关机前请确认它没有在打印。',
+      plateConfirm: '“{{name}}”的打印板是空的吗？队列中的打印可能会立即开始。',
+    },
     // Queue info
     queue: {
       inQueue: '队列中有 {{count}} 个打印任务',
@@ -2278,6 +2291,8 @@ export default {
       },
     },
     appearance: '外观',
+    printerStatusKeys: "打印机卡片上的状态按键",
+    printerStatusKeysDescription: "在每张打印机卡片顶部显示三个按键：电源、打印板和打印。电源控制已分配的智能插座，打印板将其标记为已清空；两者都会先请求确认。",
     notifications: '通知',
     smartPlugs: '智能插座',
     spoolman: 'Spoolman',

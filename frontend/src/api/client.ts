@@ -1963,6 +1963,8 @@ export interface AppSettings {
   finance_budget_reset_timezone: string;
   // Plate-clear confirmation
   require_plate_clear: boolean;
+  // Power / plate / print keys on top of the printer cards (#130)
+  printer_status_keys?: boolean;
   // Print farm monitor kiosk refresh interval, seconds
   print_farm_monitor_refresh_interval: number;
   // Shortest job first scheduling
@@ -7583,6 +7585,7 @@ export const api = {
   getUiPreferences: () =>
     request<{
       require_plate_clear?: boolean;
+      printer_status_keys?: boolean;
       check_printer_firmware?: boolean;
       camera_view_mode?: CameraViewMode;
       time_format?: 'system' | '12h' | '24h';

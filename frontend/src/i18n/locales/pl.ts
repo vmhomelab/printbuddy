@@ -573,6 +573,19 @@ export default {
       notCleared: 'Płyta niewyczyszczona',
       inUse: 'Płyta w użyciu',
     },
+    // Keys on top of the card
+    panel: {
+      on: 'Włączona',
+      unseen: 'Włączona, brak połączenia',
+      off: 'Wyłączona',
+      plateFree: 'Wolna',
+      plateWaiting: 'Do opróżnienia',
+      plateInUse: 'W użyciu',
+      cancelled: 'Anulowany',
+      locked: 'Trwa drukowanie: zatrzymaj wydruk przed wyłączeniem',
+      unseenPowerOff: 'Printbuddy nie widzi "{{name}}". Przed wyłączeniem sprawdź, czy nie drukuje.',
+      plateConfirm: 'Czy płyta "{{name}}" jest pusta? Wydruk z kolejki może ruszyć od razu.',
+    },
     // Queue info
     queue: {
       inQueue: '{{count}} wydruk w kolejce',
@@ -2299,6 +2312,8 @@ export default {
       },
     },
     appearance: 'Wygląd',
+    printerStatusKeys: "Przyciski stanu na kartach drukarek",
+    printerStatusKeysDescription: "Pokazuje trzy przyciski u góry każdej karty: zasilanie, płyta i wydruk. Zasilanie przełącza przypisane inteligentne gniazdko, płyta oznacza ją jako wolną; oba najpierw proszą o potwierdzenie.",
     notifications: 'Powiadomienia',
     smartPlugs: 'Inteligentne gniazdka',
     spoolman: 'Spoolman',
