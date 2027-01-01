@@ -1748,7 +1748,6 @@ export default {
     // Badges
     badges: {
       awaitingReview: 'İnceleme bekliyor',
-      staged: 'Hazırlandı',
       requiresPrevious: 'Önceki başarı gerekli',
       autoPowerOff: 'Otomatik kapanma',
       gcodeInjection: 'G-kod',
@@ -1760,11 +1759,17 @@ export default {
       title: 'Zamanlanmış baskı yok',
       description: 'Bağlam menüsündeki "Zamanla" seçeneğini kullanarak Arşivler sayfasından bir baskı zamanlayın veya başlamak için dosyaları sürükleyip bırakın.',
     },
+    // When a queued print starts
+    start: {
+      scheduled: 'Planlandı',
+      late: 'Gecikti',
+      manual: 'Elle başlatma',
+      pressPlay: '▶ basın',
+      whenFree: 'boşalınca',
+    },
     // Time
     time: {
       etaIfStartedNow: 'Bu iş şimdi başlatılırsa tamamlanma saati',
-      whenFree: 'Bir yazıcı boşaldığında',
-      overdue: 'Gecikmiş',
       now: 'Şimdi',
       lessThanMinute: 'Bir dakikadan az',
       inMinutes: '{{count}} dk içinde',

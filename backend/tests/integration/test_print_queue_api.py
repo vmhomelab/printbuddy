@@ -939,6 +939,19 @@ class TestPrintQueueAPI:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
+    async def test_list_says_which_pending_item_is_being_sent(self, async_client: AsyncClient, queue_item_factory):
+        """#131: the queue page puts a claimed row first in line, so the list has to say which one it is."""
+        from datetime import datetime, timezone
+
+        claimed = await queue_item_factory(dispatching_at=datetime.now(timezone.utc))
+        waiting = await queue_item_factory()
+
+        response = await async_client.get("/api/v1/queue/", params={"status": "pending"})
+        assert response.status_code == 200
+        assert {i["id"]: i["dispatching"] for i in response.json()} == {claimed.id: True, waiting.id: False}
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
     async def test_bulk_update_skips_dispatching_item(
         self, async_client: AsyncClient, queue_item_factory, printer_factory, db_session
     ):

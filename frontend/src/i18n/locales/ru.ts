@@ -1677,7 +1677,6 @@ export default {
     },
     badges: {
       awaitingReview: "Ожидает проверки",
-      staged: "Подготовлено",
       requiresPrevious: "Требуется успешное предыдущее задание",
       autoPowerOff: "Автоотключение питания",
       gcodeInjection: "G-code",
@@ -1688,10 +1687,16 @@ export default {
       title: "Нет запланированных заданий",
       description: "Запланируйте печать на странице архива через пункт «Запланировать» в контекстном меню либо перетащите сюда файлы.",
     },
+    // When a queued print starts
+    start: {
+      scheduled: 'По расписанию',
+      late: 'Опаздывает',
+      manual: 'Ручной запуск',
+      pressPlay: 'нажмите ▶',
+      whenFree: 'когда свободен',
+    },
     time: {
       etaIfStartedNow: "Время завершения, если запустить это задание сейчас",
-      whenFree: "Когда принтер освободится",
-      overdue: "Просрочено",
       now: "Сейчас",
       lessThanMinute: "Меньше чем через минуту",
       inMinutes: "Через {{count}} мин",

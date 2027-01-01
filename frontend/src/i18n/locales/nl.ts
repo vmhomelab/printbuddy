@@ -1751,7 +1751,6 @@ export default {
     // Badges
     badges: {
       awaitingReview: 'Wacht op beoordeling',
-      staged: 'Gereed voor handmatige start',
       requiresPrevious: 'Vereist dat vorige taak slaagt',
       autoPowerOff: 'Automatisch uitschakelen',
       gcodeInjection: 'G-code',
@@ -1763,11 +1762,17 @@ export default {
       title: 'Geen afdrukken gepland',
       description: 'Plan een afdruk vanaf de pagina Archieven met de optie "Plannen" in het contextmenu, of sleep bestanden hierheen om te beginnen.',
     },
+    // When a queued print starts
+    start: {
+      scheduled: 'Gepland',
+      late: 'Te laat',
+      manual: 'Handmatige start',
+      pressPlay: 'druk op ▶',
+      whenFree: 'zodra vrij',
+    },
     // Time
     time: {
       etaIfStartedNow: 'Voltooiingstijd als deze taak nu zou starten',
-      whenFree: 'Zodra een printer vrij is',
-      overdue: 'Te laat',
       now: 'Nu',
       lessThanMinute: 'Binnen een minuut',
       inMinutes: 'Over {{count}} min',

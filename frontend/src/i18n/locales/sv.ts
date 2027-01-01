@@ -1751,7 +1751,6 @@ export default {
     // Badges
     badges: {
       awaitingReview: 'Väntar på granskning',
-      staged: 'Förberedd',
       requiresPrevious: 'Kräver tidigare framgång',
       autoPowerOff: 'Auto-avstängning',
       gcodeInjection: 'G-kod',
@@ -1763,11 +1762,17 @@ export default {
       title: 'Inga utskrifter schemalagda',
       description: 'Schemalägg en utskrift från Arkiv-sidan med hjälp av "Schemalägg"-alternativet i kontextmenyn, eller dra och släpp filer för att komma igång.',
     },
+    // When a queued print starts
+    start: {
+      scheduled: 'Schemalagd',
+      late: 'Försenad',
+      manual: 'Manuell start',
+      pressPlay: 'tryck på ▶',
+      whenFree: 'när den är ledig',
+    },
     // Time
     time: {
       etaIfStartedNow: 'Färdigställningstid om detta jobb startar nu',
-      whenFree: 'När en skrivare är ledig',
-      overdue: 'Försenad',
       now: 'Nu',
       lessThanMinute: 'Om mindre än en minut',
       inMinutes: 'Om {{count}} min',

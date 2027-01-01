@@ -1753,7 +1753,6 @@ export default {
     // Badges
     badges: {
       awaitingReview: 'Czeka na przegląd',
-      staged: 'Przygotowane',
       requiresPrevious: 'Wymaga powodzenia poprzedniego',
       autoPowerOff: 'Automatyczne wyłączenie',
       gcodeInjection: 'G-code',
@@ -1765,11 +1764,17 @@ export default {
       title: 'Brak zaplanowanych wydruków',
       description: 'Zaplanuj wydruk ze strony Archiwa za pomocą opcji "Zaplanuj" w menu kontekstowym albo przeciągnij i upuść pliki, aby rozpocząć.',
     },
+    // When a queued print starts
+    start: {
+      scheduled: 'Zaplanowany',
+      late: 'Spóźniony',
+      manual: 'Ręczny start',
+      pressPlay: 'naciśnij ▶',
+      whenFree: 'gdy wolna',
+    },
     // Time
     time: {
       etaIfStartedNow: 'Czas ukończenia, gdyby to zadanie zaczęło się teraz',
-      whenFree: 'Gdy drukarka będzie wolna',
-      overdue: 'Po terminie',
       now: 'Teraz',
       lessThanMinute: 'Za mniej niż minutę',
       inMinutes: 'Za {{count}} min',

@@ -1736,7 +1736,6 @@ export default {
     // Badges
     badges: {
       awaitingReview: '等待審核',
-      staged: '已暫存',
       requiresPrevious: '需要前一個成功',
       autoPowerOff: '自動關機',
       gcodeInjection: 'G-code',
@@ -1748,11 +1747,17 @@ export default {
       title: '沒有排程的列印',
       description: '從歸檔頁面使用右鍵選單中的"排程"選項來排程列印，或拖放檔案開始。',
     },
+    // When a queued print starts
+    start: {
+      scheduled: '已排程',
+      late: '已延遲',
+      manual: '手動啟動',
+      pressPlay: '按 ▶',
+      whenFree: '空閒時開始',
+    },
     // Time
     time: {
       etaIfStartedNow: '若此工作現在開始的預計完成時間',
-      whenFree: '有空閒印表機時',
-      overdue: '已逾期',
       now: '現在',
       lessThanMinute: '不到一分鐘',
       inMinutes: '{{count}} 分鐘後',

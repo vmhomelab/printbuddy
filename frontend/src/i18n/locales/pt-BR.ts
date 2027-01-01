@@ -1736,7 +1736,6 @@ export default {
     // Badges
     badges: {
       awaitingReview: 'Aguardando revisão',
-      staged: 'Preparado (início manual)',
       requiresPrevious: 'Requer sucesso anterior',
       autoPowerOff: 'Desligamento automático',
       gcodeInjection: 'G-code',
@@ -1748,11 +1747,17 @@ export default {
       title: 'Nenhuma impressão agendada',
       description: 'Agende uma impressão a partir da página de Arquivos usando a opção "Agendar" no menu de contexto, ou arraste e solte arquivos para começar.',
     },
+    // When a queued print starts
+    start: {
+      scheduled: 'Agendada',
+      late: 'Atrasada',
+      manual: 'Início manual',
+      pressPlay: 'aperte ▶',
+      whenFree: 'quando livre',
+    },
     // Time
     time: {
       etaIfStartedNow: 'Horário de conclusão se este trabalho começasse agora',
-      whenFree: 'Quando uma impressora estiver livre',
-      overdue: 'Atrasado',
       now: 'Agora',
       lessThanMinute: 'Em menos de um minuto',
       inMinutes: 'Em {{count}} min',

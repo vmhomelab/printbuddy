@@ -1736,7 +1736,6 @@ export default {
     // Badges
     badges: {
       awaitingReview: 'Wartet auf Freigabe',
-      staged: 'Bereitgestellt',
       requiresPrevious: 'Erfordert vorherigen Erfolg',
       autoPowerOff: 'Automatisch ausschalten',
       gcodeInjection: 'G-Code',
@@ -1748,11 +1747,17 @@ export default {
       title: 'Keine Drucke geplant',
       description: 'Planen Sie einen Druck von der Archivseite über die Option "Planen" im Kontextmenü oder ziehen Sie Dateien hierher.',
     },
+    // When a queued print starts
+    start: {
+      scheduled: 'Geplant',
+      late: 'Verspätet',
+      manual: 'Manueller Start',
+      pressPlay: '▶ drücken',
+      whenFree: 'sobald frei',
+    },
     // Time
     time: {
       etaIfStartedNow: 'Fertigstellungszeit, wenn dieser Auftrag jetzt starten würde',
-      whenFree: 'Sobald ein Drucker frei ist',
-      overdue: 'Überfällig',
       now: 'Jetzt',
       lessThanMinute: 'In weniger als einer Minute',
       inMinutes: 'In {{count}} Min',

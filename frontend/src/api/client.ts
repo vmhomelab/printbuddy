@@ -3470,6 +3470,8 @@ export interface PrintQueueItem {
   plan_item_id?: number | null;
   // Shortest-job-first scheduling
   been_jumped?: boolean;
+  /** Still pending, but the scheduler has picked it and is sending it (#131). */
+  dispatching?: boolean;
   // Auto-print G-code injection
   gcode_injection?: boolean;
   cleanup_library_after_dispatch?: boolean;
