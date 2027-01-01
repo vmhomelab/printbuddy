@@ -10,6 +10,17 @@
 import { describe, it, expect } from 'vitest';
 import { getPrinterDisplayImage, getPrinterImage, isGcodeCompatible, filterCompatibleQueueItems } from '../../utils/printer';
 import type { PrintQueueItem } from '../../api/client';
+import { mapPrusaConnectLocalModel } from '../../utils/prusaConnectLocal';
+
+describe('Prusa CORE One models', () => {
+  it('keeps the standard and L models distinct during discovery and print dispatch', () => {
+    const standard = mapPrusaConnectLocalModel('CoreOne', 'Prusa');
+    const large = mapPrusaConnectLocalModel('CoreOneL', 'Prusa');
+    expect(standard).toBe('Prusa CORE One');
+    expect(large).toBe('Prusa CORE One L');
+    expect(isGcodeCompatible(large, standard)).toBe(false);
+  });
+});
 
 describe('getPrinterImage', () => {
   it('prefers a printer custom image over the model artwork', () => {
@@ -124,6 +135,7 @@ describe('getPrinterImage', () => {
         ['Creality K2 Plus', 'creality-k2-plus.png'],
         ['Snapmaker U1', 'snapmaker-u1.png'],
         ['Prusa CORE One', 'prusa-core-one.png'],
+        ['Prusa CORE One L', 'prusa-core-one-l.png'],
         ['Prusa MK4S', 'prusa-mk4s.png'],
         ['Prusa MK4', 'prusa-mk4.png'],
         ['Prusa MK3.9S', 'prusa-mk3.9S.png'],

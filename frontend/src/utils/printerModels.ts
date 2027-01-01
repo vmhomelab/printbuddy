@@ -101,6 +101,7 @@ export const PRINTER_MODEL_GROUPS: PrinterModelOptionGroup[] = [
     label: 'Prusa',
     options: [
       { value: 'Prusa CORE One', label: 'CORE One' },
+      { value: 'Prusa CORE One L', label: 'CORE One L' },
       { value: 'Prusa MK4S', label: 'MK4S' },
       { value: 'Prusa MK4', label: 'MK4' },
       { value: 'Prusa MK3.9S', label: 'MK3.9S' },

@@ -1424,6 +1424,7 @@ describe('PrintersPage', () => {
       expect(screen.getByLabelText(/prusa connection/i)).toBeInTheDocument();
       expect(groupLabels).toEqual(['Prusa', 'Generic']);
       expect(optionValues).toContain('Prusa CORE One');
+      expect(optionValues).toContain('Prusa CORE One L');
       expect(optionValues).toContain('Prusa MK4');
       expect(optionValues).toContain('Prusa MK4S');
       expect(optionValues).not.toContain('P1S');

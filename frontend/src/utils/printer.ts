@@ -40,6 +40,7 @@ const MODEL_IMAGE_ALIASES: Array<[RegExp, string]> = [
   [/^crealityk1$/, 'creality-k1'],
   [/^(?:snapmakeru1|u1)$/, 'snapmaker-u1'],
   [/^prusacoreone$/, 'prusa-core-one'],
+  [/^prusacoreonel$/, 'prusa-core-one-l'],
   [/^prusamk4s$/, 'prusa-mk4s'],
   [/^prusamk4$/, 'prusa-mk4'],
   [/^prusamk39s$/, 'prusa-mk3.9S'],
