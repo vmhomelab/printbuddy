@@ -7,7 +7,10 @@ The historical upstream changelog is preserved after that section for fork/upstr
 
 ### Unreleased
 
-#### Added
+#### Fixed
+- **Changing a queued print to ASAP moves it to the front (#131)** — in the edit dialog of a queue item, switching from **Queue** (or **Scheduled**) to **ASAP** saved without an error but left the item where it was, because ASAP is only a place in line and an edit never touched the order. Saving now moves the item to the front of the queue, as ASAP does for a new print. The order is only written when the item is not first already. If it could not be moved (no permission to reorder, or the item is being sent to the printer), the other changes are kept and an error says that the print stayed where it was.
+
+#### Changed
 - **Queue: see when each print starts (#131)** — every pending item on the **Print Queue** page now has a label with the names of the print dialog: **ASAP** (next in line), **Queue #n** (its place in line), **Scheduled** with day and time, **Late** when that time has passed and it still waits, **Manual start** when it waits for ▶, and **Unassigned** when it has neither a printer nor a model. A collapsed batch shows the copy that goes first. The label is worked out from the queue itself and follows the scheduler: shortest job first, one line for the jobs of a printer and of its model, and no place in line for manual or not yet due prints. It replaces the "When a printer is free", "Overdue" and "Staged" texts in the row. Queue items report `dispatching` in the API while they are being sent to the printer.
 
 ### 0.2.5.7 - 2026-12-31

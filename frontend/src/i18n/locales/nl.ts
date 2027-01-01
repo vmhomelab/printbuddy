@@ -1831,6 +1831,7 @@ export default {
       released: 'Afdruk vrijgegeven aan wachtrij',
       startFailed: 'Afdruk starten mislukt',
       reorderFailed: 'Wachtrij herschikken mislukt',
+      savedNotMoved: 'Opgeslagen, maar de afdruk kon niet vooraan in de wachtrij worden gezet',
       historyCleared: '{{count}} geschiedenisitem(s) gewist',
       clearHistoryFailed: 'Geschiedenis wissen mislukt',
       updateFailed: 'Items bijwerken mislukt',

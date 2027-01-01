@@ -1833,6 +1833,7 @@ export default {
       released: 'Wydruk zwolniony do kolejki',
       startFailed: 'Nie udało się rozpocząć wydruku',
       reorderFailed: 'Nie udało się zmienić kolejności kolejki',
+      savedNotMoved: 'Zapisano, ale nie udało się przenieść wydruku na początek kolejki',
       historyCleared: 'Wyczyszczone elementy historii: {{count}}',
       clearHistoryFailed: 'Nie udało się wyczyścić historii',
       updateFailed: 'Nie udało się zaktualizować elementów',

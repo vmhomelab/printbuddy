@@ -1830,6 +1830,7 @@ export default {
       released: "Друк відправлено в чергу",
       startFailed: "Не вдалося почати друк",
       reorderFailed: "Не вдалося змінити порядок черги",
+      savedNotMoved: "Збережено, але не вдалося перемістити друк на початок черги",
       historyCleared: "Очищено елементів історії: {{count}}",
       clearHistoryFailed: "Не вдалося очистити історію",
       updateFailed: "Не вдалося оновити елементи",

@@ -1833,6 +1833,7 @@ export default {
       released: 'Libéré dans la file',
       startFailed: 'Échec démarrage',
       reorderFailed: 'Échec réorganisation',
+      savedNotMoved: 'Enregistré, mais l’impression n’a pas pu être placée en tête de la file d’attente',
       historyCleared: '{{count}} éléments effacés',
       clearHistoryFailed: 'Échec effacement',
       updateFailed: 'Échec mise à jour',
