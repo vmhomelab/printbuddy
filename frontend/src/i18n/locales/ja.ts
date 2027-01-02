@@ -442,6 +442,9 @@ export default {
     // Files
     files: 'ファイル',
     browseFiles: 'プリンターのファイルを参照',
+    openWebUi: 'プリンターのWebインターフェースを開く',
+    remoteWebUiLabel: 'リモート用Webインターフェースのリンク',
+    remoteWebUiHelp: '自宅ネットワークの外からアクセスするためのプリンターのWebインターフェースのアドレス。Printbuddyにローカルネットワーク経由でアクセスしていない場合、ローカルアドレスの代わりにこれが開きます。',
     // Smart plug
     autoOffAfterPrint: '印刷後に自動電源オフ',
     autoOffExecuted: '自動オフが実行されました - リセットするにはプリンターの電源を入れてください',
@@ -464,6 +467,7 @@ export default {
     state: '状態',
     wifiSignalLabel: 'WiFi信号',
     developerMode: '開発者モード',
+    monitorOnlyNote: '監視のみ：Printbuddy は状態を読み取りますが、このプリンターにコマンドは送信しません。',
     enabled: '有効',
     disabled: '無効',
     addedOn: '追加日',
@@ -563,6 +567,19 @@ export default {
       notCleared: 'プレート未クリア',
       inUse: 'プレート使用中',
     },
+    // Keys on top of the card
+    panel: {
+      on: '電源オン',
+      unseen: '電源オン、未接続',
+      off: '電源オフ',
+      plateFree: '空き',
+      plateWaiting: '要片付け',
+      plateInUse: '使用中',
+      cancelled: 'キャンセル済み',
+      locked: '印刷中です。電源を切る前に印刷を停止してください',
+      unseenPowerOff: 'Printbuddy は「{{name}}」を認識できません。電源を切る前に印刷中でないことを確認してください。',
+      plateConfirm: '「{{name}}」のプレートは空ですか？キューに印刷があれば、すぐに始まることがあります。',
+    },
     // Queue info
     queue: {
       inQueue: 'キュー内 {{count}} 件',
@@ -627,6 +644,8 @@ export default {
       autoArchiveLabel: '完了した印刷を自動アーカイブ',
       wearCostLabel: '印刷1時間あたりの摩耗コスト（{{currency}}）',
       wearCostHelp: 'このプリンターで1時間印刷したときの摩耗と部品のコストです。今後のすべての印刷のコストに加算されます。過去の印刷は変更されません。空欄にすると無効になります。',
+      monitorOnlyLabel: '監視のみ（クラウドモード、開発者モードなし）',
+      monitorOnlyHelp: 'Printbuddy はこのプリンターの状態を読み取るだけで、コマンドの送信やファイルの削除は行いません。印刷、プリンター操作、K プロファイルの読み取り、印刷後のプレート復帰動作はオフになります。Bambu Handy のためにクラウドモードのままにしているプリンター向けです。',
       fromPrinterSettings: 'プリンターの設定から取得',
       modelOptional: 'モデル（任意）',
       saveChanges: '変更を保存',
@@ -1716,7 +1735,6 @@ export default {
     // Badges
     badges: {
       awaitingReview: 'レビュー待ち',
-      staged: 'ステージ済み',
       requiresPrevious: '前の成功が必要',
       autoPowerOff: '自動電源オフ',
       gcodeInjection: 'G-code',
@@ -1728,11 +1746,17 @@ export default {
       title: 'スケジュールされた印刷はありません',
       description: 'アーカイブページのコンテキストメニューから「スケジュール」オプションを使用するか、ファイルをドラッグ＆ドロップして始めましょう。',
     },
+    // When a queued print starts
+    start: {
+      scheduled: '予約済み',
+      late: '遅れています',
+      manual: '手動開始',
+      pressPlay: '▶ を押す',
+      whenFree: '空き次第',
+    },
     // Time
     time: {
       etaIfStartedNow: 'このジョブを今開始した場合の完了予定時刻',
-      whenFree: 'プリンターが空き次第',
-      overdue: '期限超過',
       now: '今すぐ',
       lessThanMinute: '1分以内',
       inMinutes: '{{count}}分後',
@@ -1821,6 +1845,7 @@ export default {
       released: '印刷をキューにリリースしました',
       startFailed: '印刷の開始に失敗しました',
       reorderFailed: 'キューの並べ替えに失敗しました',
+      savedNotMoved: '保存しましたが、印刷をキューの先頭に移動できませんでした',
       historyCleared: '{{count}}件の履歴をクリアしました',
       clearHistoryFailed: '履歴のクリアに失敗しました',
       updateFailed: 'アイテムの更新に失敗しました',
@@ -2271,6 +2296,8 @@ export default {
       },
     },
     appearance: '外観',
+    printerStatusKeys: "プリンターカードの状態キー",
+    printerStatusKeysDescription: "各プリンターカードの上部に電源、プレート、印刷の3つのキーを表示します。電源は割り当てたスマートプラグを切り替え、プレートは空きとして記録します。どちらも先に確認します。",
     notifications: '通知',
     smartPlugs: 'スマートプラグ',
     spoolman: 'Spoolman',
@@ -6141,6 +6168,19 @@ export default {
     restoring: '復元中...',
 
     // Scheduled local backups (#884)
+    gdrive: {
+      title: "Google ドライブ",
+      description: "すべてのバックアップをご自身の Google ドライブにアップロードします。バックアップは「Printbuddy Backups」フォルダに保存され、保持数もそこに適用されます。",
+      setup: "Google Cloud Console で OAuth クライアントを作成し（Google Drive API を有効化）、アプリを「本番」にして（「テスト」ではトークンが 7 日で失効します）、スコープ https://www.googleapis.com/auth/drive.file のリフレッシュトークンを作成してください。",
+      warning: "バックアップにはすべてのパスワードハッシュと認証情報が含まれます。ドライブ上のコピーは Printbuddy では暗号化されません。",
+      clientId: "クライアント ID",
+      clientSecret: "クライアントシークレット",
+      refreshToken: "リフレッシュトークン",
+      secretSet: "保存済み — 変更しない場合は空欄",
+      save: "保存",
+      test: "接続をテスト",
+      testing: "テスト中…",
+    },
     scheduledBackup: 'スケジュールされたバックアップ',
     scheduledBackupDescription: 'スケジュールに基づいてバックアップスナップショットを自動作成。出力ディレクトリはNASや外部ストレージにマウント可能。',
     frequency: '頻度',

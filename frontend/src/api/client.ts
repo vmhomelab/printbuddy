@@ -464,9 +464,11 @@ export interface Printer {
   external_camera_type: string | null;  // "mjpeg", "rtsp", "snapshot"
   external_camera_enabled: boolean;
   external_camera_snapshot_url: string | null;  // optional single-frame override (#1177)
+  remote_web_ui_url: string | null;  // web interface link used when Printbuddy is opened from outside the LAN
   external_camera_use_wallclock_timestamps: boolean;
   camera_rotation: number;  // 0, 90, 180, 270 degrees
   camera_light_auto: boolean;  // picked for the chamber light when camera_light_mode is 'selected' (#1655)
+  bambu_monitor_only?: boolean;  // Bambu only: read status, never write (#88)
   plate_detection_enabled: boolean;  // Check plate before print
   plate_detection_roi?: PlateDetectionROI;  // ROI for plate detection
   wear_cost_per_hour: number | null;  // Wear cost per printing hour (#694)
@@ -838,9 +840,11 @@ export interface PrinterCreate {
   external_camera_type?: string | null;
   external_camera_enabled?: boolean;
   external_camera_snapshot_url?: string | null;
+  remote_web_ui_url?: string | null;
   external_camera_use_wallclock_timestamps?: boolean;
   camera_rotation?: number;
   camera_light_auto?: boolean;
+  bambu_monitor_only?: boolean;  // #88
   plate_detection_enabled?: boolean;
   plate_detection_roi?: PlateDetectionROI;
   wear_cost_per_hour?: number | null;
@@ -1836,6 +1840,11 @@ export interface AppSettings {
   local_backup_time: string;
   local_backup_retention: number;
   local_backup_path: string;
+  // Google Drive upload; the two secrets read back as '********' when set
+  gdrive_backup_enabled: boolean;
+  gdrive_client_id: string;
+  gdrive_client_secret: string;
+  gdrive_refresh_token: string;
   // Print modal settings
   per_printer_mapping_expanded: boolean;  // Whether custom mapping is expanded by default in print modal
   // Date/time format settings
@@ -1954,6 +1963,8 @@ export interface AppSettings {
   finance_budget_reset_timezone: string;
   // Plate-clear confirmation
   require_plate_clear: boolean;
+  // Power / plate / print keys on top of the printer cards (#130)
+  printer_status_keys?: boolean;
   // Print farm monitor kiosk refresh interval, seconds
   print_farm_monitor_refresh_interval: number;
   // Shortest job first scheduling
@@ -3459,6 +3470,8 @@ export interface PrintQueueItem {
   plan_item_id?: number | null;
   // Shortest-job-first scheduling
   been_jumped?: boolean;
+  /** Still pending, but the scheduler has picked it and is sending it (#131). */
+  dispatching?: boolean;
   // Auto-print G-code injection
   gcode_injection?: boolean;
   cleanup_library_after_dispatch?: boolean;
@@ -7574,6 +7587,7 @@ export const api = {
   getUiPreferences: () =>
     request<{
       require_plate_clear?: boolean;
+      printer_status_keys?: boolean;
       check_printer_firmware?: boolean;
       camera_view_mode?: CameraViewMode;
       time_format?: 'system' | '12h' | '24h';
@@ -8985,6 +8999,7 @@ export const api = {
     ip_address: string;
     serial_number?: string;
     access_code?: string;
+    bambu_monitor_only?: boolean;
   }) =>
     request<PrinterDiagnosticResult>('/printers/diagnostic', {
       method: 'POST',
@@ -9700,6 +9715,9 @@ export const api = {
 
   triggerLocalBackup: () =>
     request<{ success: boolean; message: string; filename?: string }>('/local-backup/run', { method: 'POST' }),
+
+  testGoogleDriveBackup: () =>
+    request<{ success: boolean; message: string }>('/local-backup/gdrive/test', { method: 'POST' }),
 
   checkLocalBackupPath: () =>
     request<LocalBackupPathCheck>('/local-backup/path-check'),

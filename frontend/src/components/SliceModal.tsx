@@ -1036,9 +1036,6 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
-      onClick={() => {
-        if (!isEnqueuing) onClose();
-      }}
     >
       <div
         className="w-full max-w-xl lg:max-w-5xl xl:max-w-7xl 2xl:max-w-[96rem] max-h-[85vh] flex flex-col rounded-lg bg-bambu-dark-secondary border border-bambu-dark-tertiary/60"

@@ -446,6 +446,9 @@ export default {
     // Files
     files: 'Dosyalar',
     browseFiles: 'Yazıcı dosyalarına göz at',
+    openWebUi: 'Yazıcı web arayüzünü aç',
+    remoteWebUiLabel: 'Uzaktan web arayüzü bağlantısı',
+    remoteWebUiHelp: 'Yazıcının web arayüzünün ev ağı dışından adresi. Printbuddy yerel ağ üzerinden açılmadığında yerel adres yerine bu açılır.',
     // Smart plug
     autoOffAfterPrint: 'Baskı sonrası otomatik kapat',
     autoOffExecuted: 'Otomatik kapama uygulandı - sıfırlamak için yazıcıyı açın',
@@ -468,6 +471,7 @@ export default {
     state: 'Durum',
     wifiSignalLabel: 'WiFi Sinyali',
     developerMode: 'Geliştirici Modu',
+    monitorOnlyNote: 'Yalnızca izleme: Printbuddy durumu okur ama bu yazıcıya komut göndermez.',
     enabled: 'Etkin',
     disabled: 'Devre dışı',
     addedOn: 'Eklendi',
@@ -567,6 +571,19 @@ export default {
       notCleared: 'Plaka Temiz Değil',
       inUse: 'Plaka Kullanımda',
     },
+    // Keys on top of the card
+    panel: {
+      on: 'Açık',
+      unseen: 'Açık, bağlı değil',
+      off: 'Kapalı',
+      plateFree: 'Boş',
+      plateWaiting: 'Boşaltılacak',
+      plateInUse: 'Kullanımda',
+      cancelled: 'İptal edildi',
+      locked: 'Yazdırıyor: kapatmadan önce baskıyı durdurun',
+      unseenPowerOff: 'Printbuddy "{{name}}" yazıcısını görmüyor. Kapatmadan önce baskı yapmadığını kontrol edin.',
+      plateConfirm: '"{{name}}" tablası boş mu? Kuyruktaki bir baskı hemen başlayabilir.',
+    },
     // Queue info
     queue: {
       inQueue: 'Kuyrukta {{count}} baskı',
@@ -628,6 +645,8 @@ export default {
       autoArchiveLabel: 'Tamamlanan baskıları otomatik arşivle',
       wearCostLabel: 'Baskı saati başına aşınma maliyeti ({{currency}})',
       wearCostHelp: 'Bir saatlik baskının bu yazıcıya aşınma ve parça olarak maliyeti. Bundan sonra her baskının maliyetine eklenir; önceki baskılar değişmez. Kapatmak için boş bırakın.',
+      monitorOnlyLabel: 'Yalnızca izleme (bulut modu, Geliştirici Modu yok)',
+      monitorOnlyHelp: 'Printbuddy bu yazıcıdan yalnızca durumu okur: komut göndermez ve dosya silmez. Baskı, yazıcı kontrolleri, K profili okuma ve baskı sonrası tabla geri dönüş hareketleri kapalıdır. Bambu Handy için bulut modunda tutulan yazıcılar içindir.',
       fromPrinterSettings: 'Yazıcı ayarlarından',
       modelOptional: 'Model (isteğe bağlı)',
       saveChanges: 'Değişiklikleri Kaydet',
@@ -1729,7 +1748,6 @@ export default {
     // Badges
     badges: {
       awaitingReview: 'İnceleme bekliyor',
-      staged: 'Hazırlandı',
       requiresPrevious: 'Önceki başarı gerekli',
       autoPowerOff: 'Otomatik kapanma',
       gcodeInjection: 'G-kod',
@@ -1741,11 +1759,17 @@ export default {
       title: 'Zamanlanmış baskı yok',
       description: 'Bağlam menüsündeki "Zamanla" seçeneğini kullanarak Arşivler sayfasından bir baskı zamanlayın veya başlamak için dosyaları sürükleyip bırakın.',
     },
+    // When a queued print starts
+    start: {
+      scheduled: 'Planlandı',
+      late: 'Gecikti',
+      manual: 'Elle başlatma',
+      pressPlay: '▶ basın',
+      whenFree: 'boşalınca',
+    },
     // Time
     time: {
       etaIfStartedNow: 'Bu iş şimdi başlatılırsa tamamlanma saati',
-      whenFree: 'Bir yazıcı boşaldığında',
-      overdue: 'Gecikmiş',
       now: 'Şimdi',
       lessThanMinute: 'Bir dakikadan az',
       inMinutes: '{{count}} dk içinde',
@@ -1817,6 +1841,7 @@ export default {
       released: 'Baskı kuyruğa bırakıldı',
       startFailed: 'Baskı başlatılamadı',
       reorderFailed: 'Kuyruk yeniden sıralanamadı',
+      savedNotMoved: 'Kaydedildi, ancak baskı kuyruğun başına taşınamadı',
       historyCleared: '{{count}} geçmiş öğesi temizlendi',
       clearHistoryFailed: 'Geçmiş temizlenemedi',
       updateFailed: 'Öğeler güncellenemedi',
@@ -2286,6 +2311,8 @@ export default {
       },
     },
     appearance: 'Görünüm',
+    printerStatusKeys: "Yazıcı kartlarında durum tuşları",
+    printerStatusKeysDescription: "Her yazıcı kartının üstünde üç tuş gösterir: güç, tabla ve baskı. Güç, atanmış akıllı prizi açıp kapatır; tabla onu boş olarak işaretler. İkisi de önce onay ister.",
     notifications: 'Bildirimler',
     smartPlugs: 'Akıllı Prizler',
     spoolman: 'Spoolman',
@@ -6165,6 +6192,19 @@ export default {
     restoring: 'Geri yükleniyor...',
 
     // Scheduled local backups (#884)
+    gdrive: {
+      title: "Google Drive",
+      description: "Her yedeği kendi Google Drive'ınıza yükleyin. Yedekler \"Printbuddy Backups\" klasöründe tutulur; saklama sayısı orada da geçerlidir.",
+      setup: "Google Cloud Console'da bir OAuth istemcisi oluşturun (Google Drive API etkin), uygulamayı \"Üretimde\" yapın (\"Test\" durumunda belirteç 7 gün sonra sona erer) ve https://www.googleapis.com/auth/drive.file kapsamı için bir yenileme belirteci oluşturun.",
+      warning: "Bir yedek tüm parola özetlerini ve kimlik bilgilerini içerir. Drive'daki kopya Printbuddy tarafından şifrelenmez.",
+      clientId: "İstemci kimliği",
+      clientSecret: "İstemci sırrı",
+      refreshToken: "Yenileme belirteci",
+      secretSet: "Kaydedildi — korumak için boş bırakın",
+      save: "Kaydet",
+      test: "Bağlantıyı sına",
+      testing: "Sınanıyor…",
+    },
     scheduledBackup: 'Zamanlanmış Yedekler',
     scheduledBackupDescription: 'Zamanlamaya göre otomatik olarak yedek anlık görüntüleri oluşturun. Çıktı dizini bir NAS veya harici depolama alanına bağlanabilir.',
     frequency: 'Sıklık',

@@ -443,6 +443,9 @@ export default {
     // Files
     files: 'Archivos',
     browseFiles: 'Explorar archivos de la impresora',
+    openWebUi: 'Abrir interfaz web de la impresora',
+    remoteWebUiLabel: 'Enlace remoto a la interfaz web',
+    remoteWebUiHelp: 'Dirección de la interfaz web de la impresora desde fuera de la red local. Se abre en lugar de la dirección local cuando Printbuddy no se usa desde la red local.',
     // Smart plug
     autoOffAfterPrint: 'Apagado automático tras la impresión',
     autoOffExecuted: 'Se ejecutó el apagado automático - encienda la impresora para restablecer',
@@ -465,6 +468,7 @@ export default {
     state: 'Estado',
     wifiSignalLabel: 'Señal Wi-Fi',
     developerMode: 'Modo desarrollador',
+    monitorOnlyNote: 'Solo supervisión: Printbuddy lee el estado pero no envía comandos a esta impresora.',
     enabled: 'Activado',
     disabled: 'Desactivado',
     addedOn: 'Añadida',
@@ -564,6 +568,19 @@ export default {
       notCleared: 'Cama no despejada',
       inUse: 'Cama en uso',
     },
+    // Keys on top of the card
+    panel: {
+      on: 'Encendida',
+      unseen: 'Encendida, sin conexión',
+      off: 'Apagada',
+      plateFree: 'Libre',
+      plateWaiting: 'Por vaciar',
+      plateInUse: 'En uso',
+      cancelled: 'Cancelada',
+      locked: 'Imprimiendo: detén la impresión antes de apagar',
+      unseenPowerOff: 'Printbuddy no ve "{{name}}". Comprueba que no esté imprimiendo antes de apagarla.',
+      plateConfirm: '¿Está vacía la placa de "{{name}}"? Si hay una impresión en cola, puede empezar enseguida.',
+    },
     // Queue info
     queue: {
       inQueue: '{{count}} impresión en cola',
@@ -628,6 +645,8 @@ export default {
       autoArchiveLabel: 'Archivar automáticamente las impresiones completadas',
       wearCostLabel: 'Coste de desgaste por hora de impresión ({{currency}})',
       wearCostHelp: 'Lo que una hora de impresión le cuesta a esta impresora en desgaste y piezas. Se suma al coste de cada impresión a partir de ahora; las impresiones anteriores no cambian. Déjalo vacío para desactivarlo.',
+      monitorOnlyLabel: 'Solo supervisión (modo nube, sin modo desarrollador)',
+      monitorOnlyHelp: 'Printbuddy solo lee el estado de esta impresora: no envía comandos ni borra archivos. La impresión, los controles, la lectura de perfiles K y los movimientos de la placa tras imprimir quedan desactivados. Para impresoras que siguen en modo nube por Bambu Handy.',
       fromPrinterSettings: 'Desde los ajustes de la impresora',
       modelOptional: 'Modelo (opcional)',
       saveChanges: 'Guardar cambios',
@@ -1717,7 +1736,6 @@ export default {
     // Badges
     badges: {
       awaitingReview: 'Esperando revisión',
-      staged: 'Preparado',
       requiresPrevious: 'Requiere éxito previo',
       autoPowerOff: 'Apagado automático',
       gcodeInjection: 'G-code',
@@ -1729,11 +1747,17 @@ export default {
       title: 'No hay impresiones programadas',
       description: 'Programe una impresión desde la página de Archivos con la opción «Programar» del menú contextual, o arrastre y suelte archivos para empezar.',
     },
+    // When a queued print starts
+    start: {
+      scheduled: 'Programada',
+      late: 'Con retraso',
+      manual: 'Inicio manual',
+      pressPlay: 'pulsa ▶',
+      whenFree: 'cuando quede libre',
+    },
     // Time
     time: {
       etaIfStartedNow: 'Hora de finalización si este trabajo comenzara ahora',
-      whenFree: 'Cuando haya una impresora libre',
-      overdue: 'Atrasada',
       now: 'Ahora',
       lessThanMinute: 'En menos de un minuto',
       inMinutes: 'En {{count}} min',
@@ -1822,6 +1846,7 @@ export default {
       released: 'Impresión liberada a la cola',
       startFailed: 'Error al iniciar la impresión',
       reorderFailed: 'Error al reordenar la cola',
+      savedNotMoved: 'Guardado, pero no se pudo mover la impresión al principio de la cola',
       historyCleared: 'Se borraron {{count}} elemento(s) del historial',
       clearHistoryFailed: 'Error al borrar el historial',
       updateFailed: 'Error al actualizar los elementos',
@@ -2274,6 +2299,8 @@ export default {
       },
     },
     appearance: 'Apariencia',
+    printerStatusKeys: "Teclas de estado en las tarjetas de impresora",
+    printerStatusKeysDescription: "Muestra tres teclas en la parte superior de cada tarjeta: encendido, placa e impresión. Encendido acciona el enchufe inteligente asignado y placa la marca como libre; ambas piden confirmación.",
     notifications: 'Notificaciones',
     smartPlugs: 'Enchufes inteligentes',
     spoolman: 'Spoolman',
@@ -6147,6 +6174,19 @@ export default {
     restoring: 'Restaurando...',
 
     // Scheduled local backups (#884)
+    gdrive: {
+      title: "Google Drive",
+      description: "Sube cada copia de seguridad a tu propio Google Drive. Se guardan en la carpeta «Printbuddy Backups»; el número de copias conservadas también se aplica allí.",
+      setup: "Crea un cliente OAuth en Google Cloud Console (API de Google Drive activada), pon la aplicación «En producción» (en «Pruebas» el token caduca a los 7 días) y crea un token de actualización para el ámbito https://www.googleapis.com/auth/drive.file.",
+      warning: "Una copia de seguridad contiene todos los hashes de contraseñas y credenciales. Printbuddy no cifra la copia en Drive.",
+      clientId: "ID de cliente",
+      clientSecret: "Secreto de cliente",
+      refreshToken: "Token de actualización",
+      secretSet: "Guardado — déjalo vacío para conservarlo",
+      save: "Guardar",
+      test: "Probar conexión",
+      testing: "Probando…",
+    },
     scheduledBackup: 'Copias de seguridad programadas',
     scheduledBackupDescription: 'Cree automáticamente instantáneas de copia de seguridad según una programación. El directorio de salida se puede montar en un NAS o en almacenamiento externo.',
     frequency: 'Frecuencia',

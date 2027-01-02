@@ -1468,11 +1468,9 @@ describe('QueuePage', () => {
       ).not.toBeInTheDocument();
     });
 
-    it('tells an unscheduled item when it runs, without naming a dispatch mode', async () => {
+    it('tells an unscheduled item when it runs, by its place in line', async () => {
       // ASAP and Queue differ only in where the item is inserted; neither is
-      // stored on it, so this column cannot tell them apart. Labelling every
-      // unscheduled item "ASAP" made a Queue choice look overridden, which is
-      // what both #2557 and #3018 opened on.
+      // stored on it (#2557, #3018). The label reads the line instead.
       server.use(
         http.get('/api/v1/queue/', () => {
           return HttpResponse.json([
@@ -1487,8 +1485,7 @@ describe('QueuePage', () => {
       const row = name.closest('.group') as HTMLElement;
 
       expect(row).not.toBeNull();
-      expect(within(row).getByText('When a printer is free')).toBeInTheDocument();
-      expect(within(row).queryByText('ASAP')).not.toBeInTheDocument();
+      expect(within(row).getByTestId('queue-start')).toHaveTextContent(/ASAP.*when free/);
     });
 
     it('does not render a dangling ETA for an invalid duration', async () => {
@@ -1791,7 +1788,7 @@ describe('QueuePage', () => {
   });
 
   describe('staged items', () => {
-    it('shows staged badge for manual_start items', async () => {
+    it('shows the manual start label for manual_start items', async () => {
       server.use(
         http.get('/api/v1/queue/', () => {
           return HttpResponse.json([
@@ -1806,7 +1803,7 @@ describe('QueuePage', () => {
       render(<QueuePage />);
 
       await waitFor(() => {
-        expect(screen.getByText('Staged')).toBeInTheDocument();
+        expect(screen.getByText('Manual start')).toBeInTheDocument();
       });
     });
 
@@ -1861,7 +1858,7 @@ describe('QueuePage', () => {
         signInWith(['queue:read_own', 'queue:update_own', 'queue:start_unreviewed']);
         render(<QueuePage />);
 
-        expect(await screen.findByText('Staged')).toBeInTheDocument();
+        expect(await screen.findByText('Manual start')).toBeInTheDocument();
         expect(screen.getByTitle('Start Print')).not.toBeDisabled();
       });
     });

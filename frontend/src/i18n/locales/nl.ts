@@ -446,6 +446,9 @@ export default {
     // Files
     files: 'Bestanden',
     browseFiles: 'Printerbestanden bekijken',
+    openWebUi: 'Webinterface van de printer openen',
+    remoteWebUiLabel: 'Externe link naar webinterface',
+    remoteWebUiHelp: 'Adres van de webinterface van de printer van buiten het thuisnetwerk. Wordt geopend in plaats van het lokale adres wanneer Printbuddy niet via het lokale netwerk wordt bereikt.',
     // Smart plug
     autoOffAfterPrint: 'Automatisch uitschakelen na afdruk',
     autoOffExecuted: 'Automatisch uitschakelen is uitgevoerd - schakel de printer in om te resetten',
@@ -468,6 +471,7 @@ export default {
     state: 'Status',
     wifiSignalLabel: 'Wifi-signaal',
     developerMode: 'Ontwikkelaarsmodus',
+    monitorOnlyNote: 'Alleen monitoren: Printbuddy leest de status maar stuurt geen opdrachten naar deze printer.',
     enabled: 'Ingeschakeld',
     disabled: 'Uitgeschakeld',
     addedOn: 'Toegevoegd',
@@ -567,6 +571,19 @@ export default {
       notCleared: 'Plaat niet leeg',
       inUse: 'Plaat in gebruik',
     },
+    // Keys on top of the card
+    panel: {
+      on: 'Aan',
+      unseen: 'Aan, niet verbonden',
+      off: 'Uit',
+      plateFree: 'Vrij',
+      plateWaiting: 'Leegmaken',
+      plateInUse: 'In gebruik',
+      cancelled: 'Geannuleerd',
+      locked: 'Bezig met printen: stop de print voor het uitschakelen',
+      unseenPowerOff: 'Printbuddy ziet "{{name}}" niet. Controleer of er niet geprint wordt voordat je uitschakelt.',
+      plateConfirm: 'Is de plaat van "{{name}}" leeg? Een print in de wachtrij kan meteen starten.',
+    },
     // Queue info
     queue: {
       inQueue: '{{count}} afdruk in wachtrij',
@@ -628,6 +645,8 @@ export default {
       autoArchiveLabel: 'Voltooide afdrukken automatisch archiveren',
       wearCostLabel: 'Slijtagekosten per printuur ({{currency}})',
       wearCostHelp: 'Wat een uur printen deze printer kost aan slijtage en onderdelen. Wordt vanaf nu bij de kosten van elke print opgeteld; eerdere prints veranderen niet. Laat leeg om het uit te zetten.',
+      monitorOnlyLabel: 'Alleen monitoren (cloudmodus, zonder ontwikkelaarsmodus)',
+      monitorOnlyHelp: 'Printbuddy leest alleen de status van deze printer: het stuurt geen opdrachten en verwijdert geen bestanden. Printen, bediening, het lezen van K-profielen en de plaatbewegingen na het printen staan uit. Voor printers die voor Bambu Handy in cloudmodus blijven.',
       fromPrinterSettings: 'Uit printerinstellingen',
       modelOptional: 'Model (optioneel)',
       saveChanges: 'Wijzigingen opslaan',
@@ -1732,7 +1751,6 @@ export default {
     // Badges
     badges: {
       awaitingReview: 'Wacht op beoordeling',
-      staged: 'Gereed voor handmatige start',
       requiresPrevious: 'Vereist dat vorige taak slaagt',
       autoPowerOff: 'Automatisch uitschakelen',
       gcodeInjection: 'G-code',
@@ -1744,11 +1762,17 @@ export default {
       title: 'Geen afdrukken gepland',
       description: 'Plan een afdruk vanaf de pagina Archieven met de optie "Plannen" in het contextmenu, of sleep bestanden hierheen om te beginnen.',
     },
+    // When a queued print starts
+    start: {
+      scheduled: 'Gepland',
+      late: 'Te laat',
+      manual: 'Handmatige start',
+      pressPlay: 'druk op ▶',
+      whenFree: 'zodra vrij',
+    },
     // Time
     time: {
       etaIfStartedNow: 'Voltooiingstijd als deze taak nu zou starten',
-      whenFree: 'Zodra een printer vrij is',
-      overdue: 'Te laat',
       now: 'Nu',
       lessThanMinute: 'Binnen een minuut',
       inMinutes: 'Over {{count}} min',
@@ -1820,6 +1844,7 @@ export default {
       released: 'Afdruk vrijgegeven aan wachtrij',
       startFailed: 'Afdruk starten mislukt',
       reorderFailed: 'Wachtrij herschikken mislukt',
+      savedNotMoved: 'Opgeslagen, maar de afdruk kon niet vooraan in de wachtrij worden gezet',
       historyCleared: '{{count}} geschiedenisitem(s) gewist',
       clearHistoryFailed: 'Geschiedenis wissen mislukt',
       updateFailed: 'Items bijwerken mislukt',
@@ -2290,6 +2315,8 @@ export default {
       },
     },
     appearance: 'Uiterlijk',
+    printerStatusKeys: "Statustoetsen op de printerkaarten",
+    printerStatusKeysDescription: "Toont drie toetsen boven aan elke printerkaart: stroom, printbed en afdruk. Stroom schakelt de toegewezen slimme stekker, printbed markeert het als vrij; beide vragen eerst om bevestiging.",
     notifications: 'Meldingen',
     smartPlugs: 'Slimme stekkers',
     spoolman: 'Spoolman',
@@ -6190,6 +6217,19 @@ export default {
     restoring: 'Herstellen...',
 
     // Scheduled local backups (#884)
+    gdrive: {
+      title: "Google Drive",
+      description: "Upload elke back-up naar je eigen Google Drive. Back-ups komen in de map \"Printbuddy Backups\"; het aantal te bewaren back-ups geldt daar ook.",
+      setup: "Maak een OAuth-client aan in de Google Cloud Console (Google Drive API ingeschakeld), zet de app op \"In productie\" (in \"Testen\" verloopt het token na 7 dagen) en maak een refresh-token voor de scope https://www.googleapis.com/auth/drive.file.",
+      warning: "Een back-up bevat alle wachtwoordhashes en inloggegevens. De kopie in Drive wordt door Printbuddy niet versleuteld.",
+      clientId: "Client-ID",
+      clientSecret: "Client-geheim",
+      refreshToken: "Refresh-token",
+      secretSet: "Opgeslagen — laat leeg om te behouden",
+      save: "Opslaan",
+      test: "Verbinding testen",
+      testing: "Testen…",
+    },
     scheduledBackup: 'Geplande back-ups',
     scheduledBackupDescription: 'Maak automatisch back-upsnapshots volgens een schema. De uitvoermap kan aan een NAS of externe opslag worden gekoppeld.',
     frequency: 'Frequentie',

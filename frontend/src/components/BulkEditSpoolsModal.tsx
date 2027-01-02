@@ -462,7 +462,6 @@ export function BulkEditSpoolsModal({
   return (
     <div
       className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50"
-      onClick={isPending ? undefined : onClose}
     >
       <div
         className="w-full max-w-3xl bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-lg max-h-[90vh] flex flex-col"

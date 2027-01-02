@@ -1068,6 +1068,25 @@ export function PrintModal({
     mutationFn: (data: PrintQueueItemUpdate) => api.updateQueueItem(queueItem!.id, data),
   });
 
+  // "ASAP" is only a place in line, so choosing it for an item that is already
+  // queued has to move it. True when the item is first in line afterwards:
+  // /reorder answers 200 but leaves out items that are no longer pending, are
+  // being dispatched, or sit on a printer the user cannot see, so ask the queue.
+  const moveToFront = async (itemId: number): Promise<boolean> => {
+    try {
+      const line = (await api.getQueue(undefined, 'pending', undefined, false))
+        .sort((a, b) => a.position - b.position || a.id - b.id);
+      if (line[0]?.id === itemId) return true;
+      const others = line.filter((i) => i.id !== itemId);
+      if (others.length === line.length) return false;
+      await api.reorderQueue([itemId, ...others.map((i) => i.id)].map((id, index) => ({ id, position: index + 1 })));
+      const after = await api.getQueue(undefined, 'pending', undefined, false);
+      return after.find((i) => i.id === itemId)?.position === 1;
+    } catch {
+      return false;
+    }
+  };
+
   // Get mapping for a specific printer (per-printer override or default).
   // A multi-plate submission maps each plate on its own — `amsMapping` and the
   // per-printer mappings are both derived from the union of every selected
@@ -1773,13 +1792,21 @@ export function PrintModal({
       }
     }
 
+    const stayedInPlace =
+      mode === 'edit-queue-item' && !!queueItem && results.failed === 0
+      && scheduleOptions.scheduleType === 'asap' && !(await moveToFront(queueItem.id));
+
     setIsSubmitting(false);
 
     // Show result toast
     if (results.failed === 0) {
       if (isEditing) {
         if (mode === 'edit-queue-item') {
-          showToast('Queue item updated');
+          if (stayedInPlace) {
+            showToast(t('queue.toast.savedNotMoved'), 'error');
+          } else {
+            showToast('Queue item updated');
+          }
         }
       } else if (results.success === 1) {
         const waitForIdleToast = await asapToastShouldPromiseLaterStart();
@@ -1973,7 +2000,6 @@ export function PrintModal({
   return (
     <div
       className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4"
-      onClick={isSubmitting ? undefined : onClose}
     >
       {/* 4xl rather than the 2xl this was: the filament rows carry the most
           horizontal content in the dialog — a required name, a nozzle picker on

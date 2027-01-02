@@ -445,6 +445,9 @@ export default {
     // Files
     files: '파일',
     browseFiles: '프린터 파일 탐색',
+    openWebUi: '프린터 웹 인터페이스 열기',
+    remoteWebUiLabel: '원격 웹 인터페이스 링크',
+    remoteWebUiHelp: '로컬 네트워크 밖에서 접속하는 프린터 웹 인터페이스 주소입니다. Printbuddy에 로컬 네트워크로 접속하지 않은 경우 로컬 주소 대신 열립니다.',
     // Smart plug
     autoOffAfterPrint: '인쇄 후 자동 전원 끄기',
     autoOffExecuted: '자동 끄기 실행됨 - 초기화하려면 프린터를 켜세요',
@@ -467,6 +470,7 @@ export default {
     state: '상태',
     wifiSignalLabel: 'WiFi 신호',
     developerMode: '개발자 모드',
+    monitorOnlyNote: '모니터링 전용: Printbuddy는 상태를 읽지만 이 프린터에 명령을 보내지 않습니다.',
     enabled: '활성화됨',
     disabled: '비활성화됨',
     addedOn: '추가됨',
@@ -566,6 +570,19 @@ export default {
       notCleared: '플레이트 미비움',
       inUse: '플레이트 사용 중',
     },
+    // Keys on top of the card
+    panel: {
+      on: '켜짐',
+      unseen: '켜짐, 연결 안 됨',
+      off: '꺼짐',
+      plateFree: '비어 있음',
+      plateWaiting: '비우기 필요',
+      plateInUse: '사용 중',
+      cancelled: '취소됨',
+      locked: '출력 중입니다. 끄기 전에 출력을 중지하세요',
+      unseenPowerOff: 'Printbuddy가 "{{name}}"을(를) 볼 수 없습니다. 끄기 전에 출력 중이 아닌지 확인하세요.',
+      plateConfirm: '"{{name}}"의 플레이트가 비어 있나요? 대기열의 출력이 바로 시작될 수 있습니다.',
+    },
     // Queue info
     queue: {
       inQueue: '대기열에 {{count}}개',
@@ -627,6 +644,8 @@ export default {
       autoArchiveLabel: '완료된 인쇄 자동 아카이브',
       wearCostLabel: '출력 시간당 마모 비용 ({{currency}})',
       wearCostHelp: '이 프린터로 한 시간 출력할 때 드는 마모 및 부품 비용입니다. 지금부터 모든 출력의 비용에 더해지며, 이전 출력은 바뀌지 않습니다. 비워 두면 꺼집니다.',
+      monitorOnlyLabel: '모니터링 전용 (클라우드 모드, 개발자 모드 없음)',
+      monitorOnlyHelp: 'Printbuddy는 이 프린터의 상태만 읽으며 명령을 보내거나 파일을 삭제하지 않습니다. 출력, 프린터 제어, K 프로필 읽기, 출력 후 플레이트 복귀 동작이 꺼집니다. Bambu Handy를 위해 클라우드 모드로 둔 프린터용입니다.',
       fromPrinterSettings: '프린터 설정에서',
       modelOptional: '모델 (선택사항)',
       saveChanges: '변경사항 저장',
@@ -1710,7 +1729,6 @@ export default {
     // Badges
     badges: {
       awaitingReview: '검토 대기 중',
-      staged: '준비됨',
       requiresPrevious: '이전 성공 필요',
       autoPowerOff: '자동 전원 끄기',
       gcodeInjection: 'G코드',
@@ -1722,11 +1740,17 @@ export default {
       title: '예약된 인쇄 없음',
       description: '아카이브 페이지의 컨텍스트 메뉴에서 "예약" 옵션을 사용하거나 파일을 드래그 앤 드롭하여 시작하세요.',
     },
+    // When a queued print starts
+    start: {
+      scheduled: '예약됨',
+      late: '지연됨',
+      manual: '수동 시작',
+      pressPlay: '▶ 누르기',
+      whenFree: '비는 대로',
+    },
     // Time
     time: {
       etaIfStartedNow: '이 작업을 지금 시작할 경우의 완료 예정 시각',
-      whenFree: '프린터가 사용 가능해지면',
-      overdue: '기한 초과',
       now: '지금',
       lessThanMinute: '1분 이내',
       inMinutes: '{{count}}분 후',
@@ -1798,6 +1822,7 @@ export default {
       released: '인쇄가 대기열에 릴리스되었습니다',
       startFailed: '인쇄 시작 실패',
       reorderFailed: '대기열 순서 변경 실패',
+      savedNotMoved: '저장했지만 출력을 대기열 맨 앞으로 옮기지 못했습니다',
       historyCleared: '{{count}}개 기록 항목이 지워졌습니다',
       clearHistoryFailed: '기록 지우기 실패',
       updateFailed: '항목 업데이트 실패',
@@ -2279,6 +2304,8 @@ export default {
       },
     },
     appearance: '모양',
+    printerStatusKeys: "프린터 카드의 상태 키",
+    printerStatusKeysDescription: "각 프린터 카드 위에 전원, 플레이트, 출력 키 세 개를 표시합니다. 전원은 지정된 스마트 플러그를 켜고 끄며, 플레이트는 비워진 것으로 표시합니다. 둘 다 먼저 확인을 요청합니다.",
     notifications: '알림',
     smartPlugs: '스마트 플러그',
     spoolman: 'Spoolman',
@@ -6146,6 +6173,19 @@ export default {
 
     // RestoreModal
     restoring: '복원 중...',
+    gdrive: {
+      title: "Google 드라이브",
+      description: "모든 백업을 본인의 Google 드라이브에 업로드합니다. 백업은 \"Printbuddy Backups\" 폴더에 저장되며 보관 개수도 그곳에 적용됩니다.",
+      setup: "Google Cloud Console에서 OAuth 클라이언트를 만들고(Google Drive API 사용 설정), 앱을 \"프로덕션\"으로 설정한 뒤(\"테스트\" 상태에서는 토큰이 7일 후 만료됩니다) https://www.googleapis.com/auth/drive.file 범위의 갱신 토큰을 만드세요.",
+      warning: "백업에는 모든 비밀번호 해시와 자격 증명이 들어 있습니다. 드라이브의 사본은 Printbuddy에서 암호화하지 않습니다.",
+      clientId: "클라이언트 ID",
+      clientSecret: "클라이언트 보안 비밀",
+      refreshToken: "갱신 토큰",
+      secretSet: "저장됨 — 유지하려면 비워 두세요",
+      save: "저장",
+      test: "연결 테스트",
+      testing: "테스트 중…",
+    },
     scheduledBackup: '예약 백업',
     scheduledBackupDescription: '일정에 따라 백업 스냅샷을 자동으로 생성합니다. 출력 디렉토리를 NAS 또는 외부 저장소에 마운트할 수 있습니다.',
     frequency: '주기',

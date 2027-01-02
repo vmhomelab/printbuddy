@@ -443,6 +443,9 @@ export default {
     // Files
     files: 'Fichiers',
     browseFiles: 'Parcourir les fichiers de l\'imprimante',
+    openWebUi: 'Ouvrir l\'interface web de l\'imprimante',
+    remoteWebUiLabel: 'Lien distant vers l\'interface web',
+    remoteWebUiHelp: 'Adresse de l\'interface web de l\'imprimante depuis l\'extérieur du réseau local. Ouverte à la place de l\'adresse locale lorsque Printbuddy n\'est pas utilisé depuis le réseau local.',
     // Smart plug
     autoOffAfterPrint: 'Extinction auto après impression',
     autoOffExecuted: 'Extinction auto exécutée - rallumez pour réinitialiser',
@@ -465,6 +468,7 @@ export default {
     state: 'État',
     wifiSignalLabel: 'Signal WiFi',
     developerMode: 'Mode développeur',
+    monitorOnlyNote: 'Surveillance seule : Printbuddy lit l\'état mais n\'envoie aucune commande à cette imprimante.',
     enabled: 'Activé',
     disabled: 'Désactivé',
     addedOn: 'Ajoutée le',
@@ -564,6 +568,19 @@ export default {
       notCleared: 'Plateau non dégagé',
       inUse: 'Plateau en cours d\'utilisation',
     },
+    // Keys on top of the card
+    panel: {
+      on: 'Allumée',
+      unseen: 'Allumée, non connectée',
+      off: 'Éteinte',
+      plateFree: 'Libre',
+      plateWaiting: 'À vider',
+      plateInUse: 'Occupé',
+      cancelled: 'Annulée',
+      locked: 'Impression en cours : arrêtez-la avant d\'éteindre',
+      unseenPowerOff: 'Printbuddy ne voit pas "{{name}}". Vérifiez qu\'elle n\'imprime pas avant de l\'éteindre.',
+      plateConfirm: 'Le plateau de "{{name}}" est-il vide ? Une impression en file peut démarrer aussitôt.',
+    },
     // Queue info
     queue: {
       inQueue: '{{count}} impression en file',
@@ -628,6 +645,8 @@ export default {
       autoArchiveLabel: 'Auto-archiver les impressions terminées',
       wearCostLabel: 'Coût d\'usure par heure d\'impression ({{currency}})',
       wearCostHelp: 'Ce qu\'une heure d\'impression coûte à cette imprimante en usure et en pièces. Il s\'ajoute au coût de chaque impression à partir de maintenant ; les impressions précédentes ne changent pas. Laissez vide pour le désactiver.',
+      monitorOnlyLabel: 'Surveillance seule (mode cloud, sans mode développeur)',
+      monitorOnlyHelp: 'Printbuddy lit seulement l\'état de cette imprimante : il n\'envoie aucune commande et ne supprime aucun fichier. L\'impression, les commandes, la lecture des profils K et les mouvements du plateau après impression sont désactivés. Pour les imprimantes gardées en mode cloud pour Bambu Handy.',
       fromPrinterSettings: 'Depuis les paramètres imprimante',
       modelOptional: 'Modèle (optionnel)',
       saveChanges: 'Enregistrer les modifications',
@@ -1717,7 +1736,6 @@ export default {
     // Badges
     badges: {
       awaitingReview: 'En attente de validation',
-      staged: 'Préparé',
       requiresPrevious: 'Nécessite succès précédent',
       autoPowerOff: 'Extinction auto',
       gcodeInjection: 'G-code',
@@ -1729,11 +1747,17 @@ export default {
       title: 'Aucune impression prévue',
       description: 'Planifiez depuis les Archives ou glissez des fichiers ici.',
     },
+    // When a queued print starts
+    start: {
+      scheduled: 'Planifiée',
+      late: 'En retard',
+      manual: 'Démarrage manuel',
+      pressPlay: 'appuyer sur ▶',
+      whenFree: 'dès que libre',
+    },
     // Time
     time: {
       etaIfStartedNow: 'Heure de fin si cette tâche démarrait maintenant',
-      whenFree: 'Dès qu\'une imprimante est libre',
-      overdue: 'En retard',
       now: 'Maintenant',
       lessThanMinute: 'Dans moins d\'une minute',
       inMinutes: 'Dans {{count}} min',
@@ -1822,6 +1846,7 @@ export default {
       released: 'Libéré dans la file',
       startFailed: 'Échec démarrage',
       reorderFailed: 'Échec réorganisation',
+      savedNotMoved: 'Enregistré, mais l’impression n’a pas pu être placée en tête de la file d’attente',
       historyCleared: '{{count}} éléments effacés',
       clearHistoryFailed: 'Échec effacement',
       updateFailed: 'Échec mise à jour',
@@ -2271,6 +2296,8 @@ export default {
       },
     },
     appearance: 'Apparence',
+    printerStatusKeys: "Touches d’état sur les cartes d’imprimante",
+    printerStatusKeysDescription: "Affiche trois touches en haut de chaque carte : alimentation, plateau et impression. Alimentation commande la prise connectée associée, plateau le marque comme libre ; les deux demandent confirmation.",
     notifications: 'Notifications',
     smartPlugs: 'Prises connectées',
     spoolman: 'Spoolman',
@@ -6127,6 +6154,19 @@ export default {
     restoring: 'Restauration...',
 
     // Scheduled local backups (#884)
+    gdrive: {
+      title: "Google Drive",
+      description: "Envoie chaque sauvegarde vers votre propre Google Drive. Elles sont stockées dans un dossier « Printbuddy Backups » ; le nombre de sauvegardes conservées s'y applique aussi.",
+      setup: "Créez un client OAuth dans la Google Cloud Console (API Google Drive activée), passez l'application en « En production » (en mode « Test », le jeton expire après 7 jours) et créez un jeton d'actualisation pour le scope https://www.googleapis.com/auth/drive.file.",
+      warning: "Une sauvegarde contient tous les hachages de mots de passe et identifiants. La copie sur Drive n'est pas chiffrée par Printbuddy.",
+      clientId: "ID client",
+      clientSecret: "Secret client",
+      refreshToken: "Jeton d'actualisation",
+      secretSet: "Enregistré — laisser vide pour conserver",
+      save: "Enregistrer",
+      test: "Tester la connexion",
+      testing: "Test en cours…",
+    },
     scheduledBackup: 'Sauvegardes planifiées',
     scheduledBackupDescription: 'Crée automatiquement des instantanés de sauvegarde selon un planning. Le répertoire de sortie peut être monté sur un NAS ou un stockage externe.',
     frequency: 'Fréquence',

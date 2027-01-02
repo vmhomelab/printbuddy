@@ -188,6 +188,7 @@ import { ConfirmOutcomeDialog } from '../components/ConfirmOutcomeDialog';
 // Aliased: lucide-react already exports a `Link` icon into this module.
 import { Link as RouterLink, useNavigate } from 'react-router-dom';
 import { api, discoveryApi, firmwareApi, withMediaToken, ApiError } from '../api/client';
+import { printerWebUiUrl } from '../utils/printerWebUi';
 import { formatDateOnly, formatDateTime, formatETA, formatDuration, formatDurationFromHours, parseUTCDate } from '../utils/date';
 import type { Printer, PrinterCreate, PrinterStatus, AMSUnit, DiscoveredPrinter, FirmwareUpdateInfo, FirmwareUploadStatus, LinkedSpoolInfo, SpoolAssignment, HMSError, InventorySpool, SmartPlug, PrinterDiagnosticResult, PandaBreathStatus, AppSettings } from '../api/client';
 import { Card, CardContent } from '../components/Card';
@@ -241,7 +242,8 @@ import { getPrinterFileRuleSet, isPrintableForProvider } from '../utils/printerF
 import type { CameraViewMode } from '../api/client';
 import { canOpenPrinterCamera } from '../utils/printerCamera';
 import { getAssignedPandaBreathState } from '../utils/pandaBreath';
-import { classifyPrinterStatus as classifySharedPrinterStatus } from '../utils/printerStatus';
+import { classifyPrinterStatus as classifySharedPrinterStatus, printerPanelState } from '../utils/printerStatus';
+import { PrinterPanel } from '../components/PrinterPanel';
 import { NumberInput } from '../components/NumberInput';
 import { getCurrencySymbol } from '../utils/currency';
 import { useUiSettings } from '../hooks/useUiSettings';
@@ -2673,6 +2675,7 @@ function PrinterCard({
   checkPrinterFirmware = true,
   dryingPresets = DRYING_PRESETS,
   requirePlateClear = false,
+  showStatusKeys = false,
   pandaBreathState,
   obicoSettings,
   allPrinterIds = [],
@@ -2721,6 +2724,8 @@ function PrinterCard({
   checkPrinterFirmware?: boolean;
   dryingPresets?: Record<string, DryingPreset>;
   requirePlateClear?: boolean;
+  /** Power / plate / print keys on top of the card (#130), a display setting. */
+  showStatusKeys?: boolean;
   pandaBreathState?: PandaBreathStatus['state'] | null;
   obicoSettings?: Pick<AppSettings, 'obico_enabled' | 'obico_ml_url' | 'obico_enabled_printers' | 'external_url'>;
   allPrinterIds?: number[];
@@ -2742,7 +2747,12 @@ function PrinterCard({
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const { showToast } = useToast();
-  const { hasPermission, canModify, authEnabled, isAdmin } = useAuth();
+  const { hasPermission: hasUserPermission, canModify, authEnabled, isAdmin } = useAuth();
+  // A monitor-only printer (#88) is never written to, so every printer control
+  // on its card is off whatever the user's role allows. The note on the card
+  // says why.
+  const hasPermission: typeof hasUserPermission = (permission) =>
+    permission === 'printers:control' && printer.bambu_monitor_only ? false : hasUserPermission(permission);
   const [showMenu, setShowMenu] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deleteArchives, setDeleteArchives] = useState(true);
@@ -2752,6 +2762,7 @@ function PrinterCard({
   const [showMQTTDebug, setShowMQTTDebug] = useState(false);
   const [showPowerOnConfirm, setShowPowerOnConfirm] = useState(false);
   const [showPowerOffConfirm, setShowPowerOffConfirm] = useState(false);
+  const [showPlateConfirm, setShowPlateConfirm] = useState(false);
   const [haToggleConfirm, setHaToggleConfirm] = useState<SmartPlug | null>(null);
   const [showHMSModal, setShowHMSModal] = useState(false);
   // #1546: AI failure detection modal — opens from the AI badge.
@@ -2995,6 +3006,7 @@ function PrinterCard({
   }, [status?.ams, status?.vt_tray, status?.nozzle_rack]);
 
   const isPrusaModelPrinter = isPrusaPrinter(printer);
+  const printerWebUi = printerWebUiUrl(printer);
   const isBambuProvider = !printer.provider || printer.provider === 'bambu';
   const isMoonrakerProvider = printer.provider === 'klipper' || printer.provider === 'mainsail' || printer.provider === 'fluidd';
   const isElegooSDCPProvider = printer.provider === 'elegoo_sdcp';
@@ -3517,6 +3529,15 @@ function PrinterCard({
   // Auto Power Off the printer is powered down exactly when the operator clears the
   // plate. Hiding the control there left no way to release the gate (#2864).
   const showClearPlateButton = needsPlateClear && !isPrintingOrPaused;
+  const panelState = printerPanelState({
+    status,
+    plugState: smartPlug ? plugStatus?.state : null,
+    hasSevereError: filterKnownHMSErrors(status?.hms_errors ?? []).some(isSevereHMSError),
+    requirePlateClear,
+    awaitingPlateClear: status?.awaiting_plate_clear === true,
+    lastPrintStatus: lastPrint?.status,
+  });
+  const panelPrintActive = panelState.print === 'printing' || panelState.print === 'paused' || panelState.print === 'fault';
   const activePrintName = status?.current_print && isPrintingOrPaused
     ? formatPrintName(status.subtask_name || status.current_print || null, status.gcode_file, t, activePlateLabel)
     : null;
@@ -3666,6 +3687,7 @@ function PrinterCard({
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['smartPlugStatus', smartPlug?.id] });
     },
+    onError: (error: Error) => showToast(error.message || t('printers.toast.failedToSendCommand'), 'error'),
   });
 
   const toggleAutoOffMutation = useMutation({
@@ -4981,6 +5003,29 @@ function PrinterCard({
           </div>
         </div>
       )}
+      {showStatusKeys && (
+        <PrinterPanel
+          state={panelState}
+          compact={viewMode === 'compact'}
+          power={smartPlug ? {
+            onClick: () => (panelState.power === 'off' ? setShowPowerOnConfirm(true) : setShowPowerOffConfirm(true)),
+            // One touch on top of the card is too easy to cut a running print with.
+            disabled: panelPrintActive || !hasPermission('smart_plugs:control'),
+            pending: powerControlMutation.isPending,
+            hint: !hasPermission('smart_plugs:control')
+              ? t('printers.permission.noSmartPlugControl')
+              : panelPrintActive
+                ? t('printers.panel.locked')
+                : panelState.power === 'off' ? t('printers.confirm.powerOnTitle') : t('printers.confirm.powerOffTitle'),
+          } : undefined}
+          plate={{
+            onClick: () => setShowPlateConfirm(true),
+            disabled: !hasPermission('printers:clear_plate'),
+            pending: clearPlateMutation.isPending,
+            hint: hasPermission('printers:clear_plate') ? t('printers.plateStatus.markCleared') : t('printers.permission.noControl'),
+          }}
+        />
+      )}
       <CardContent className={`${cardSize >= 3 ? 'p-5' : ''} flex flex-1 flex-col`}>
         {/* Header */}
         <div className={getSpacing()}>
@@ -5003,8 +5048,8 @@ function PrinterCard({
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-2">
                     <h3 className={`font-semibold text-white ${getTitleSize()}`}>{printer.name}</h3>
-                    {/* Connection indicator dot for compact mode */}
-                    {viewMode === 'compact' && (() => {
+                    {/* Connection indicator dot for compact mode; the status keys say more */}
+                    {viewMode === 'compact' && !showStatusKeys && (() => {
                       const hmsErrors = status?.connected && status.hms_errors ? filterKnownHMSErrors(status.hms_errors) : [];
                       const hasSevere = hmsErrors.some(isSevereHMSError);
                       const hasWarning = hmsErrors.length > 0;
@@ -5077,7 +5122,7 @@ function PrinterCard({
                       );
                     })()}
                   </div>
-                  {viewMode === 'compact' && showClearPlateButton && (
+                  {viewMode === 'compact' && !showStatusKeys && showClearPlateButton && (
                     <button
                       type="button"
                       onClick={() => clearPlateMutation.mutate()}
@@ -8278,6 +8323,18 @@ function PrinterCard({
                     onClose={() => setCameraMenuAnchor(null)}
                   />
                 )}
+                {printerWebUi && (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => window.open(printerWebUi, '_blank', 'noopener,noreferrer')}
+                    title={t('printers.openWebUi')}
+                    aria-label={t('printers.openWebUi')}
+                    className={footerIconButtonClass}
+                  >
+                    <ExternalLink className="w-[var(--pc-i4,1rem)] h-[var(--pc-i4,1rem)]" />
+                  </Button>
+                )}
                 {(isBambuProvider || printer.provider === 'prusalink' || printer.provider === 'prusaconnectlocal' || isMoonrakerProvider || isOctoPrintProvider) && (
                   <Button
                     variant="secondary"
@@ -8413,6 +8470,11 @@ function PrinterCard({
             ) : null}
           </DragOverlay>
         </DndContext>
+        {printer.bambu_monitor_only && (
+          <p className="mt-3 text-xs text-bambu-gray" data-testid="monitor-only-note">
+            {t('printers.monitorOnlyNote')}
+          </p>
+        )}
         {/* Scheduled Drying Banner -- inside CardContent so it picks up the
             card's horizontal padding instead of running full-bleed into the
             rounded bottom edge. */}
@@ -8813,6 +8875,21 @@ function PrinterCard({
         </div>
       )}
 
+      {/* Plate confirmation from the panel: it can start the next print */}
+      {showPlateConfirm && (
+        <ConfirmModal
+          title={t('printers.plateStatus.markCleared')}
+          message={t('printers.panel.plateConfirm', { name: printer.name })}
+          confirmText={t('common.confirm')}
+          variant="default"
+          onConfirm={() => {
+            clearPlateMutation.mutate();
+            setShowPlateConfirm(false);
+          }}
+          onCancel={() => setShowPlateConfirm(false)}
+        />
+      )}
+
       {/* Power On Confirmation */}
       {showPowerOnConfirm && smartPlug && (
         <ConfirmModal
@@ -8853,6 +8930,8 @@ function PrinterCard({
           message={
             status?.state === 'RUNNING'
               ? t('printers.confirm.powerOffWarning', { name: printer.name })
+              : showStatusKeys && panelState.power === 'unseen'
+              ? t('printers.panel.unseenPowerOff', { name: printer.name })
               : t('printers.confirm.powerOffMessage', { name: printer.name })
           }
           confirmText={t('printers.confirm.powerOffButton')}
@@ -9445,6 +9524,7 @@ export function AddPrinterModal({
   const isElegooSDCPProvider = form.provider === 'elegoo_sdcp';
   const isOctoPrintProvider = form.provider === 'octoprint';
   const isHttpProvider = isMoonrakerProvider || isPrusaProvider || isElegooSDCPProvider || isOctoPrintProvider;
+  const hasWebUi = isMoonrakerProvider || isPrusaLinkProvider || isPrusaConnectLocalProvider;
   // Providers discovered by an HTTP subnet scan instead of Bambu SSDP.
   const isHttpScanProvider = isMoonrakerProvider || isOctoPrintProvider;
 
@@ -9468,6 +9548,7 @@ export function AddPrinterModal({
       access_code: isHttpProvider ? (form.access_code?.trim() || undefined) : form.access_code,
       api_url: isHttpProvider ? apiUrl : undefined,
       auth_token: isHttpProvider ? ((form.auth_token || '').trim() || undefined) : undefined,
+      remote_web_ui_url: hasWebUi ? (form.remote_web_ui_url || '').trim() || undefined : undefined,
       external_camera_url: externalCameraUrl || undefined,
       external_camera_type: externalCameraUrl ? inferExternalCameraType(externalCameraUrl) : undefined,
       external_camera_enabled: isHttpProvider && Boolean(externalCameraUrl),
@@ -9476,6 +9557,7 @@ export function AddPrinterModal({
       provider_options: isPrusaLinkProvider
         ? buildPrusaLinkProviderOptions(prusaLinkApiAuthMode, form.provider_options)
         : form.provider_options,
+      bambu_monitor_only: (form.provider || 'bambu') === 'bambu' && Boolean(form.bambu_monitor_only),
     };
   };
 
@@ -9530,6 +9612,7 @@ export function AddPrinterModal({
         ip_address: payload.ip_address,
         serial_number: payload.serial_number || undefined,
         access_code: payload.access_code || undefined,
+        bambu_monitor_only: payload.bambu_monitor_only,
       });
       if (result.checks.some((c) => c.status === 'fail')) {
         setSaveWarning(result);
@@ -9746,7 +9829,6 @@ export function AddPrinterModal({
     <>
     <div
       className="fixed inset-0 bg-black/50 flex items-start sm:items-center justify-center z-50 p-4 overflow-y-auto"
-      onClick={onClose}
     >
       <Card className="w-full max-w-md my-auto max-h-[calc(100vh-2rem)] overflow-y-auto" onClick={(e: React.MouseEvent) => e.stopPropagation()}>
         <CardContent>
@@ -10236,6 +10318,22 @@ export function AddPrinterModal({
                 <p className="text-xs text-bambu-gray mt-1">Paste the token value; Printbuddy will add the Bearer prefix when needed.</p>
               </div>
             )}
+            {hasWebUi && (
+              <div>
+                <label htmlFor="remote_web_ui_url" className="block text-sm text-bambu-gray mb-1">
+                  {t('printers.remoteWebUiLabel')}
+                </label>
+                <input
+                  id="remote_web_ui_url"
+                  type="url"
+                  className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none"
+                  value={form.remote_web_ui_url || ''}
+                  onChange={(e) => setForm({ ...form, remote_web_ui_url: e.target.value })}
+                  placeholder="https://fluidd.example.com"
+                />
+                <p className="text-xs text-bambu-gray mt-1">{t('printers.remoteWebUiHelp')}</p>
+              </div>
+            )}
             {isHttpProvider && (
               <div className="rounded-lg border border-bambu-dark-tertiary bg-bambu-dark-secondary/40 p-3 space-y-3">
                 <div>
@@ -10308,6 +10406,23 @@ export function AddPrinterModal({
                 {t('printers.modal.autoArchiveLabel')}
               </label>
             </div>
+            {(!form.provider || form.provider === 'bambu') && (
+              <div>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    id="bambu_monitor_only"
+                    checked={!!form.bambu_monitor_only}
+                    onChange={(e) => setForm({ ...form, bambu_monitor_only: e.target.checked })}
+                    className="rounded border-bambu-dark-tertiary bg-bambu-dark text-bambu-green focus:ring-bambu-green"
+                  />
+                  <label htmlFor="bambu_monitor_only" className="text-sm text-bambu-gray">
+                    {t('printers.modal.monitorOnlyLabel')}
+                  </label>
+                </div>
+                <p className="text-xs text-bambu-gray mt-1">{t('printers.modal.monitorOnlyHelp')}</p>
+              </div>
+            )}
             <div>
               <label htmlFor="reconnect_interval_seconds" className="block text-sm text-bambu-gray mb-1">
                 Offline reconnect interval (seconds)
@@ -10377,6 +10492,7 @@ export function AddPrinterModal({
           ip_address: form.ip_address.trim(),
           serial_number: form.serial_number?.trim() || undefined,
           access_code: form.access_code || undefined,
+          bambu_monitor_only: form.bambu_monitor_only,
         }}
         printerName={form.name || null}
         onClose={() => setShowDiagnostic(false)}
@@ -10704,6 +10820,8 @@ function EditPrinterModal({
     prusa_link_api_auth_mode: parsePrusaLinkApiAuthMode(printer.provider_options),
     is_active: printer.is_active,
     wear_cost_per_hour: printer.wear_cost_per_hour ? String(printer.wear_cost_per_hour) : '',
+    remote_web_ui_url: printer.remote_web_ui_url || '',
+    bambu_monitor_only: printer.bambu_monitor_only ?? false,
   });
   const { data: settings } = useUiSettings();
   const currency = getCurrencySymbol(settings?.currency || 'USD');
@@ -10765,7 +10883,12 @@ function EditPrinterModal({
       is_active: form.is_active,
       // Empty or 0 turns wear cost off for this printer (#694)
       wear_cost_per_hour: Number(form.wear_cost_per_hour) > 0 ? Number(form.wear_cost_per_hour) : null,
+      // Empty clears it; the field only exists for providers that have a web interface
+      remote_web_ui_url: form.remote_web_ui_url.trim() || null,
     };
+    if (isBambuProvider) {
+      data.bambu_monitor_only = form.bambu_monitor_only;
+    }
     if (isPrusaLinkProvider) {
       data.provider_options = buildPrusaLinkProviderOptions(form.prusa_link_api_auth_mode, printer.provider_options);
       if (form.access_code) {
@@ -10796,6 +10919,7 @@ function EditPrinterModal({
         ip_address: form.ip_address.trim(),
         serial_number: printer.serial_number,
         access_code: form.access_code || undefined,
+        bambu_monitor_only: form.bambu_monitor_only,
       });
       if (result.checks.some((c) => c.status === 'fail')) {
         setSaveWarning(result);
@@ -10812,7 +10936,6 @@ function EditPrinterModal({
   return (
     <div
       className="fixed inset-0 bg-black/50 flex items-start sm:items-center justify-center z-50 p-4 overflow-y-auto"
-      onClick={onClose}
     >
       <Card className="w-full max-w-md my-auto max-h-[calc(100vh-2rem)] overflow-y-auto" onClick={(e: React.MouseEvent) => e.stopPropagation()}>
         <CardContent>
@@ -10967,6 +11090,23 @@ function EditPrinterModal({
                 {t('printers.modal.autoArchiveLabel')}
               </label>
             </div>
+            {isBambuProvider && (
+              <div>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    id="edit_bambu_monitor_only"
+                    checked={form.bambu_monitor_only}
+                    onChange={(e) => setForm({ ...form, bambu_monitor_only: e.target.checked })}
+                    className="rounded border-bambu-dark-tertiary bg-bambu-dark text-bambu-green focus:ring-bambu-green"
+                  />
+                  <label htmlFor="edit_bambu_monitor_only" className="text-sm text-bambu-gray">
+                    {t('printers.modal.monitorOnlyLabel')}
+                  </label>
+                </div>
+                <p className="text-xs text-bambu-gray mt-1">{t('printers.modal.monitorOnlyHelp')}</p>
+              </div>
+            )}
             <div>
               <label htmlFor="edit_reconnect_interval_seconds" className="block text-sm text-bambu-gray mb-1">
                 Offline reconnect interval (seconds)
@@ -10983,6 +11123,22 @@ function EditPrinterModal({
               />
               <p className="text-xs text-bambu-gray mt-1">Retries happen in Printbuddy’s backend while the printer is active, without needing this page open.</p>
             </div>
+            {(['klipper', 'mainsail', 'fluidd', 'prusalink', 'prusaconnectlocal'] as string[]).includes(printer.provider) && (
+            <div>
+              <label htmlFor="edit_remote_web_ui_url" className="block text-sm text-bambu-gray mb-1">
+                {t('printers.remoteWebUiLabel')}
+              </label>
+              <input
+                id="edit_remote_web_ui_url"
+                type="url"
+                className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none"
+                value={form.remote_web_ui_url}
+                onChange={(e) => setForm({ ...form, remote_web_ui_url: e.target.value })}
+                placeholder="https://fluidd.example.com"
+              />
+              <p className="text-xs text-bambu-gray mt-1">{t('printers.remoteWebUiHelp')}</p>
+            </div>
+            )}
             <div>
               <label htmlFor="edit_wear_cost" className="block text-sm text-bambu-gray mb-1">
                 {t('printers.modal.wearCostLabel', { currency })}
@@ -12349,6 +12505,7 @@ export function PrintersPage() {
         chamberTempPresets={effectiveChamberTempPresets}
         fanSpeedPresets={effectiveFanSpeedPresets}
         requirePlateClear={settings?.require_plate_clear === true}
+        showStatusKeys={settings?.printer_status_keys === true}
         pandaBreathState={getAssignedPandaBreathState(printer.id, settings?.panda_breath_printer_assignments, pandaBreathStatus)}
         obicoSettings={obicoSettings}
         allPrinterIds={allPrinterIds}

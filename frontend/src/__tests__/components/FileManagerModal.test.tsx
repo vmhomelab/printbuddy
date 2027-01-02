@@ -821,7 +821,7 @@ describe('FileManagerModal', () => {
       }
     });
 
-    it('calls onClose when clicking outside the modal', () => {
+    it('does not close when clicking outside the modal (#108)', () => {
       render(
         <FileManagerModal
           printerId={1}
@@ -830,12 +830,11 @@ describe('FileManagerModal', () => {
         />
       );
 
-      // Click on the backdrop
+      // The dialog holds upload/rename/move input; a stray click must not discard it.
       const backdrop = document.querySelector('.fixed.inset-0');
-      if (backdrop) {
-        fireEvent.click(backdrop);
-        expect(mockOnClose).toHaveBeenCalled();
-      }
+      expect(backdrop).toBeTruthy();
+      fireEvent.click(backdrop!);
+      expect(mockOnClose).not.toHaveBeenCalled();
     });
 
     it('calls onClose when Escape key is pressed', () => {

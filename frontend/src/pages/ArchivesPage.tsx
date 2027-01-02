@@ -5142,7 +5142,6 @@ export function ArchivesPage() {
       {editingLogEntry !== null && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
-          onClick={() => setEditingLogEntry(null)}
         >
           <div
             className="bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-lg w-full max-w-md mx-4 p-6"

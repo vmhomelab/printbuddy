@@ -448,6 +448,9 @@ export default {
     // Files
     files: 'Pliki',
     browseFiles: 'Przeglądaj pliki drukarki',
+    openWebUi: 'Otwórz interfejs WWW drukarki',
+    remoteWebUiLabel: 'Zdalny link do interfejsu WWW',
+    remoteWebUiHelp: 'Adres interfejsu WWW drukarki spoza sieci domowej. Otwierany zamiast adresu lokalnego, gdy Printbuddy nie jest używany w sieci lokalnej.',
     // Smart plug
     autoOffAfterPrint: 'Automatyczne wyłączenie po wydruku',
     autoOffExecuted: 'Wykonano automatyczne wyłączenie - włącz drukarkę, aby zresetować',
@@ -470,6 +473,7 @@ export default {
     state: 'Stan',
     wifiSignalLabel: 'Sygnał WiFi',
     developerMode: 'Tryb dewelopera',
+    monitorOnlyNote: 'Tylko monitorowanie: Printbuddy odczytuje stan, ale nie wysyła poleceń do tej drukarki.',
     enabled: 'Włączony',
     disabled: 'Wyłączony',
     addedOn: 'Dodano',
@@ -569,6 +573,19 @@ export default {
       notCleared: 'Płyta niewyczyszczona',
       inUse: 'Płyta w użyciu',
     },
+    // Keys on top of the card
+    panel: {
+      on: 'Włączona',
+      unseen: 'Włączona, brak połączenia',
+      off: 'Wyłączona',
+      plateFree: 'Wolna',
+      plateWaiting: 'Do opróżnienia',
+      plateInUse: 'W użyciu',
+      cancelled: 'Anulowany',
+      locked: 'Trwa drukowanie: zatrzymaj wydruk przed wyłączeniem',
+      unseenPowerOff: 'Printbuddy nie widzi "{{name}}". Przed wyłączeniem sprawdź, czy nie drukuje.',
+      plateConfirm: 'Czy płyta "{{name}}" jest pusta? Wydruk z kolejki może ruszyć od razu.',
+    },
     // Queue info
     queue: {
       inQueue: '{{count}} wydruk w kolejce',
@@ -630,6 +647,8 @@ export default {
       autoArchiveLabel: 'Automatycznie archiwizuj ukończone wydruki',
       wearCostLabel: 'Koszt zużycia na godzinę druku ({{currency}})',
       wearCostHelp: 'Ile godzina drukowania kosztuje tę drukarkę w zużyciu i częściach. Od teraz jest doliczany do kosztu każdego wydruku; wcześniejsze wydruki nie są zmieniane. Pozostaw puste, aby wyłączyć.',
+      monitorOnlyLabel: 'Tylko monitorowanie (tryb chmury, bez trybu dewelopera)',
+      monitorOnlyHelp: 'Printbuddy tylko odczytuje stan tej drukarki: nie wysyła poleceń i nie usuwa plików. Drukowanie, sterowanie, odczyt profili K i ruchy płyty po wydruku są wyłączone. Dla drukarek pozostawionych w trybie chmury dla Bambu Handy.',
       fromPrinterSettings: 'Z ustawień drukarki',
       modelOptional: 'Model (opcjonalnie)',
       saveChanges: 'Zapisz zmiany',
@@ -1734,7 +1753,6 @@ export default {
     // Badges
     badges: {
       awaitingReview: 'Czeka na przegląd',
-      staged: 'Przygotowane',
       requiresPrevious: 'Wymaga powodzenia poprzedniego',
       autoPowerOff: 'Automatyczne wyłączenie',
       gcodeInjection: 'G-code',
@@ -1746,11 +1764,17 @@ export default {
       title: 'Brak zaplanowanych wydruków',
       description: 'Zaplanuj wydruk ze strony Archiwa za pomocą opcji "Zaplanuj" w menu kontekstowym albo przeciągnij i upuść pliki, aby rozpocząć.',
     },
+    // When a queued print starts
+    start: {
+      scheduled: 'Zaplanowany',
+      late: 'Spóźniony',
+      manual: 'Ręczny start',
+      pressPlay: 'naciśnij ▶',
+      whenFree: 'gdy wolna',
+    },
     // Time
     time: {
       etaIfStartedNow: 'Czas ukończenia, gdyby to zadanie zaczęło się teraz',
-      whenFree: 'Gdy drukarka będzie wolna',
-      overdue: 'Po terminie',
       now: 'Teraz',
       lessThanMinute: 'Za mniej niż minutę',
       inMinutes: 'Za {{count}} min',
@@ -1822,6 +1846,7 @@ export default {
       released: 'Wydruk zwolniony do kolejki',
       startFailed: 'Nie udało się rozpocząć wydruku',
       reorderFailed: 'Nie udało się zmienić kolejności kolejki',
+      savedNotMoved: 'Zapisano, ale nie udało się przenieść wydruku na początek kolejki',
       historyCleared: 'Wyczyszczone elementy historii: {{count}}',
       clearHistoryFailed: 'Nie udało się wyczyścić historii',
       updateFailed: 'Nie udało się zaktualizować elementów',
@@ -2292,6 +2317,8 @@ export default {
       },
     },
     appearance: 'Wygląd',
+    printerStatusKeys: "Przyciski stanu na kartach drukarek",
+    printerStatusKeysDescription: "Pokazuje trzy przyciski u góry każdej karty: zasilanie, płyta i wydruk. Zasilanie przełącza przypisane inteligentne gniazdko, płyta oznacza ją jako wolną; oba najpierw proszą o potwierdzenie.",
     notifications: 'Powiadomienia',
     smartPlugs: 'Inteligentne gniazdka',
     spoolman: 'Spoolman',
@@ -6192,6 +6219,19 @@ export default {
     restoring: 'Przywracanie...',
 
     // Scheduled local backups (#884)
+    gdrive: {
+      title: "Google Drive",
+      description: "Wysyłaj każdą kopię zapasową na własny Dysk Google. Kopie trafiają do folderu „Printbuddy Backups”; liczba przechowywanych kopii obowiązuje także tam.",
+      setup: "Utwórz klienta OAuth w Google Cloud Console (włączone Google Drive API), ustaw aplikację na „W produkcji” (w trybie „Testowanie” token wygasa po 7 dniach) i utwórz token odświeżania dla zakresu https://www.googleapis.com/auth/drive.file.",
+      warning: "Kopia zapasowa zawiera wszystkie hashe haseł i dane uwierzytelniające. Kopia na Dysku nie jest szyfrowana przez Printbuddy.",
+      clientId: "Identyfikator klienta",
+      clientSecret: "Klucz tajny klienta",
+      refreshToken: "Token odświeżania",
+      secretSet: "Zapisano — zostaw puste, aby zachować",
+      save: "Zapisz",
+      test: "Testuj połączenie",
+      testing: "Testowanie…",
+    },
     scheduledBackup: 'Zaplanowane kopie zapasowe',
     scheduledBackupDescription: 'Automatycznie twórz migawki kopii zapasowych według harmonogramu. Katalog wyjściowy można zamontować na NAS lub zewnętrznym magazynie danych.',
     frequency: 'Częstotliwość',

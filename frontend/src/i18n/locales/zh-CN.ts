@@ -443,6 +443,9 @@ export default {
     // Files
     files: '文件',
     browseFiles: '浏览打印机文件',
+    openWebUi: '打开打印机网页界面',
+    remoteWebUiLabel: '远程网页界面链接',
+    remoteWebUiHelp: '从家庭网络外访问打印机网页界面的地址。当不是通过本地网络访问 Printbuddy 时，将打开此地址而不是本地地址。',
     // Smart plug
     autoOffAfterPrint: '打印后自动关机',
     autoOffExecuted: '已执行自动关机 - 开启打印机以重置',
@@ -465,6 +468,7 @@ export default {
     state: '状态',
     wifiSignalLabel: 'WiFi 信号',
     developerMode: '开发者模式',
+    monitorOnlyNote: '仅监控：Printbuddy 读取状态，但不向这台打印机发送命令。',
     enabled: '已启用',
     disabled: '已禁用',
     addedOn: '添加日期',
@@ -564,6 +568,19 @@ export default {
       notCleared: '打印板未清理',
       inUse: '打印板使用中',
     },
+    // Keys on top of the card
+    panel: {
+      on: '已开机',
+      unseen: '已开机，未连接',
+      off: '已关机',
+      plateFree: '空闲',
+      plateWaiting: '待清理',
+      plateInUse: '使用中',
+      cancelled: '已取消',
+      locked: '正在打印：关机前请先停止打印',
+      unseenPowerOff: 'Printbuddy 看不到“{{name}}”。关机前请确认它没有在打印。',
+      plateConfirm: '“{{name}}”的打印板是空的吗？队列中的打印可能会立即开始。',
+    },
     // Queue info
     queue: {
       inQueue: '队列中有 {{count}} 个打印任务',
@@ -628,6 +645,8 @@ export default {
       autoArchiveLabel: '自动归档已完成的打印',
       wearCostLabel: '每打印小时磨损成本（{{currency}}）',
       wearCostHelp: '这台打印机每打印一小时的磨损和零件成本。从现在起计入每次打印的成本，之前的打印不受影响。留空即关闭。',
+      monitorOnlyLabel: '仅监控（云模式，未开启开发者模式）',
+      monitorOnlyHelp: 'Printbuddy 只读取这台打印机的状态，不发送任何命令，也不删除文件。打印、打印机控制、K 值配置读取以及打印后的热床复位移动都会关闭。适用于为使用 Bambu Handy 而保持云模式的打印机。',
       fromPrinterSettings: '来自打印机设置',
       modelOptional: '型号（可选）',
       saveChanges: '保存更改',
@@ -1717,7 +1736,6 @@ export default {
     // Badges
     badges: {
       awaitingReview: '等待审核',
-      staged: '已暂存',
       requiresPrevious: '需要前一个成功',
       autoPowerOff: '自动关机',
       gcodeInjection: 'G-code',
@@ -1729,11 +1747,17 @@ export default {
       title: '没有排程的打印',
       description: '从归档页面使用右键菜单中的"排程"选项来排程打印，或拖放文件开始。',
     },
+    // When a queued print starts
+    start: {
+      scheduled: '已排程',
+      late: '已延迟',
+      manual: '手动启动',
+      pressPlay: '按 ▶',
+      whenFree: '空闲时开始',
+    },
     // Time
     time: {
       etaIfStartedNow: '若此任务现在开始的预计完成时间',
-      whenFree: '有空闲打印机时',
-      overdue: '已逾期',
       now: '现在',
       lessThanMinute: '不到一分钟',
       inMinutes: '{{count}} 分钟后',
@@ -1822,6 +1846,7 @@ export default {
       released: '打印已释放到队列',
       startFailed: '开始打印失败',
       reorderFailed: '重新排序队列失败',
+      savedNotMoved: '已保存，但无法将打印任务移到队列最前面',
       historyCleared: '已清除 {{count}} 条历史记录',
       clearHistoryFailed: '清除历史失败',
       updateFailed: '更新项目失败',
@@ -2271,6 +2296,8 @@ export default {
       },
     },
     appearance: '外观',
+    printerStatusKeys: "打印机卡片上的状态按键",
+    printerStatusKeysDescription: "在每张打印机卡片顶部显示三个按键：电源、打印板和打印。电源控制已分配的智能插座，打印板将其标记为已清空；两者都会先请求确认。",
     notifications: '通知',
     smartPlugs: '智能插座',
     spoolman: 'Spoolman',
@@ -6126,6 +6153,19 @@ export default {
     restoring: '恢复中...',
 
     // Scheduled local backups (#884)
+    gdrive: {
+      title: "Google 云端硬盘",
+      description: "将每个备份上传到您自己的 Google 云端硬盘。备份保存在“Printbuddy Backups”文件夹中，保留数量同样适用于该文件夹。",
+      setup: "在 Google Cloud Console 中创建 OAuth 客户端（启用 Google Drive API），将应用设为“正式版”（处于“测试”状态时令牌 7 天后失效），并为范围 https://www.googleapis.com/auth/drive.file 创建刷新令牌。",
+      warning: "备份包含所有密码哈希和凭据。云端硬盘中的副本不会由 Printbuddy 加密。",
+      clientId: "客户端 ID",
+      clientSecret: "客户端密钥",
+      refreshToken: "刷新令牌",
+      secretSet: "已保存 — 留空以保持不变",
+      save: "保存",
+      test: "测试连接",
+      testing: "测试中…",
+    },
     scheduledBackup: '定时备份',
     scheduledBackupDescription: '按计划自动创建备份快照。输出目录可以挂载到 NAS 或外部存储。',
     frequency: '频率',

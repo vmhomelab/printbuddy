@@ -262,7 +262,7 @@ function EditPlanItemModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" onClick={onClose}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
       <div
         className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-xl border border-bambu-dark-tertiary bg-bambu-dark-secondary shadow-xl"
         onClick={(e) => e.stopPropagation()}
@@ -558,7 +558,7 @@ function AddPlatesModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" onClick={onClose}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
       <div
         className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-bambu-dark-tertiary bg-bambu-dark-secondary shadow-xl"
         onClick={(e) => e.stopPropagation()}

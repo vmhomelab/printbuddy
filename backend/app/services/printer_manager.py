@@ -1047,6 +1047,7 @@ class PrinterManager:
                 on_finish_photo_moment=on_finish_photo_moment,
                 on_assignment_verified=on_assignment_verified,
                 on_tray_change=on_tray_change,
+                monitor_only=bool(getattr(printer, "bambu_monitor_only", False)),
             )
         else:
             client = create_printer_client(
@@ -1330,6 +1331,7 @@ class PrinterManager:
         api_url: str | None = None,
         auth_token: str | None = None,
         provider_options: str | None = None,
+        bambu_monitor_only: bool = False,
     ) -> dict:
         """Test connection to a printer without persisting.
 
@@ -1404,6 +1406,7 @@ class PrinterManager:
             ip_address=ip_address,
             serial_number=serial_number,
             access_code=access_code,
+            monitor_only=bambu_monitor_only,
         )
 
         try:

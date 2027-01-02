@@ -8,6 +8,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from backend.app.core.auth import RequireAdminIfAuthEnabled, RequirePermissionIfAuthEnabled
 from backend.app.core.permissions import Permission
 from backend.app.models.user import User
+from backend.app.services.google_drive_backup import GoogleDriveError, check_connection
 from backend.app.services.local_backup import local_backup_service
 
 logger = logging.getLogger(__name__)
@@ -51,6 +52,19 @@ async def check_path(
     """
     settings = await local_backup_service._load_settings()
     return local_backup_service.check_path(settings["path"])
+
+
+@router.post("/gdrive/test")
+async def test_gdrive(
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.SETTINGS_BACKUP),
+):
+    """Check the stored Google Drive credentials (sign in, find or create the backup folder)."""
+    settings = await local_backup_service._load_settings()
+    try:
+        message = await check_connection(settings["gdrive_credentials"])
+    except GoogleDriveError as e:
+        return {"success": False, "message": str(e)}
+    return {"success": True, "message": message}
 
 
 @router.post("/run")

@@ -45,6 +45,7 @@ import { GitHubRestoreModal } from './GitHubRestoreModal';
 import { useToast } from '../contexts/ToastContext';
 import { formatRelativeTime, parseUTCDate } from '../utils/date';
 import { NumberInput } from './NumberInput';
+import { GoogleDriveBackupCard } from './GoogleDriveBackupCard';
 
 function formatDateTime(dateStr: string | null): string {
   if (!dateStr) return '-';
@@ -1510,6 +1511,8 @@ export function GitHubBackupSettings() {
             )}
           </CardContent>
         </Card>
+
+        <GoogleDriveBackupCard />
       </div>
 
       {/* Restore from the Git backup repository (#2656) */}

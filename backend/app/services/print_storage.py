@@ -56,6 +56,11 @@ _EXTERNAL_STORAGE_SCHEME = "ftp"
 # downloadable over FTPS.
 _LOCAL_FILE_SCHEME = "file"
 
+# ``https://`` (or ``http://``) is a Bambu Cloud dispatch: a signed download URL
+# for the cloud copy of the job. It says nothing about where the printer keeps
+# the file once downloaded, so it is answered as unknown rather than internal.
+_CLOUD_DOWNLOAD_SCHEMES = ("http", "https")
+
 # Internal roots seen in ``file://`` paths. ``/userdata`` is where the model
 # cache lives (``/userdata/model/history/<name>``, confirmed via the printer's
 # own file listing), and port 990 does not serve it.
@@ -158,6 +163,13 @@ def url_is_external_storage(project_url: str | None) -> bool | None:
         # 3MF, when the sweep would have found it immediately.
         if path.startswith(_INTERNAL_FILE_PREFIXES):
             return False
+        return None
+    if scheme in _CLOUD_DOWNLOAD_SCHEMES:
+        # A Bambu Cloud print (Handy, or Studio in cloud mode): the printer
+        # downloads the 3MF itself from a signed URL and, with a card in, keeps
+        # it under /cache/<project>.3mf, where FTPS serves it (measured on an
+        # A1, firmware 01.09.00.00). The URL names the cloud object, not the
+        # printer's storage, so it is no evidence either way: sweep.
         return None
     return False
 

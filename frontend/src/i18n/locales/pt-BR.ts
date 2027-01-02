@@ -443,6 +443,9 @@ export default {
     // Files
     files: 'Arquivos',
     browseFiles: 'Procurar arquivos da impressora',
+    openWebUi: 'Abrir interface web da impressora',
+    remoteWebUiLabel: 'Link remoto da interface web',
+    remoteWebUiHelp: 'Endereço da interface web da impressora fora da rede local. Aberto no lugar do endereço local quando o Printbuddy não é acessado pela rede local.',
     // Smart plug
     autoOffAfterPrint: 'Desligamento automático após impressão',
     autoOffExecuted: 'Desligamento automático executado - ligue a impressora para reiniciar',
@@ -465,6 +468,7 @@ export default {
     state: 'Estado',
     wifiSignalLabel: 'Sinal WiFi',
     developerMode: 'Modo desenvolvedor',
+    monitorOnlyNote: 'Somente monitoramento: o Printbuddy lê o status, mas não envia comandos a esta impressora.',
     enabled: 'Ativado',
     disabled: 'Desativado',
     addedOn: 'Adicionada em',
@@ -564,6 +568,19 @@ export default {
       notCleared: 'Placa não liberada',
       inUse: 'Placa em uso',
     },
+    // Keys on top of the card
+    panel: {
+      on: 'Ligada',
+      unseen: 'Ligada, sem conexão',
+      off: 'Desligada',
+      plateFree: 'Livre',
+      plateWaiting: 'A esvaziar',
+      plateInUse: 'Em uso',
+      cancelled: 'Cancelada',
+      locked: 'Imprimindo: pare a impressão antes de desligar',
+      unseenPowerOff: 'O Printbuddy não vê "{{name}}". Verifique se não está imprimindo antes de desligar.',
+      plateConfirm: 'A mesa de "{{name}}" está vazia? Uma impressão na fila pode começar na hora.',
+    },
     // Queue info
     queue: {
       inQueue: '{{count}} impressão na fila',
@@ -628,6 +645,8 @@ export default {
       autoArchiveLabel: 'Arquivar automaticamente impressões concluídas',
       wearCostLabel: 'Custo de desgaste por hora de impressão ({{currency}})',
       wearCostHelp: 'Quanto uma hora de impressão custa a esta impressora em desgaste e peças. É somado ao custo de cada impressão a partir de agora; impressões anteriores não mudam. Deixe vazio para desativar.',
+      monitorOnlyLabel: 'Somente monitoramento (modo nuvem, sem modo desenvolvedor)',
+      monitorOnlyHelp: 'O Printbuddy apenas lê o status desta impressora: não envia comandos nem apaga arquivos. Impressão, controles, leitura de perfis K e os movimentos da placa após a impressão ficam desligados. Para impressoras mantidas em modo nuvem por causa do Bambu Handy.',
       fromPrinterSettings: 'A partir das configurações da impressora',
       modelOptional: 'Modelo (opcional)',
       saveChanges: 'Salvar alterações',
@@ -1717,7 +1736,6 @@ export default {
     // Badges
     badges: {
       awaitingReview: 'Aguardando revisão',
-      staged: 'Preparado (início manual)',
       requiresPrevious: 'Requer sucesso anterior',
       autoPowerOff: 'Desligamento automático',
       gcodeInjection: 'G-code',
@@ -1729,11 +1747,17 @@ export default {
       title: 'Nenhuma impressão agendada',
       description: 'Agende uma impressão a partir da página de Arquivos usando a opção "Agendar" no menu de contexto, ou arraste e solte arquivos para começar.',
     },
+    // When a queued print starts
+    start: {
+      scheduled: 'Agendada',
+      late: 'Atrasada',
+      manual: 'Início manual',
+      pressPlay: 'aperte ▶',
+      whenFree: 'quando livre',
+    },
     // Time
     time: {
       etaIfStartedNow: 'Horário de conclusão se este trabalho começasse agora',
-      whenFree: 'Quando uma impressora estiver livre',
-      overdue: 'Atrasado',
       now: 'Agora',
       lessThanMinute: 'Em menos de um minuto',
       inMinutes: 'Em {{count}} min',
@@ -1822,6 +1846,7 @@ export default {
       released: 'Impressão liberada para a fila',
       startFailed: 'Falha ao iniciar impressão',
       reorderFailed: 'Falha ao reordenar fila',
+      savedNotMoved: 'Salvo, mas não foi possível mover a impressão para o início da fila',
       historyCleared: 'Limpar {{count}} item(s) do histórico',
       clearHistoryFailed: 'Falha ao limpar histórico',
       updateFailed: 'Falha ao atualizar itens',
@@ -2271,6 +2296,8 @@ export default {
       },
     },
     appearance: 'Aparência',
+    printerStatusKeys: "Teclas de estado nos cartões das impressoras",
+    printerStatusKeysDescription: "Mostra três teclas no topo de cada cartão: energia, mesa e impressão. Energia aciona a tomada inteligente atribuída e mesa a marca como livre; ambas pedem confirmação.",
     notifications: 'Notificações',
     smartPlugs: 'Tomadas Inteligentes',
     spoolman: 'Spoolman',
@@ -6126,6 +6153,19 @@ export default {
     restoring: 'Restaurando...',
 
     // Scheduled local backups (#884)
+    gdrive: {
+      title: "Google Drive",
+      description: "Envie cada backup para o seu próprio Google Drive. Os backups ficam na pasta \"Printbuddy Backups\"; a quantidade de retenção também vale lá.",
+      setup: "Crie um cliente OAuth no Google Cloud Console (API do Google Drive ativada), defina o app como \"Em produção\" (em \"Teste\" o token expira após 7 dias) e crie um refresh token para o escopo https://www.googleapis.com/auth/drive.file.",
+      warning: "Um backup contém todos os hashes de senha e credenciais. A cópia no Drive não é criptografada pelo Printbuddy.",
+      clientId: "ID do cliente",
+      clientSecret: "Segredo do cliente",
+      refreshToken: "Token de atualização",
+      secretSet: "Salvo — deixe vazio para manter",
+      save: "Salvar",
+      test: "Testar conexão",
+      testing: "Testando…",
+    },
     scheduledBackup: 'Backups agendados',
     scheduledBackupDescription: 'Cria automaticamente snapshots de backup conforme agendamento. O diretório de saída pode ser montado em um NAS ou armazenamento externo.',
     frequency: 'Frequência',

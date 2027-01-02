@@ -3720,6 +3720,7 @@ async def scan_timelapse(
         verified=matching_file.get("size") is not None,
         printer_model=printer.model,
         printer_name=printer.name,
+        monitor_only=bool(getattr(printer, "bambu_monitor_only", False)),
     )
 
     return {
@@ -3850,6 +3851,7 @@ async def select_timelapse(
         verified=expected_size is not None,
         printer_model=printer.model,
         printer_name=printer.name,
+        monitor_only=bool(getattr(printer, "bambu_monitor_only", False)),
     )
 
     return {

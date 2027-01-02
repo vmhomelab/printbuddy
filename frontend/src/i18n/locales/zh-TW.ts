@@ -443,6 +443,9 @@ export default {
     // Files
     files: '檔案',
     browseFiles: '瀏覽印表機檔案',
+    openWebUi: '開啟印表機網頁介面',
+    remoteWebUiLabel: '遠端網頁介面連結',
+    remoteWebUiHelp: '從家用網路外存取印表機網頁介面的位址。當不是透過本機網路存取 Printbuddy 時，會開啟此位址而非本機位址。',
     // Smart plug
     autoOffAfterPrint: '列印後自動關機',
     autoOffExecuted: '已執行自動關機 - 開啟印表機以重設',
@@ -465,6 +468,7 @@ export default {
     state: '狀態',
     wifiSignalLabel: 'Wi-Fi 訊號',
     developerMode: '開發者模式',
+    monitorOnlyNote: '僅監控：Printbuddy 讀取狀態，但不向這台印表機傳送指令。',
     enabled: '已啟用',
     disabled: '已停用',
     addedOn: '新增日期',
@@ -564,6 +568,19 @@ export default {
       notCleared: '列印板未清理',
       inUse: '列印板使用中',
     },
+    // Keys on top of the card
+    panel: {
+      on: '已開機',
+      unseen: '已開機，未連線',
+      off: '已關機',
+      plateFree: '空閒',
+      plateWaiting: '待清理',
+      plateInUse: '使用中',
+      cancelled: '已取消',
+      locked: '正在列印：關機前請先停止列印',
+      unseenPowerOff: 'Printbuddy 看不到「{{name}}」。關機前請確認它沒有在列印。',
+      plateConfirm: '「{{name}}」的列印板是空的嗎？佇列中的列印可能會立即開始。',
+    },
     // Queue info
     queue: {
       inQueue: '佇列中有 {{count}} 個列印任務',
@@ -628,6 +645,8 @@ export default {
       autoArchiveLabel: '自動歸檔已完成的列印',
       wearCostLabel: '每列印小時磨損成本（{{currency}}）',
       wearCostHelp: '這台印表機每列印一小時的磨損與零件成本。從現在起計入每次列印的成本，先前的列印不受影響。留空即關閉。',
+      monitorOnlyLabel: '僅監控（雲端模式，未開啟開發者模式）',
+      monitorOnlyHelp: 'Printbuddy 只讀取這台印表機的狀態，不傳送任何指令，也不刪除檔案。列印、印表機控制、K 值設定讀取以及列印後的熱床復位移動都會關閉。適用於為使用 Bambu Handy 而保持雲端模式的印表機。',
       fromPrinterSettings: '來自印表機設定',
       modelOptional: '型號（可選）',
       saveChanges: '儲存更改',
@@ -1717,7 +1736,6 @@ export default {
     // Badges
     badges: {
       awaitingReview: '等待審核',
-      staged: '已暫存',
       requiresPrevious: '需要前一個成功',
       autoPowerOff: '自動關機',
       gcodeInjection: 'G-code',
@@ -1729,11 +1747,17 @@ export default {
       title: '沒有排程的列印',
       description: '從歸檔頁面使用右鍵選單中的"排程"選項來排程列印，或拖放檔案開始。',
     },
+    // When a queued print starts
+    start: {
+      scheduled: '已排程',
+      late: '已延遲',
+      manual: '手動啟動',
+      pressPlay: '按 ▶',
+      whenFree: '空閒時開始',
+    },
     // Time
     time: {
       etaIfStartedNow: '若此工作現在開始的預計完成時間',
-      whenFree: '有空閒印表機時',
-      overdue: '已逾期',
       now: '現在',
       lessThanMinute: '不到一分鐘',
       inMinutes: '{{count}} 分鐘後',
@@ -1822,6 +1846,7 @@ export default {
       released: '列印已加入佇列',
       startFailed: '開始列印失敗',
       reorderFailed: '重新排序佇列失敗',
+      savedNotMoved: '已儲存，但無法將列印工作移到佇列最前面',
       historyCleared: '已清除 {{count}} 條歷史紀錄',
       clearHistoryFailed: '清除歷史失敗',
       updateFailed: '更新項目失敗',
@@ -2271,6 +2296,8 @@ export default {
       },
     },
     appearance: '外觀',
+    printerStatusKeys: "印表機卡片上的狀態按鍵",
+    printerStatusKeysDescription: "在每張印表機卡片頂部顯示三個按鍵：電源、列印板和列印。電源控制已指派的智慧插座，列印板將其標記為已清空；兩者都會先要求確認。",
     notifications: '通知',
     smartPlugs: '智慧插座',
     spoolman: 'Spoolman',
@@ -6126,6 +6153,19 @@ export default {
     restoring: '恢復中...',
 
     // Scheduled local backups (#884)
+    gdrive: {
+      title: "Google 雲端硬碟",
+      description: "將每個備份上傳到您自己的 Google 雲端硬碟。備份儲存在「Printbuddy Backups」資料夾中，保留數量同樣適用於該資料夾。",
+      setup: "在 Google Cloud Console 中建立 OAuth 用戶端（啟用 Google Drive API），將應用程式設為「正式版」（處於「測試」狀態時權杖 7 天後失效），並為範圍 https://www.googleapis.com/auth/drive.file 建立重新整理權杖。",
+      warning: "備份包含所有密碼雜湊與憑證。雲端硬碟中的副本不會由 Printbuddy 加密。",
+      clientId: "用戶端 ID",
+      clientSecret: "用戶端密鑰",
+      refreshToken: "重新整理權杖",
+      secretSet: "已儲存 — 留空以保持不變",
+      save: "儲存",
+      test: "測試連線",
+      testing: "測試中…",
+    },
     scheduledBackup: '排程備份',
     scheduledBackupDescription: '依排程自動建立備份快照。輸出目錄可掛載到 NAS 或外部儲存。',
     frequency: '頻率',

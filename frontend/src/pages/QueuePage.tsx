@@ -90,6 +90,8 @@ import { ColorSubstitutionNotes } from '../components/ColorSubstitutionNotes';
 import { QueueTimelineView } from '../components/QueueTimelineView';
 import { QueueProjectModal } from '../components/QueueProjectModal';
 import { compareQueueOrder } from '../utils/queueOrder';
+import { firstQueueStart, queueStarts, type QueueStart } from '../utils/queueStart';
+import { QueueStartTag } from '../components/QueueStartTag';
 import { BatchOrdersView } from '../components/BatchOrdersView';
 import { ThumbnailHoverPreview } from '../components/ThumbnailHoverPreview';
 import { buildLoadedFilaments, type LoadedFilament } from '../hooks/useFilamentMapping';
@@ -593,6 +595,7 @@ function SortableQueueItem({
   printerState,
   showEta = false,
   etaNow,
+  start,
   t,
 }: {
   item: PrintQueueItem;
@@ -622,6 +625,8 @@ function SortableQueueItem({
   // screen quotes the same clock.
   showEta?: boolean;
   etaNow?: number;
+  // When a pending item starts; also decided by the page, which knows the line.
+  start?: QueueStart;
   t: (key: string, options?: Record<string, unknown>) => string;
 }) {
   const { hasAnyPermission } = useAuth();
@@ -749,6 +754,7 @@ function SortableQueueItem({
       style={style}
       className={`
         group relative bg-bambu-dark-secondary rounded-xl border transition-all duration-200
+        ${start ? 'sm:flex sm:border-l-0' : ''}
         border-l-[3px] ${
           isPrinting ? 'border-l-blue-500' :
           isPending ? 'border-l-yellow-500' :
@@ -771,7 +777,9 @@ function SortableQueueItem({
         <div className="sm:hidden absolute left-0 top-3 bottom-3 w-1 rounded-full bg-bambu-green" />
       )}
 
-      <div className="flex items-start sm:items-center gap-2 sm:gap-4 p-3 sm:p-4">
+      {start && <QueueStartTag start={start} now={etaNow ?? Date.now()} timeFormat={timeFormat} />}
+
+      <div className="flex min-w-0 flex-1 items-start sm:items-center gap-2 sm:gap-4 p-3 sm:p-4">
         {/* Mobile reorder arrows (#2667). The desktop drag handle is hidden on
             phones and touch-drag is unreliable there, so pending rows get
             tap-to-move up/down controls instead. Shown only below `sm`. */}
@@ -1006,31 +1014,15 @@ function SortableQueueItem({
                 {item.created_by_username}
               </span>
             )}
-            {isPending && !item.manual_start && (
-              <span className="flex items-center gap-1.5">
-                <Clock className="w-3.5 h-3.5" />
-                {/* An item with no scheduled time used to render as "ASAP", which is the
-                    name of a dispatch mode the user may well not have picked -- ASAP and
-                    Queue differ only in insert position, and neither is stored on the
-                    item, so the two are indistinguishable here. Someone who chose Queue
-                    saw their row labelled ASAP and read it as Printbuddy overriding them
-                    (#2557, #3018). This column answers "when does it run", so it now says
-                    that instead of borrowing a mode name. */}
-                {item.scheduled_time
-                  ? ((parseUTCDate(item.scheduled_time)?.getTime() ?? 0) - Date.now() < -60000
-                      ? t?.('queue.time.overdue') ?? 'Overdue'
-                      : formatRelativeTime(item.scheduled_time, timeFormat, t))
-                  : t?.('queue.time.whenFree') ?? 'When a printer is free'}
-              </span>
-            )}
           </div>
 
           {/* Options badges */}
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 mt-1.5 sm:mt-2">
-            {item.manual_start && (
+            {/* The rest of "when does it run" is on the start label. */}
+            {item.manual_start && awaitingReview && (
               <span className="text-[10px] sm:text-xs px-1.5 sm:px-2 py-0.5 bg-purple-50 dark:bg-purple-500/10 text-purple-700 dark:text-purple-400 rounded-full border border-purple-200 dark:border-purple-500/20 flex items-center gap-1">
                 <Hand className="w-2.5 h-2.5 sm:w-3 sm:h-3" />
-                {awaitingReview ? t('queue.badges.awaitingReview') : t('queue.badges.staged')}
+                {t('queue.badges.awaitingReview')}
               </span>
             )}
             {item.require_previous_success && (
@@ -1283,6 +1275,7 @@ interface QueueRowRenderProps {
   // measured from (#2740).
   etaEligibleIds: Set<number>;
   etaNow: number;
+  starts: Map<number, QueueStart>;
   aggregateForRows: (rows: QueueRow[]) => { count: number; time: number; weight: number };
   // Mobile tap-to-reorder (#2667). onMoveUp/onMoveDown move this whole row
   // (single item or batch) one step among its siblings; onMoveBlock is the
@@ -1313,6 +1306,7 @@ function QueueRowRender(props: QueueRowRenderProps) {
     t,
     etaEligibleIds,
     etaNow,
+    starts,
     onMoveUp,
     onMoveDown,
     onLinkProject,
@@ -1339,6 +1333,7 @@ function QueueRowRender(props: QueueRowRenderProps) {
         canModify={canModify}
         showEta={etaEligibleIds.has(row.item.id)}
         etaNow={etaNow}
+        start={starts.get(row.item.id)}
         t={t}
       />
     );
@@ -1367,6 +1362,7 @@ function SortableBatchRow({
   t,
   etaEligibleIds,
   etaNow,
+  starts,
   aggregateForRows,
   onMoveUp,
   onMoveDown,
@@ -1403,6 +1399,7 @@ function SortableBatchRow({
       ? 'printing'
       : 'pending';
   const pendingChildren = batchRow.items.filter((i) => i.status === 'pending').length;
+  const groupStart = firstQueueStart(batchRow.items.map((i) => starts.get(i.id)));
 
   return (
     <div
@@ -1412,8 +1409,10 @@ function SortableBatchRow({
         isDragging ? 'opacity-50 scale-[1.01] shadow-xl z-50' : ''
       }`}
     >
+      <div className={groupStart ? 'sm:flex' : undefined}>
+      {groupStart && <QueueStartTag start={groupStart} now={etaNow} timeFormat={timeFormat} />}
       {/* Parent header */}
-      <div className="flex items-center gap-2 sm:gap-3 p-3 sm:p-4">
+      <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3 p-3 sm:p-4">
         {/* Mobile reorder arrows for the whole group (#2667), mirroring the
             desktop drag handle which is hidden on phones. */}
         {canReorder && (onMoveUp || onMoveDown) && (
@@ -1530,6 +1529,7 @@ function SortableBatchRow({
           )}
         </div>
       </div>
+      </div>
 
       {/* Children (only when expanded) */}
       {!collapsed && (
@@ -1563,6 +1563,7 @@ function SortableBatchRow({
               canModify={canModify}
               showEta={etaEligibleIds.has(child.id)}
               etaNow={etaNow}
+              start={starts.get(child.id)}
               t={t}
             />
           ))}
@@ -2385,13 +2386,20 @@ export function QueuePage() {
   // structural sharing keeps the reference stable), so drive it from a clock of
   // our own. Only runs while an ETA is actually on screen.
   const [etaNow, setEtaNow] = useState(() => Date.now());
-  const hasEtas = etaEligibleIds.size > 0;
+  // A scheduled start turns late on its own too.
+  const hasEtas = etaEligibleIds.size > 0 || (queue?.some((i) => i.status === 'pending' && i.scheduled_time) ?? false);
   useEffect(() => {
     if (!hasEtas) return;
     setEtaNow(Date.now());
     const id = setInterval(() => setEtaNow(Date.now()), 30000);
     return () => clearInterval(id);
   }, [hasEtas]);
+
+  // From the unfiltered queue as well: a hidden item still stands in line.
+  const starts = useMemo(
+    () => queueStarts(queue ?? [], { shortestFirst: settings?.queue_shortest_first ?? false, now: etaNow, printers }),
+    [queue, settings?.queue_shortest_first, etaNow, printers],
+  );
 
   // Get unique printer IDs from active items to fetch their statuses
   const activePrinterIds = useMemo(() => {
@@ -3253,6 +3261,7 @@ export function QueuePage() {
                           t={t}
                           etaEligibleIds={etaEligibleIds}
                           etaNow={etaNow}
+                          starts={starts}
                           aggregateForRows={aggregateForRows}
                           {...rowMovers(groupedRows, idx)}
                           onMoveBlock={canReorderManually ? moveBlockRelativeTo : undefined}
@@ -3295,6 +3304,7 @@ export function QueuePage() {
                                   t={t}
                                   etaEligibleIds={etaEligibleIds}
                                   etaNow={etaNow}
+                                  starts={starts}
                                   aggregateForRows={aggregateForRows}
                                   {...rowMovers(bucket.rows, idx)}
                                   onMoveBlock={canReorderManually ? moveBlockRelativeTo : undefined}

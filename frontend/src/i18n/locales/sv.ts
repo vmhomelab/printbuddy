@@ -446,6 +446,9 @@ export default {
     // Files
     files: 'Filer',
     browseFiles: 'Bläddra bland skrivarens filer',
+    openWebUi: 'Öppna skrivarens webbgränssnitt',
+    remoteWebUiLabel: 'Fjärrlänk till webbgränssnittet',
+    remoteWebUiHelp: 'Adress till skrivarens webbgränssnitt utanför hemnätverket. Öppnas i stället för den lokala adressen när Printbuddy inte nås via det lokala nätverket.',
     // Smart plug
     autoOffAfterPrint: 'Automatisk avstängning efter utskrift',
     autoOffExecuted: 'Auto-avstängning utfördes – sätt på skrivaren för att återställa',
@@ -468,6 +471,7 @@ export default {
     state: 'Status',
     wifiSignalLabel: 'WiFi-signal',
     developerMode: 'Utvecklarläge',
+    monitorOnlyNote: 'Endast övervakning: Printbuddy läser status men skickar inga kommandon till den här skrivaren.',
     enabled: 'Aktiverad',
     disabled: 'Inaktiverad',
     addedOn: 'Tillagd',
@@ -567,6 +571,19 @@ export default {
       notCleared: 'Platta ej tömd',
       inUse: 'Platta i användning',
     },
+    // Keys on top of the card
+    panel: {
+      on: 'På',
+      unseen: 'På, inte ansluten',
+      off: 'Av',
+      plateFree: 'Ledig',
+      plateWaiting: 'Ska tömmas',
+      plateInUse: 'Används',
+      cancelled: 'Avbruten',
+      locked: 'Skriver ut: stoppa utskriften innan du stänger av',
+      unseenPowerOff: 'Printbuddy ser inte "{{name}}". Kontrollera att den inte skriver ut innan du stänger av.',
+      plateConfirm: 'Är plattan på "{{name}}" tom? En utskrift i kön kan starta direkt.',
+    },
     // Queue info
     queue: {
       inQueue: '{{count}} utskrift i kö',
@@ -628,6 +645,8 @@ export default {
       autoArchiveLabel: 'Auto-arkivera färdiga utskrifter',
       wearCostLabel: 'Slitagekostnad per utskriftstimme ({{currency}})',
       wearCostHelp: 'Vad en timmes utskrift kostar den här skrivaren i slitage och delar. Läggs från och med nu till kostnaden för varje utskrift; tidigare utskrifter ändras inte. Lämna tomt för att stänga av.',
+      monitorOnlyLabel: 'Endast övervakning (molnläge, utan utvecklarläge)',
+      monitorOnlyHelp: 'Printbuddy läser bara status från den här skrivaren: den skickar inga kommandon och tar inte bort några filer. Utskrift, styrning, läsning av K-profiler och plattrörelserna efter utskrift är avstängda. För skrivare som står kvar i molnläge för Bambu Handy.',
       fromPrinterSettings: 'Från skrivarens inställningar',
       modelOptional: 'Modell (valfritt)',
       saveChanges: 'Spara ändringar',
@@ -1732,7 +1751,6 @@ export default {
     // Badges
     badges: {
       awaitingReview: 'Väntar på granskning',
-      staged: 'Förberedd',
       requiresPrevious: 'Kräver tidigare framgång',
       autoPowerOff: 'Auto-avstängning',
       gcodeInjection: 'G-kod',
@@ -1744,11 +1762,17 @@ export default {
       title: 'Inga utskrifter schemalagda',
       description: 'Schemalägg en utskrift från Arkiv-sidan med hjälp av "Schemalägg"-alternativet i kontextmenyn, eller dra och släpp filer för att komma igång.',
     },
+    // When a queued print starts
+    start: {
+      scheduled: 'Schemalagd',
+      late: 'Försenad',
+      manual: 'Manuell start',
+      pressPlay: 'tryck på ▶',
+      whenFree: 'när den är ledig',
+    },
     // Time
     time: {
       etaIfStartedNow: 'Färdigställningstid om detta jobb startar nu',
-      whenFree: 'När en skrivare är ledig',
-      overdue: 'Försenad',
       now: 'Nu',
       lessThanMinute: 'Om mindre än en minut',
       inMinutes: 'Om {{count}} min',
@@ -1820,6 +1844,7 @@ export default {
       released: 'Utskrift släppt till kö',
       startFailed: 'Kunde inte starta utskrift',
       reorderFailed: 'Kunde inte ordna om kö',
+      savedNotMoved: 'Sparat, men utskriften kunde inte flyttas först i kön',
       historyCleared: 'Rensade {{count}} historikpost(er)',
       clearHistoryFailed: 'Kunde inte rensa historik',
       updateFailed: 'Kunde inte uppdatera poster',
@@ -2289,6 +2314,8 @@ export default {
       },
     },
     appearance: 'Utseende',
+    printerStatusKeys: "Statusknappar på skrivarkorten",
+    printerStatusKeysDescription: "Visar tre knappar högst upp på varje skrivarkort: ström, platta och utskrift. Ström styr den tilldelade smarta kontakten, platta markerar den som ledig; båda frågar först.",
     notifications: 'Notiser',
     smartPlugs: 'Smarta kontakter',
     spoolman: 'Spoolman',
@@ -6188,6 +6215,19 @@ export default {
     restoring: 'Återställer...',
 
     // Scheduled local backups (#884)
+    gdrive: {
+      title: "Google Drive",
+      description: "Ladda upp varje säkerhetskopia till din egen Google Drive. Kopiorna ligger i mappen ”Printbuddy Backups”; antalet kopior som sparas gäller även där.",
+      setup: "Skapa en OAuth-klient i Google Cloud Console (Google Drive API aktiverat), sätt appen till ”I produktion” (i ”Testning” går token ut efter 7 dagar) och skapa en uppdateringstoken för omfånget https://www.googleapis.com/auth/drive.file.",
+      warning: "En säkerhetskopia innehåller alla lösenordshashar och inloggningsuppgifter. Kopian i Drive krypteras inte av Printbuddy.",
+      clientId: "Klient-ID",
+      clientSecret: "Klienthemlighet",
+      refreshToken: "Uppdateringstoken",
+      secretSet: "Sparad — lämna tomt för att behålla",
+      save: "Spara",
+      test: "Testa anslutning",
+      testing: "Testar…",
+    },
     scheduledBackup: 'Schemalagda säkerhetskopior',
     scheduledBackupDescription: 'Skapa säkerhetskopieögonblicksbilder automatiskt enligt ett schema. Utdata-katalogen kan monteras till en NAS eller extern lagring.',
     frequency: 'Frekvens',

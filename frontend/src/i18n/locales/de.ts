@@ -443,6 +443,9 @@ export default {
     // Files
     files: 'Dateien',
     browseFiles: 'Druckerdateien durchsuchen',
+    openWebUi: 'Weboberfläche des Druckers öffnen',
+    remoteWebUiLabel: 'Remote-Link zur Weboberfläche',
+    remoteWebUiHelp: 'Adresse der Weboberfläche des Druckers von außerhalb des Heimnetzes. Wird statt der lokalen Adresse geöffnet, wenn Printbuddy nicht im lokalen Netz aufgerufen wird.',
     // Smart plug
     autoOffAfterPrint: 'Automatisches Ausschalten nach Druck',
     autoOffExecuted: 'Auto-off wurde ausgeführt - Drucker einschalten zum Zurücksetzen',
@@ -465,6 +468,7 @@ export default {
     state: 'Zustand',
     wifiSignalLabel: 'WLAN-Signal',
     developerMode: 'Entwicklermodus',
+    monitorOnlyNote: 'Nur überwachen: Printbuddy liest den Status, sendet aber keine Befehle an diesen Drucker.',
     enabled: 'Aktiviert',
     disabled: 'Deaktiviert',
     addedOn: 'Hinzugefügt',
@@ -564,6 +568,19 @@ export default {
       notCleared: 'Platte nicht freigegeben',
       inUse: 'Platte in Benutzung',
     },
+    // Keys on top of the card
+    panel: {
+      on: 'Ein',
+      unseen: 'Ein, nicht verbunden',
+      off: 'Aus',
+      plateFree: 'Frei',
+      plateWaiting: 'Zu räumen',
+      plateInUse: 'Belegt',
+      cancelled: 'Abgebrochen',
+      locked: 'Druck läuft: vor dem Ausschalten den Druck stoppen',
+      unseenPowerOff: 'Printbuddy sieht "{{name}}" nicht. Vor dem Ausschalten prüfen, ob gerade gedruckt wird.',
+      plateConfirm: 'Ist die Platte von "{{name}}" leer? Ein Druck in der Warteschlange kann sofort starten.',
+    },
     // Queue info
     queue: {
       inQueue: '{{count}} Druck in Warteschlange',
@@ -628,6 +645,8 @@ export default {
       autoArchiveLabel: 'Abgeschlossene Drucke automatisch archivieren',
       wearCostLabel: 'Verschleißkosten pro Druckstunde ({{currency}})',
       wearCostHelp: 'Was eine Druckstunde diesen Drucker an Verschleiß und Ersatzteilen kostet. Wird ab jetzt zu den Kosten jedes Drucks addiert; frühere Drucke bleiben unverändert. Leer lassen zum Abschalten.',
+      monitorOnlyLabel: 'Nur überwachen (Cloud-Modus, ohne Entwicklermodus)',
+      monitorOnlyHelp: 'Printbuddy liest von diesem Drucker nur den Status: Es sendet keine Befehle und löscht keine Dateien. Drucken, Druckersteuerung, das Lesen von K-Profilen und die Plattenfahrten nach dem Druck sind aus. Für Drucker, die für Bambu Handy im Cloud-Modus bleiben.',
       fromPrinterSettings: 'Aus Druckereinstellungen',
       modelOptional: 'Modell (optional)',
       saveChanges: 'Änderungen speichern',
@@ -1717,7 +1736,6 @@ export default {
     // Badges
     badges: {
       awaitingReview: 'Wartet auf Freigabe',
-      staged: 'Bereitgestellt',
       requiresPrevious: 'Erfordert vorherigen Erfolg',
       autoPowerOff: 'Automatisch ausschalten',
       gcodeInjection: 'G-Code',
@@ -1729,11 +1747,17 @@ export default {
       title: 'Keine Drucke geplant',
       description: 'Planen Sie einen Druck von der Archivseite über die Option "Planen" im Kontextmenü oder ziehen Sie Dateien hierher.',
     },
+    // When a queued print starts
+    start: {
+      scheduled: 'Geplant',
+      late: 'Verspätet',
+      manual: 'Manueller Start',
+      pressPlay: '▶ drücken',
+      whenFree: 'sobald frei',
+    },
     // Time
     time: {
       etaIfStartedNow: 'Fertigstellungszeit, wenn dieser Auftrag jetzt starten würde',
-      whenFree: 'Sobald ein Drucker frei ist',
-      overdue: 'Überfällig',
       now: 'Jetzt',
       lessThanMinute: 'In weniger als einer Minute',
       inMinutes: 'In {{count}} Min',
@@ -1822,6 +1846,7 @@ export default {
       released: 'Druck in Warteschlange freigegeben',
       startFailed: 'Druck konnte nicht gestartet werden',
       reorderFailed: 'Warteschlange konnte nicht neu geordnet werden',
+      savedNotMoved: 'Gespeichert, aber der Druck konnte nicht an den Anfang der Warteschlange verschoben werden',
       historyCleared: '{{count}} Verlaufselement(e) gelöscht',
       clearHistoryFailed: 'Verlauf konnte nicht gelöscht werden',
       updateFailed: 'Elemente konnten nicht aktualisiert werden',
@@ -2272,6 +2297,8 @@ export default {
       },
     },
     appearance: 'Erscheinungsbild',
+    printerStatusKeys: "Statustasten auf den Druckerkarten",
+    printerStatusKeysDescription: "Zeigt oben auf jeder Druckerkarte drei Tasten: Strom, Druckplatte und Druck. Strom schaltet die zugewiesene smarte Steckdose, Druckplatte markiert sie als frei; beide fragen vorher nach.",
     notifications: 'Benachrichtigungen',
     smartPlugs: 'Smart Plugs',
     spoolman: 'Spoolman',
@@ -6141,6 +6168,19 @@ export default {
     restoring: 'Wiederherstellen...',
 
     // Scheduled local backups (#884)
+    gdrive: {
+      title: "Google Drive",
+      description: "Jedes Backup in dein eigenes Google Drive hochladen. Die Backups liegen im Ordner „Printbuddy Backups“; die Aufbewahrungsanzahl gilt auch dort.",
+      setup: "Lege in der Google Cloud Console einen OAuth-Client an (Google Drive API aktiviert), stelle die App auf „In Produktion“ (im Status „Test“ läuft das Token nach 7 Tagen ab) und erzeuge ein Refresh-Token für den Scope https://www.googleapis.com/auth/drive.file.",
+      warning: "Ein Backup enthält alle Passwort-Hashes und Zugangsdaten. Die Kopie in Drive wird von Printbuddy nicht verschlüsselt.",
+      clientId: "Client-ID",
+      clientSecret: "Client-Secret",
+      refreshToken: "Refresh-Token",
+      secretSet: "Gespeichert – leer lassen zum Beibehalten",
+      save: "Speichern",
+      test: "Verbindung testen",
+      testing: "Teste…",
+    },
     scheduledBackup: 'Geplante Backups',
     scheduledBackupDescription: 'Backup-Snapshots automatisch nach Zeitplan erstellen. Ausgabeverzeichnis kann auf einen NAS oder externen Speicher gemountet werden.',
     frequency: 'Frequenz',

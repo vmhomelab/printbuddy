@@ -42,6 +42,7 @@ Current state:
 - Bambu Lab support from the original foundation ✅
   - Bambu Lab H3C with AMS 3H ⌛ (Experimental, not tested on hardware)
   - Bambu Lab P3C with AMS 3P ⌛ (Experimental, not tested on hardware)
+  - Monitor-only mode for printers kept in cloud mode without Developer Mode, per printer ([docs](docs/bambu-monitor-only.md))
 - Prusa support via PrusaLink ✅ (Prusa Connect available, not tested)
 - Klipper (open firmware) via Moonraker – Klipper, Mainsail and Fluidd ✅
   - capability-based chamber, light and part-fan control (e.g. QIDI Q2)

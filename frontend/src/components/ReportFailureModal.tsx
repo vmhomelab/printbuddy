@@ -175,7 +175,7 @@ export function ReportFailureModal({ printer, report, onClose }: ReportFailureMo
   const hmsDescription = existing?.hms_code ? existing.hms_description : (suggestion?.hms_description ?? null);
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50" onClick={busy ? undefined : onClose}>
+    <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
       <Card
         className="w-full max-h-[calc(100vh-2rem)] overflow-y-auto"
         style={{ maxWidth: cardWidth }}

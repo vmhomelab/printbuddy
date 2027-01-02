@@ -448,6 +448,9 @@ export default {
     // Files
     files: 'Files',
     browseFiles: 'Browse printer files',
+    openWebUi: 'Open printer web interface',
+    remoteWebUiLabel: 'Remote web interface link',
+    remoteWebUiHelp: 'Address of the printer\'s web interface from outside your home network. Opened instead of the local address when Printbuddy is not reached over the local network.',
     // Smart plug
     autoOffAfterPrint: 'Auto power-off after print',
     autoOffExecuted: 'Auto-off was executed - turn printer on to reset',
@@ -470,6 +473,7 @@ export default {
     state: 'State',
     wifiSignalLabel: 'WiFi Signal',
     developerMode: 'Developer Mode',
+    monitorOnlyNote: 'Monitor-only: Printbuddy reads status but sends no commands to this printer.',
     enabled: 'Enabled',
     disabled: 'Disabled',
     addedOn: 'Added',
@@ -569,6 +573,19 @@ export default {
       notCleared: 'Plate not Clear',
       inUse: 'Plate in Use',
     },
+    // Keys on top of the card
+    panel: {
+      on: 'On',
+      unseen: 'On, not connected',
+      off: 'Off',
+      plateFree: 'Clear',
+      plateWaiting: 'To clear',
+      plateInUse: 'In use',
+      cancelled: 'Cancelled',
+      locked: 'Printing: stop the print before switching off',
+      unseenPowerOff: 'Printbuddy cannot see "{{name}}". Check that it is not printing before you switch it off.',
+      plateConfirm: 'Is the plate of "{{name}}" empty? If a print is queued, it can start right away.',
+    },
     // Queue info
     queue: {
       inQueue: '{{count}} print in queue',
@@ -633,6 +650,8 @@ export default {
       autoArchiveLabel: 'Auto-archive completed prints',
       wearCostLabel: 'Wear cost per printing hour ({{currency}})',
       wearCostHelp: 'What an hour of printing costs this printer in wear and parts. It is added to the cost of every print from now on; earlier prints are not changed. Leave empty to turn it off.',
+      monitorOnlyLabel: 'Monitor-only (cloud mode, no Developer Mode)',
+      monitorOnlyHelp: 'Printbuddy only reads status from this printer: it sends no commands and deletes no files. Printing, printer controls, K-profile reads and the post-print plate-restore moves are off. For printers kept in cloud mode for Bambu Handy.',
       fromPrinterSettings: 'From printer settings',
       modelOptional: 'Model (optional)',
       saveChanges: 'Save Changes',
@@ -1735,7 +1754,6 @@ export default {
     // Badges
     badges: {
       awaitingReview: 'Waiting for review',
-      staged: 'Staged',
       requiresPrevious: 'Requires previous success',
       autoPowerOff: 'Auto power off',
       gcodeInjection: 'G-code',
@@ -1747,11 +1765,17 @@ export default {
       title: 'No prints scheduled',
       description: 'Schedule a print from the Archives page using the "Schedule" option in the context menu, or drag and drop files to get started.',
     },
+    // When a queued print starts
+    start: {
+      scheduled: 'Scheduled',
+      late: 'Late',
+      manual: 'Manual start',
+      pressPlay: 'press ▶',
+      whenFree: 'when free',
+    },
     // Time
     time: {
       etaIfStartedNow: 'Completion time if this job started now',
-      whenFree: 'When a printer is free',
-      overdue: 'Overdue',
       now: 'Now',
       lessThanMinute: 'In less than a minute',
       inMinutes: 'In {{count}} min',
@@ -1840,6 +1864,7 @@ export default {
       released: 'Print released to queue',
       startFailed: 'Failed to start print',
       reorderFailed: 'Failed to reorder queue',
+      savedNotMoved: 'Saved, but the print could not be moved to the front of the queue',
       historyCleared: 'Cleared {{count}} history item(s)',
       clearHistoryFailed: 'Failed to clear history',
       updateFailed: 'Failed to update items',
@@ -2293,6 +2318,8 @@ export default {
       },
     },
     appearance: 'Appearance',
+    printerStatusKeys: "Status keys on printer cards",
+    printerStatusKeysDescription: "Shows three keys on top of every printer card: power, plate and print. Power switches the assigned smart plug, plate marks the plate as cleared; both ask first.",
     notifications: 'Notifications',
     smartPlugs: 'Smart Plugs',
     spoolman: 'Spoolman',
@@ -6194,6 +6221,19 @@ export default {
     restoring: 'Restoring...',
 
     // Scheduled local backups (#884)
+    gdrive: {
+      title: "Google Drive",
+      description: "Upload every backup to your own Google Drive. Backups are stored in a \"Printbuddy Backups\" folder; the retention count applies there too.",
+      setup: "Create an OAuth client in the Google Cloud Console (Google Drive API enabled), set the app to \"In production\" (in \"Testing\" the token expires after 7 days) and create a refresh token for the scope https://www.googleapis.com/auth/drive.file.",
+      warning: "A backup contains every password hash and credential. The copy in Drive is not encrypted by Printbuddy.",
+      clientId: "Client ID",
+      clientSecret: "Client secret",
+      refreshToken: "Refresh token",
+      secretSet: "Saved — leave empty to keep",
+      save: "Save",
+      test: "Test connection",
+      testing: "Testing…",
+    },
     scheduledBackup: 'Scheduled Backups',
     scheduledBackupDescription: 'Automatically create backup snapshots on a schedule. Output directory can be mounted to a NAS or external storage.',
     frequency: 'Frequency',

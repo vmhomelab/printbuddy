@@ -22,6 +22,7 @@ from backend.app.models.virtual_printer import (
     normalize_vp_mode,
 )
 from backend.app.services.bambu_mqtt import resolve_external_spools_in_mapping
+from backend.app.services.queue_project_link import add_queue_items_to_plan
 from backend.app.services.virtual_printer.bind_server import BindServer
 from backend.app.services.virtual_printer.certificate import CertificateService
 from backend.app.services.virtual_printer.ftp_server import VirtualPrinterFTPServer, compute_passive_port_slice
@@ -1383,6 +1384,20 @@ class VirtualPrinterInstance:
                             plate_ids,
                             queue_item_ids,
                         )
+                    if default_project_id is not None:
+                        # Job-plan rows give the upload a quantity and the
+                        # plan's enqueue action. Runs after the queue commit
+                        # (the library copy commits on its own) and is best
+                        # effort: a plan failure must not lose the queued print.
+                        try:
+                            queued = await db.execute(
+                                _sql_select(PrintQueueItem).where(PrintQueueItem.id.in_(queue_item_ids))
+                            )
+                            await add_queue_items_to_plan(db, list(queued.scalars()), default_project_id)
+                            await db.commit()
+                        except Exception as e:
+                            await db.rollback()
+                            logger.warning("[VP %s] Could not add upload to project plan: %s", self.name, e)
                     await self._broadcast_archive_created(archive)
                     from backend.app.services.queue_announcements import announce_queue_jobs_added
 

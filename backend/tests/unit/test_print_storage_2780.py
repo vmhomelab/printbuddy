@@ -157,6 +157,51 @@ class TestFileScheme:
         assert url_is_external_storage(url) is None
 
 
+class TestCloudDispatchScheme:
+    """A print sent through Bambu Cloud (Handy, or Studio in cloud mode).
+
+    The dispatch URL is a signed ``https://`` download of the cloud copy, and
+    the printer fetches the job itself. With a card in, A1 and P1S keep it at
+    ``/cache/<project>.3mf``, where FTPS serves it. The URL names the cloud
+    object, not the printer's storage, so it must not read as internal storage:
+    that skipped the sweep and archived every cloud print with no 3MF and no
+    filament usage (#88).
+    """
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "https://public-cdn.bblmw.com/default/abc123/Benchy.gcode.3mf?Signature=x&Expires=1",
+            "HTTPS://example.com/Benchy.gcode.3mf",
+            "http://example.com/Benchy.gcode.3mf",
+        ],
+    )
+    def test_a_cloud_download_url_declines_to_answer(self, url):
+        assert url_is_external_storage(url) is None
+
+    def test_the_sweep_runs_for_a_cloud_print_with_a_card(self):
+        state = FakeState(
+            current_project_url="https://public-cdn.bblmw.com/default/abc123/Benchy.gcode.3mf",
+            sdcard=True,
+            sdcard_reported=True,
+        )
+        assert print_file_reachable_over_ftp(state).reachable is True
+
+    def test_an_empty_slot_still_wins_for_a_cloud_print(self):
+        state = FakeState(
+            current_project_url="https://public-cdn.bblmw.com/default/abc123/Benchy.gcode.3mf",
+            sdcard=False,
+            sdcard_reported=True,
+        )
+        verdict = print_file_reachable_over_ftp(state)
+        assert verdict.reachable is False
+        assert verdict.reason == REASON_NO_EXTERNAL_STORAGE
+
+    def test_other_unknown_schemes_still_do_not_read_as_reachable(self):
+        """The cloud case is carved out by name; it does not loosen the rule."""
+        assert url_is_external_storage("sftp://Benchy.3mf") is False
+
+
 class TestSweepIsSkipped:
     def test_a_print_kept_on_internal_storage(self):
         verdict = print_file_reachable_over_ftp(FakeState(current_project_url="brtc://emmc/Benchy.gcode.3mf"))

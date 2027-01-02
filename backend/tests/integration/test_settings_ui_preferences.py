@@ -91,12 +91,24 @@ class TestUiPreferencesEndpoint:
             "bed_cooled_threshold",
             "panda_breath_printer_assignments",
             "print_farm_monitor_refresh_interval",
+            "printer_status_keys",
             "nozzle_temp_presets",
             "bed_temp_presets",
             "chamber_temp_presets",
             "fan_speed_presets",
         }
         assert set(data.keys()) == expected
+
+    @pytest.mark.asyncio
+    async def test_status_keys_are_off_until_switched_on(self, async_client: AsyncClient):
+        """#130: an existing installation keeps its cards as they are."""
+        response = await async_client.get("/api/v1/settings/ui-preferences")
+        assert response.json()["printer_status_keys"] is False
+
+        response = await async_client.patch("/api/v1/settings/", json={"printer_status_keys": True})
+        assert response.status_code == 200
+        response = await async_client.get("/api/v1/settings/ui-preferences")
+        assert response.json()["printer_status_keys"] is True
 
     @pytest.mark.asyncio
     async def test_response_excludes_sensitive_fields(self, async_client: AsyncClient, db_session):

@@ -443,6 +443,9 @@ export default {
     // Files
     files: 'File',
     browseFiles: 'Sfoglia file stampante',
+    openWebUi: 'Apri interfaccia web della stampante',
+    remoteWebUiLabel: 'Link remoto all\'interfaccia web',
+    remoteWebUiHelp: 'Indirizzo dell\'interfaccia web della stampante da fuori la rete locale. Viene aperto al posto dell\'indirizzo locale quando Printbuddy non è raggiunto dalla rete locale.',
     // Smart plug
     autoOffAfterPrint: 'Spegnimento automatico dopo stampa',
     autoOffExecuted: 'Spegnimento automatico eseguito - accendi la stampante per reimpostare',
@@ -465,6 +468,7 @@ export default {
     state: 'Stato',
     wifiSignalLabel: 'Segnale WiFi',
     developerMode: 'Modalità sviluppatore',
+    monitorOnlyNote: 'Solo monitoraggio: Printbuddy legge lo stato ma non invia comandi a questa stampante.',
     enabled: 'Attivato',
     disabled: 'Disattivato',
     addedOn: 'Aggiunta il',
@@ -564,6 +568,19 @@ export default {
       notCleared: 'Piatto non libero',
       inUse: 'Piatto in uso',
     },
+    // Keys on top of the card
+    panel: {
+      on: 'Accesa',
+      unseen: 'Accesa, non collegata',
+      off: 'Spenta',
+      plateFree: 'Libero',
+      plateWaiting: 'Da pulire',
+      plateInUse: 'In uso',
+      cancelled: 'Annullata',
+      locked: 'Sta stampando: per spegnere, prima ferma la stampa',
+      unseenPowerOff: 'Printbuddy non vede "{{name}}". Prima di spegnere, controlla che non stia stampando.',
+      plateConfirm: 'Il piatto di "{{name}}" è vuoto? Se c\'è una stampa in coda, può partire subito.',
+    },
     // Queue info
     queue: {
       inQueue: '{{count}} stampa in coda',
@@ -628,6 +645,8 @@ export default {
       autoArchiveLabel: 'Archivia automaticamente stampe completate',
       wearCostLabel: 'Costo di usura per ora di stampa ({{currency}})',
       wearCostHelp: 'Quanto costa un\'ora di stampa a questa stampante in usura e ricambi. Viene aggiunto al costo di ogni stampa da ora in poi; le stampe precedenti non cambiano. Lascia vuoto per disattivarlo.',
+      monitorOnlyLabel: 'Solo monitoraggio (modalità cloud, senza modalità sviluppatore)',
+      monitorOnlyHelp: 'Printbuddy legge solo lo stato di questa stampante: non invia comandi e non elimina file. Stampa, controlli, lettura dei profili K e movimenti del piatto dopo la stampa sono disattivati. Per stampanti tenute in modalità cloud per Bambu Handy.',
       fromPrinterSettings: 'Dalle impostazioni della stampante',
       modelOptional: 'Modello (opzionale)',
       saveChanges: 'Salva modifiche',
@@ -1717,7 +1736,6 @@ export default {
     // Badges
     badges: {
       awaitingReview: 'In attesa di revisione',
-      staged: 'In staging',
       requiresPrevious: 'Richiede successo precedente',
       autoPowerOff: 'Spegnimento automatico',
       gcodeInjection: 'G-code',
@@ -1729,11 +1747,17 @@ export default {
       title: 'Nessuna stampa programmata',
       description: 'Programma una stampa dalla pagina Archivi usando l\'opzione "Programma" nel menu contestuale, o trascina i file per iniziare.',
     },
+    // When a queued print starts
+    start: {
+      scheduled: 'Programma',
+      late: 'In ritardo',
+      manual: 'Avvio manuale',
+      pressPlay: 'premi ▶',
+      whenFree: 'appena libera',
+    },
     // Time
     time: {
       etaIfStartedNow: 'Orario di completamento se questo lavoro iniziasse ora',
-      whenFree: 'Quando una stampante è libera',
-      overdue: 'Scaduto',
       now: 'Ora',
       lessThanMinute: 'Tra meno di un minuto',
       inMinutes: 'Tra {{count}} min',
@@ -1822,6 +1846,7 @@ export default {
       released: 'Stampa rilasciata in coda',
       startFailed: 'Avvio stampa non riuscito',
       reorderFailed: 'Riordino coda non riuscito',
+      savedNotMoved: 'Salvato, ma non è stato possibile spostare la stampa in cima alla coda',
       historyCleared: 'Cancellati {{count}} elementi cronologia',
       clearHistoryFailed: 'Svuotamento cronologia non riuscito',
       updateFailed: 'Aggiornamento elementi non riuscito',
@@ -2271,6 +2296,8 @@ export default {
       },
     },
     appearance: 'Aspetto',
+    printerStatusKeys: "Pulsanti di stato sulle schede delle stampanti",
+    printerStatusKeysDescription: "Mostra tre caselle in cima a ogni scheda: accensione, piatto e stampa. Accensione comanda la presa smart assegnata, piatto lo segna come libero; entrambe chiedono conferma.",
     notifications: 'Notifiche',
     smartPlugs: 'Prese smart',
     spoolman: 'Spoolman',
@@ -6126,6 +6153,19 @@ export default {
     restoring: 'Ripristino in corso...',
 
     // Scheduled local backups (#884)
+    gdrive: {
+      title: "Google Drive",
+      description: "Carica ogni backup sul tuo Google Drive. I backup sono salvati nella cartella «Printbuddy Backups»; anche lì vale il numero di backup da conservare.",
+      setup: "Crea un client OAuth nella Google Cloud Console (API Google Drive attivata), imposta l'app su «In produzione» (in «Test» il token scade dopo 7 giorni) e crea un refresh token per lo scope https://www.googleapis.com/auth/drive.file.",
+      warning: "Un backup contiene tutti gli hash delle password e le credenziali. La copia su Drive non è cifrata da Printbuddy.",
+      clientId: "ID client",
+      clientSecret: "Segreto client",
+      refreshToken: "Token di aggiornamento",
+      secretSet: "Salvato — lascia vuoto per mantenerlo",
+      save: "Salva",
+      test: "Verifica connessione",
+      testing: "Verifica in corso…",
+    },
     scheduledBackup: 'Backup pianificati',
     scheduledBackupDescription: 'Crea automaticamente snapshot di backup secondo una pianificazione. La directory di output può essere montata su un NAS o storage esterno.',
     frequency: 'Frequenza',

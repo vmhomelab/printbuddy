@@ -50,6 +50,10 @@ class Printer(Base):
     # skipping a warm-up frame. Bypasses MJPEG warm-up issues on sources that
     # expose a dedicated frame endpoint (e.g. go2rtc's /api/frame.jpeg). #1177.
     external_camera_snapshot_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    # Address of the printer's web interface (Fluidd/Mainsail/PrusaLink) for use
+    # from outside the LAN; the printer card opens it instead of the derived local
+    # address when Printbuddy itself is reached remotely.
+    remote_web_ui_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     # Opt-in `-use_wallclock_as_timestamps 1` for external RTSP live streams.
     # Off by default so healthy streams keep their RTP timestamps (matching
     # Home Assistant Generic Camera and `camera_profiles.py`).
@@ -60,6 +64,9 @@ class Printer(Base):
     # Picked for the chamber light while the camera is in use (#1655). Only
     # counts when the app setting camera_light_mode is "selected".
     camera_light_auto: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # Bambu monitor-only mode (#88): read status, never write. For printers
+    # kept in cloud mode without Developer Mode. Off by default.
+    bambu_monitor_only: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     # Plate detection - check if build plate is empty before starting print
     plate_detection_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     # ROI for plate detection (percentages: 0.0-1.0)

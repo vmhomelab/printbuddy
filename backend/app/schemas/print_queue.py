@@ -314,6 +314,8 @@ class PrintQueueItemResponse(BaseModel):
 
     # Shortest-job-first scheduling
     been_jumped: bool = False
+    # Still pending, but the scheduler has picked it and is sending it (#131).
+    dispatching: bool = False
 
     # Auto-print G-code injection
     gcode_injection: bool = False
