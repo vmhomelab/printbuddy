@@ -152,11 +152,7 @@ def test_per_tool_filament_used_omits_zero_heads():
 
 def test_plain_gcode_prefers_total_and_keeps_per_tool_slots(tmp_path: Path):
     path = tmp_path / "multi.gcode"
-    path.write_text(
-        "; filament used [g] = 15.4, 2.9\n"
-        "; total filament used [g] = 18.3\n"
-        "; filament_type = PLA;PLA\n"
-    )
+    path.write_text("; filament used [g] = 15.4, 2.9\n; total filament used [g] = 18.3\n; filament_type = PLA;PLA\n")
     meta = parse_gcode_metadata(path)
     assert meta["filament_used_grams"] == 18.3
     assert meta["filament_slots"] == [
