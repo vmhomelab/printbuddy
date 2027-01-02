@@ -6024,6 +6024,10 @@ class BambuMQTTClient:
                                 "diameter": str(n.get("diameter", "")),
                                 "wear": n.get("wear"),
                                 "stat": n.get("stat"),
+                                # Home rack position (0-8 on the H3C) of the
+                                # hotend; the one on the toolhead reports id 0,
+                                # and this maps it back to its slot (#99).
+                                "addr_id": n.get("addr_id"),
                                 # H2C uses "tm", H2D uses "max_temp"
                                 "max_temp": n.get("max_temp") or n.get("tm", 0),
                                 # H2C uses "sn", H2D uses "serial_number"

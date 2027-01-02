@@ -4957,9 +4957,11 @@ async def _run_slicer_with_fallback(
     # U1): different beds / kinematics need the same rearrange pass, but
     # same-vendor model swaps (X1C → P1S) still keep the user's layout.
     cross_class_arrange = False
+    # Resolved for every input type: the hotend rack below also applies to
+    # STL/STEP slices, which have no source model to compare.
+    target_model = await _resolve_target_printer_model(db, user, request)
     if is_3mf:
         source_model = extract_source_printer_model(primary_bytes)
-        target_model = await _resolve_target_printer_model(db, user, request)
         bambu_only_models = frozenset(
             short for long, short in PRINTER_MODEL_MAP.items() if long.startswith("Bambu Lab")
         )
@@ -4977,6 +4979,27 @@ async def _run_slicer_with_fallback(
                     target_model,
                 )
                 cross_class_arrange = True
+
+    # A printer with a hotend rack (H3C, P3C, #99) is sliced for its hotends as
+    # the printer reports them, so a filament lands on a hotend of the type it
+    # needs (TPU 2.85 mm only on the TPU285 one). Bambu Studio only: the Orca
+    # sidecar takes no rack. The embedded-settings path keeps the file's own
+    # hotends. Fails open: offline printer or unreadable rack -> as before.
+    hotend_rack = None
+    if not embedded_mode and preferred == "bambu_studio":
+        from backend.app.core.printer_scope import resolve_user_id_printer_scope
+        from backend.app.services.hotend_rack import auto_hotend_rack
+
+        try:
+            rack_scope = await resolve_user_id_printer_scope(db, current_user_id)
+            hotend_rack = await auto_hotend_rack(
+                db,
+                target_model=target_model,
+                printer_json=presets["printer"],
+                allows=rack_scope.allows,
+            )
+        except Exception as exc:
+            logger.warning("Hotend rack lookup failed, slicing for one hotend: %s", exc)
 
     # #2548: the user can also ask for either layout pass per-slice. Arrange
     # is a union with the cross-class decision above — a user opt-out must
@@ -5152,6 +5175,7 @@ async def _run_slicer_with_fallback(
                             orient=orient_flag,
                             request_id=plate_request_id,
                             on_progress=plate_cb,
+                            hotend_rack=hotend_rack,
                         )
                     per_plate_results.append((plate_num, per_plate))
 
@@ -5208,6 +5232,7 @@ async def _run_slicer_with_fallback(
                     orient=orient_flag,
                     request_id=progress_request_id,
                     on_progress=progress_callback,
+                    hotend_rack=hotend_rack,
                 )
         except SlicerApiServerError as exc:
             rejection = _slicer_rejection_message(str(exc))
@@ -5289,6 +5314,7 @@ async def _run_slicer_with_fallback(
                                 orient=orient_flag,
                                 request_id=progress_request_id,
                                 on_progress=progress_callback,
+                                hotend_rack=hotend_rack,
                             )
                             recovered = True
                         except SlicerApiServerError as retry_exc:
