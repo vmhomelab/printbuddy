@@ -49,6 +49,89 @@ def _first_number(value: str) -> float | None:
     return float(match.group(0)) if match else None
 
 
+def _all_numbers(value: str) -> list[float]:
+    """Every number in a multi-extruder slicer list like ``15.4, 2.9, 0, 0.7``."""
+    return [float(match) for match in re.findall(r"-?\d+(?:\.\d+)?", value)]
+
+
+def _split_slicer_list(value: str) -> list[str]:
+    return [part.strip().strip('"') for part in re.split(r"[;,]", value) if part.strip().strip('"')]
+
+
+def filament_slots_from_per_tool_grams(
+    per_tool_grams: str | None,
+    *,
+    types: list[str] | None = None,
+    colors: list[str] | None = None,
+) -> list[dict]:
+    """Map Orca/Prusa ``filament used [g] = a, b, c`` onto 1-based tool slots.
+
+    Unused toolheads (0 g) are omitted so a four-colour machine with two
+    colours in the print does not invent usage for T2/T3.
+    """
+    if not per_tool_grams:
+        return []
+    weights = _all_numbers(per_tool_grams)
+    slots: list[dict] = []
+    for index, weight in enumerate(weights):
+        if weight <= 0:
+            continue
+        slot: dict = {"slot_id": index + 1, "used_g": round(weight, 2)}
+        if types and index < len(types) and types[index]:
+            slot["type"] = types[index]
+        if colors and index < len(colors) and colors[index]:
+            slot["color"] = colors[index]
+        slots.append(slot)
+    return slots
+
+
+def parse_filament_slots_from_gcode_comments(text: str) -> list[dict]:
+    """Per-toolhead usage from G-code comments (Orca/Prusa/Bambu headers)."""
+    values: dict[str, str] = {}
+    for line in text.splitlines():
+        if not line.lstrip().startswith(";"):
+            continue
+        match = _KV.match(line)
+        if match:
+            values.setdefault(match.group(1).strip().lower(), match.group(2))
+    return filament_slots_from_per_tool_grams(
+        values.get("filament used [g]"),
+        types=_split_slicer_list(values.get("filament_type") or ""),
+        colors=_split_slicer_list(values.get("filament_colour") or values.get("filament_color") or ""),
+    )
+
+
+def _requirement_rows_from_slots(slots: list[dict]) -> list[dict]:
+    return [
+        {
+            "slot_id": slot["slot_id"],
+            "type": slot.get("type", ""),
+            "color": slot.get("color", ""),
+            "tray_info_idx": "",
+            "used_grams": slot["used_g"],
+            "used_meters": 0,
+            "used_in_plate": True,
+        }
+        for slot in slots
+    ]
+
+
+def filaments_from_gcode_file(file_path: Path) -> list[dict]:
+    """Filament-requirement rows from a raw ``.gcode`` / ``.bgcode`` file.
+
+    Orca puts ``; filament used [g] = a, b, c`` and ``; filament_colour`` in
+    the footer CONFIG/stats block, so both the head and tail are scanned.
+    """
+    suffix = file_path.suffix.lower()
+    if suffix == ".bgcode":
+        return _requirement_rows_from_slots(parse_bgcode_metadata(file_path).get("filament_slots") or [])
+    try:
+        head, tail = _read_head_tail(file_path)
+    except OSError:
+        return []
+    return _requirement_rows_from_slots(parse_filament_slots_from_gcode_comments(head + "\n" + tail))
+
+
 def _read_head_tail(file_path: Path) -> tuple[str, str]:
     with file_path.open("rb") as f:
         head = f.read(_HEAD_BYTES)
@@ -121,27 +204,44 @@ def _metadata_from_values(values: dict[str, str]) -> dict:
         if seconds:
             metadata["print_time_seconds"] = seconds
 
-    raw_grams = pick("total filament used [g]", "filament used [g]", "filament used [g] (total)")
+    raw_grams = pick("total filament used [g]", "filament used [g] (total)")
+    per_tool_grams = values.get("filament used [g]")
     if raw_grams:
         grams = _first_number(raw_grams)
         if grams:
             metadata["filament_used_grams"] = round(grams, 2)
+    elif per_tool_grams:
+        tool_grams = [weight for weight in _all_numbers(per_tool_grams) if weight > 0]
+        if tool_grams:
+            metadata["filament_used_grams"] = round(sum(tool_grams), 2)
 
     raw_type = pick("filament_type", "initial_filament")
+    type_parts: list[str] = []
     if raw_type:
+        type_parts = _split_slicer_list(raw_type)
         types: list[str] = []
-        for part in re.split(r"[;,]", raw_type):
-            part = part.strip().strip('"')
+        for part in type_parts:
             if part and part not in types:
                 types.append(part)
         if types:
             metadata["filament_type"] = ", ".join(types)
 
     raw_color = pick("filament_colour", "filament_color", "extruder_colour")
+    color_parts: list[str] = []
     if raw_color:
-        colors = [c.strip().strip('"') for c in re.split(r"[;,]", raw_color) if c.strip().strip('"')]
-        if colors:
-            metadata["filament_color"] = ",".join(dict.fromkeys(colors))
+        color_parts = _split_slicer_list(raw_color)
+
+    slots = filament_slots_from_per_tool_grams(per_tool_grams, types=type_parts, colors=color_parts)
+    if slots:
+        metadata["filament_slots"] = slots
+        # Archive cards and the queue both paint this string. Keep only colours
+        # that were actually used so a loaded-but-unused toolhead does not
+        # appear as its own swatch.
+        used_colors = list(dict.fromkeys(slot["color"] for slot in slots if slot.get("color")))
+        if used_colors:
+            metadata["filament_color"] = ",".join(used_colors)
+    elif color_parts:
+        metadata["filament_color"] = ",".join(dict.fromkeys(color_parts))
 
     for key, target in (
         ("layer_height", "layer_height"),

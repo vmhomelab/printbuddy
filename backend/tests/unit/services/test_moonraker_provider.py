@@ -435,6 +435,73 @@ def test_moonraker_snapmaker_u1_fills_remain_from_spoolman_spool_ids(monkeypatch
     assert trays[3]["remain"] == -1
 
 
+def _u1_start_print_client(monkeypatch):
+    client = MoonrakerPrinterClient("http://snapmaker-u1.local:7125", printer_model="Snapmaker U1")
+    client.state.raw_data["snapmaker_u1"] = {"type": "snapmaker_u1"}
+    client.state.raw_data["ams"] = [{"id": 0, "module_type": "snapmaker_u1", "tray": []}]
+    sent: list[str] = []
+    posts: list[tuple[str, dict]] = []
+    monkeypatch.setattr(client, "send_gcode", lambda script: sent.append(script) or True)
+    monkeypatch.setattr(client, "_post", lambda path, payload: posts.append((path, payload)) or {})
+    return client, sent, posts
+
+
+def test_moonraker_start_print_sends_u1_extruder_map_before_start(monkeypatch):
+    client, sent, posts = _u1_start_print_client(monkeypatch)
+
+    assert client.start_print("models/benchy.gcode", ams_mapping=[2, 0]) is True
+
+    assert sent == [
+        "SET_PRINT_EXTRUDER_MAP CONFIG_EXTRUDER=0 MAP_EXTRUDER=2\n"
+        "SET_PRINT_EXTRUDER_MAP CONFIG_EXTRUDER=1 MAP_EXTRUDER=0\n"
+        "SET_PRINT_USED_EXTRUDERS EXTRUDERS=2,0"
+    ]
+    assert posts == [("printer/print/start", {"filename": "models/benchy.gcode"})]
+
+
+def test_moonraker_start_print_skips_u1_map_when_mapping_is_empty(monkeypatch):
+    client, sent, posts = _u1_start_print_client(monkeypatch)
+
+    assert client.start_print("models/benchy.gcode") is True
+    assert client.start_print("models/benchy.gcode", ams_mapping=[-1, -1]) is True
+    assert client.start_print("models/benchy.gcode", ams_mapping=[5]) is True
+
+    assert sent == []
+    assert posts == [
+        ("printer/print/start", {"filename": "models/benchy.gcode"}),
+        ("printer/print/start", {"filename": "models/benchy.gcode"}),
+        ("printer/print/start", {"filename": "models/benchy.gcode"}),
+    ]
+
+
+def test_moonraker_start_print_does_not_send_u1_map_on_generic_moonraker(monkeypatch):
+    client = MoonrakerPrinterClient("http://klipper.local:7125", printer_model="Ender 3")
+    sent: list[str] = []
+    posts: list[tuple[str, dict]] = []
+    monkeypatch.setattr(client, "send_gcode", lambda script: sent.append(script) or True)
+    monkeypatch.setattr(client, "_post", lambda path, payload: posts.append((path, payload)) or {})
+
+    assert client.start_print("models/cube.gcode", ams_mapping=[2, 0]) is True
+
+    assert sent == []
+    assert posts == [("printer/print/start", {"filename": "models/cube.gcode"})]
+
+
+def test_moonraker_u1_extruder_map_aborts_start_when_gcode_is_refused(monkeypatch):
+    client, sent, posts = _u1_start_print_client(monkeypatch)
+
+    def refuse(script: str) -> bool:
+        sent.append(script)
+        return False
+
+    monkeypatch.setattr(client, "send_gcode", refuse)
+
+    assert client.start_print("models/benchy.gcode", ams_mapping=[1]) is False
+    assert sent == ["SET_PRINT_EXTRUDER_MAP CONFIG_EXTRUDER=0 MAP_EXTRUDER=1\nSET_PRINT_USED_EXTRUDERS EXTRUDERS=1"]
+    assert posts == []
+    assert "U1 extruder map" in (client.last_error or "")
+
+
 def test_moonraker_snapmaker_u1_clears_active_extruder_when_toolhead_reports_none(monkeypatch):
     client = MoonrakerPrinterClient("http://snapmaker-u1.local:7125", printer_model="Snapmaker U1")
     status = _moonraker_status_with_snapmaker_u1()

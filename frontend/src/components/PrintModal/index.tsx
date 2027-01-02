@@ -2,7 +2,13 @@ import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/rea
 import { AlertCircle, AlertTriangle, Circle, Layers, Loader2, Pencil, Printer, ThumbsUp, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { CostCenterSummary, PrintQueueItemCreate, PrintQueueItemUpdate, SlotMaterial } from '../../api/client';
+import type {
+  CostCenterSummary,
+  PrintQueueItem,
+  PrintQueueItemCreate,
+  PrintQueueItemUpdate,
+  SlotMaterial,
+} from '../../api/client';
 import { api } from '../../api/client';
 import { useAuth } from '../../contexts/AuthContext';
 import { Card, CardContent } from '../Card';
@@ -83,6 +89,50 @@ function withFilamentOverrides(
     filaments: reqs.filaments.map((f) =>
       isSwap(f) ? { ...f, type: overrides[f.slot_id].type, color: overrides[f.slot_id].color, tray_info_idx: '' } : f,
     ),
+  };
+}
+
+function filamentsUsedInPrint(filaments: FilamentReqsData['filaments'] | undefined) {
+  return (filaments ?? []).filter((filament) => (filament.used_grams ?? 0) > 0);
+}
+
+/**
+ * Mapping rows from the queued job when filament-requirements has nothing
+ * usable. The queue card already shows these colours; Edit Queue Item must
+ * still be able to assign them to a toolhead even for a single-colour print.
+ */
+function queueItemToMappingReqs(item: PrintQueueItem | undefined): FilamentReqsData | undefined {
+  if (!item) return undefined;
+  if (item.filament_overrides?.length) {
+    return {
+      filaments: item.filament_overrides.map((override) => ({
+        slot_id: override.slot_id,
+        type: override.type,
+        color: override.color,
+        used_grams: 0,
+        used_meters: 0,
+        tray_info_idx: override.tray_info_idx,
+      })),
+    };
+  }
+  const colors = (item.filament_color ?? '')
+    .split(',')
+    .map((color) => color.trim())
+    .filter(Boolean);
+  if (!colors.length) return undefined;
+  const types = (item.filament_type ?? '').split(',').map((type) => type.trim());
+  // filament_used_grams on the queue row is the *job total*. Stamping it on
+  // every split colour makes a four-colour print look like each toolhead
+  // needs the whole weight. Only a single colour can honestly claim that total.
+  const usedGrams = colors.length === 1 ? (item.filament_used_grams ?? 0) : 0;
+  return {
+    filaments: colors.map((color, index) => ({
+      slot_id: index + 1,
+      type: types[index] || types[0] || '',
+      color: color.startsWith('#') ? color : `#${color}`,
+      used_grams: usedGrams,
+      used_meters: 0,
+    })),
   };
 }
 
@@ -559,10 +609,18 @@ export function PrintModal({
   // printer's trays are matched against the requested filament rather than the
   // one the 3MF was sliced with. The override panel keeps the original list —
   // it shows "sliced brown, print Bone White".
-  const mappingFilamentReqs = useMemo(
-    () => withFilamentOverrides(effectiveFilamentReqs, filamentOverrides),
-    [effectiveFilamentReqs, filamentOverrides],
-  );
+  const mappingFilamentReqs = useMemo(() => {
+    const fromApi = withFilamentOverrides(effectiveFilamentReqs, filamentOverrides);
+    const apiUsed = filamentsUsedInPrint(fromApi?.filaments);
+    if (apiUsed.length) return { ...fromApi!, filaments: apiUsed };
+
+    if (isEditing) {
+      const fromQueue = queueItemToMappingReqs(queueItem);
+      if (fromQueue) return withFilamentOverrides(fromQueue, filamentOverrides) ?? fromQueue;
+    }
+
+    return fromApi;
+  }, [effectiveFilamentReqs, filamentOverrides, isEditing, queueItem]);
 
   // Colors for the job header. Prefer /filament-requirements (used_g > 0), but
   // fall back to plates[].filaments which already carries correct colors for
@@ -2217,7 +2275,7 @@ export function PrintModal({
                 onEstimatedCostChange={setEstimatedCost}
                 budgetAvailable={billingEnabled ? selectedCostCenter?.budget_available ?? null : null}
                 quantity={effectiveQuantity}
-                defaultExpanded={!!initialSelectedPrinterIds?.length || (settings?.per_printer_mapping_expanded ?? false)}
+                defaultExpanded={isEditing || !!initialSelectedPrinterIds?.length || (settings?.per_printer_mapping_expanded ?? false)}
                 currencySymbol={currencySymbol}
                 defaultCostPerKg={defaultCostPerKg}
                 forceColorMatch={forceColorMatch}
@@ -2251,7 +2309,7 @@ export function PrintModal({
                   }
                   budgetAvailable={billingEnabled ? selectedCostCenter?.budget_available ?? null : null}
                   quantity={quantityForPlate(plateId)}
-                  defaultExpanded={false}
+                  defaultExpanded={isEditing}
                   currencySymbol={currencySymbol}
                   defaultCostPerKg={defaultCostPerKg}
                   forceColorMatch={forceColorMatch}

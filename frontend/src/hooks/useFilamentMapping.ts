@@ -10,6 +10,9 @@ import {
   formatSlotLabel,
   getGlobalTrayId,
   isAmsHtUnit,
+  isSnapmakerU1Unit,
+  SNAPMAKER_U1_TOOLHEAD_COUNT,
+  trayForSlot,
   preferLowestSortKey,
   compareSortKeys,
 } from '../utils/amsHelpers';
@@ -76,6 +79,39 @@ export function buildLoadedFilaments(
   // Add filaments from all AMS units (regular and HT)
   printerStatus?.ams?.forEach((amsUnit) => {
     const isHt = isAmsHtUnit(amsUnit.id);
+    const isU1 = isSnapmakerU1Unit(amsUnit);
+    if (isU1) {
+      // Always offer all four heads so an empty slot stays selectable.
+      for (let trayId = 0; trayId < SNAPMAKER_U1_TOOLHEAD_COUNT; trayId++) {
+        const tray = trayForSlot(amsUnit.tray, trayId);
+        const type = tray?.tray_type || '';
+        const globalTrayId = getGlobalTrayId(amsUnit.id, trayId, false);
+        const identity = slotSpools?.get(globalTrayId);
+        const color = type ? normalizeColor(tray?.tray_color) : '';
+        filaments.push({
+          type,
+          color,
+          colorName: type
+            ? (identity?.color_name?.trim() || getColorName(color, tray?.tray_sub_brands, tray?.tray_info_idx))
+            : '',
+          amsId: amsUnit.id,
+          trayId,
+          isHt: false,
+          isExternal: false,
+          label: formatSlotLabel(amsUnit.id, trayId, false, false),
+          globalTrayId,
+          trayInfoIdx: tray?.tray_info_idx || '',
+          traySubBrands: tray?.tray_sub_brands || '',
+          spoolName: spoolDisplayName(identity) ?? undefined,
+          extraColors: identity?.extra_colors ?? undefined,
+          effectType: identity?.effect_type ?? undefined,
+          spoolSubtype: identity?.subtype ?? undefined,
+          extruderId: amsExtruderMap?.[String(amsUnit.id)],
+          remain: tray?.remain ?? -1,
+        });
+      }
+      return;
+    }
     amsUnit.tray.forEach((tray) => {
       if (tray.tray_type) {
         const color = normalizeColor(tray.tray_color);

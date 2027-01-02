@@ -20,6 +20,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 
+from backend.app.utils.gcode_metadata import filaments_from_gcode_file
 from backend.app.utils.threemf_tools import (
     extract_nozzle_mapping_from_3mf,
     extract_rack_plan_from_3mf,
@@ -45,6 +46,9 @@ def extract_filament_requirements(file_path: Path, plate_id: int | None = None) 
     """
     if not file_path.exists():
         return []
+
+    if file_path.suffix.lower() in {".gcode", ".bgcode"}:
+        return filaments_from_gcode_file(file_path)
 
     filaments: list[dict] = []
     try:

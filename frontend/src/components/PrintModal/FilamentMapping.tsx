@@ -5,7 +5,12 @@ import { Circle, Check, AlertTriangle, RefreshCw, ChevronDown, ChevronUp, Palett
 import { api } from '../../api/client';
 import type { SlotSpoolIdentity } from '../../api/client';
 import { useFilamentMapping } from '../../hooks/useFilamentMapping';
-import { effectivePreferLowest, FTS_INLET_SIDE, normalizeColorForCompare } from '../../utils/amsHelpers';
+import {
+  effectivePreferLowest,
+  FTS_INLET_SIDE,
+  isSnapmakerU1Unit,
+  normalizeColorForCompare,
+} from '../../utils/amsHelpers';
 import { disambiguateColorNames, getColorName } from '../../utils/colors';
 import { SlotPicker } from './SlotPicker';
 import { displayHex } from './displayHex';
@@ -224,7 +229,8 @@ export function FilamentMapping({
   const budgetCheckCost = totalCost * Math.max(1, quantity);
   const isBudgetInsufficient = budgetAvailable != null && budgetCheckCost > budgetAvailable;
   const hasFilamentReqs = filamentReqs?.filaments && filamentReqs.filaments.length > 0;
-  const isDualNozzle = filamentReqs?.filaments?.some((f) => f.nozzle_id != null) ?? false;
+  const isU1 = (printerStatus?.ams ?? []).some(isSnapmakerU1Unit);
+  const isDualNozzle = !isU1 && (filamentReqs?.filaments?.some((f) => f.nozzle_id != null) ?? false);
 
   // Nozzle rack (#1784). The 3MF names a filament *group* per slot and says
   // which groups need a hotend off the rack; which of the six positions each
@@ -502,7 +508,9 @@ export function FilamentMapping({
                     </span>
                   ) : null}
                   <span className="truncate min-w-0" title={resolvedName}>{resolvedName}</span>
-                  <span className="text-bambu-gray shrink-0 whitespace-nowrap">({item.used_grams}g)</span>
+                  {item.used_grams > 0 ? (
+                    <span className="text-bambu-gray shrink-0 whitespace-nowrap">({item.used_grams}g)</span>
+                  ) : null}
                 </span>
                 {/* Arrow */}
                 <span className="text-bambu-gray">→</span>
@@ -558,7 +566,9 @@ export function FilamentMapping({
                       const ftsBadge = ftsInlet == null ? '' : ` [${FTS_INLET_SIDE[ftsInlet]}]`;
                       return {
                         value: String(f.globalTrayId),
-                        label: `${f.label}: ${f.spoolName || f.traySubBrands || f.type} (${f.colorName})`,
+                        label: f.type
+                          ? `${f.label}: ${f.spoolName || f.traySubBrands || f.type} (${f.colorName})`
+                          : `${f.label}: ${t('ams.slotEmpty')}`,
                         meta: `${remainingLabel}${ftsBadge}`,
                         rgba: f.color,
                         extraColors: f.extraColors,

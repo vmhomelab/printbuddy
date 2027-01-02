@@ -5,7 +5,11 @@ import zlib
 from pathlib import Path
 
 from backend.app.services.archive import resolve_display_stem
-from backend.app.utils.gcode_metadata import parse_bgcode_metadata, parse_gcode_metadata
+from backend.app.utils.gcode_metadata import (
+    parse_bgcode_metadata,
+    parse_filament_slots_from_gcode_comments,
+    parse_gcode_metadata,
+)
 
 PNG_1PX = bytes.fromhex(
     "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489"
@@ -129,6 +133,44 @@ def test_plain_gcode_footer_values(tmp_path: Path):
     assert meta["print_time_seconds"] == 600
     assert meta["filament_used_grams"] == 3.5
     assert meta["filament_type"] == "PLA"
+    assert meta["filament_slots"] == [{"slot_id": 1, "used_g": 3.5, "type": "PLA"}]
+
+
+def test_per_tool_filament_used_omits_zero_heads():
+    slots = parse_filament_slots_from_gcode_comments(
+        "; filament used [g] = 15.4, 2.9, 0, 0.7\n"
+        "; filament_type = PLA;PLA;PLA;TPU\n"
+        "; filament_colour = #E72F1D;#080A0D;#1E88E5;#FFFFFF\n"
+        "; total filament used [g] = 19.0\n"
+    )
+    assert slots == [
+        {"slot_id": 1, "used_g": 15.4, "type": "PLA", "color": "#E72F1D"},
+        {"slot_id": 2, "used_g": 2.9, "type": "PLA", "color": "#080A0D"},
+        {"slot_id": 4, "used_g": 0.7, "type": "TPU", "color": "#FFFFFF"},
+    ]
+
+
+def test_plain_gcode_prefers_total_and_keeps_per_tool_slots(tmp_path: Path):
+    path = tmp_path / "multi.gcode"
+    path.write_text("; filament used [g] = 15.4, 2.9\n; total filament used [g] = 18.3\n; filament_type = PLA;PLA\n")
+    meta = parse_gcode_metadata(path)
+    assert meta["filament_used_grams"] == 18.3
+    assert meta["filament_slots"] == [
+        {"slot_id": 1, "used_g": 15.4, "type": "PLA"},
+        {"slot_id": 2, "used_g": 2.9, "type": "PLA"},
+    ]
+
+
+def test_plain_gcode_filament_color_omits_unused_heads(tmp_path: Path):
+    path = tmp_path / "multi.gcode"
+    path.write_text(
+        "; filament used [g] = 23.28, 4.54, 10.39, 0.00\n"
+        "; filament_colour = #26A69A;#D1C737;#FF1D1D;#292DB2\n"
+        "; total filament used [g] = 38.21\n"
+    )
+    meta = parse_gcode_metadata(path)
+    assert meta["filament_color"] == "#26A69A,#D1C737,#FF1D1D"
+    assert [slot["color"] for slot in meta["filament_slots"]] == ["#26A69A", "#D1C737", "#FF1D1D"]
 
 
 def test_display_stem_strips_bgcode():

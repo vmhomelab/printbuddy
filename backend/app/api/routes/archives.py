@@ -59,7 +59,7 @@ from backend.app.services.archive_scope import (
 )
 from backend.app.services.bambu_ftp import ftps_handshake_blocked, list_files_result_async
 from backend.app.services.design_settings import overrides_from_config
-from backend.app.services.filament_requirements import annotate_rack_groups
+from backend.app.services.filament_requirements import annotate_rack_groups, extract_filament_requirements
 from backend.app.services.print_confirmation import (
     is_one_tap_request,
     is_unattended_fetch,
@@ -5536,6 +5536,14 @@ async def get_filament_requirements(
     file_path = settings.base_dir / archive.file_path
     if not file_path.is_file():
         raise HTTPException(404, "Archive file not found")
+
+    if not str(file_path).lower().endswith(".3mf"):
+        return {
+            "archive_id": archive_id,
+            "filename": archive.filename,
+            "plate_id": plate_id,
+            "filaments": extract_filament_requirements(file_path, plate_id),
+        }
 
     filaments = []
 

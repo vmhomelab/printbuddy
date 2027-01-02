@@ -272,15 +272,28 @@ function resolveQueueFilaments(
   }
 
   // Last-resort compatibility fallback for older/simpler queue responses.
+  // G-code metadata stores every tool colour in one comma-separated string.
+  // Split it the same way the archive card does so each hex gets its own
+  // swatch; passing the whole string through makes FilamentSwatch fall back
+  // to grey while getColorName labels only the first colour.
   if (item.filament_color) {
-    return [
-      resolveSlot({
-        slotId: 1,
-        type: item.filament_type ?? '',
-        color: item.filament_color,
-        colorName: getColorName(item.filament_color, item.filament_type),
-      }),
-    ];
+    const colors = item.filament_color
+      .split(',')
+      .map((color) => color.trim())
+      .filter(Boolean);
+    const types = (item.filament_type ?? '')
+      .split(',')
+      .map((type) => type.trim())
+      .filter(Boolean);
+    return colors.map((color, index) => {
+      const type = types[index] || types[0] || '';
+      return resolveSlot({
+        slotId: index + 1,
+        type,
+        color,
+        colorName: getColorName(color, type),
+      });
+    });
   }
 
   return [];

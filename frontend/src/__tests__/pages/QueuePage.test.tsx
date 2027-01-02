@@ -10,7 +10,7 @@ import { QueuePage } from '../../pages/QueuePage';
 import { http, HttpResponse } from 'msw';
 import { server } from '../mocks/server';
 import { setAuthToken } from '../../api/client';
-import { setColorCatalog, __resetColorCatalogForTests } from '../../utils/colors';
+import { getColorName, setColorCatalog, __resetColorCatalogForTests } from '../../utils/colors';
 
 // Mock queue data
 const mockQueueItems = [
@@ -925,6 +925,49 @@ describe('QueuePage', () => {
       // Compact mode keeps the long labels out of the metadata row itself.
       expect(within(row as HTMLElement).queryByText('Colour 1')).not.toBeInTheDocument();
       expect(within(row as HTMLElement).queryByText('Colour 8')).not.toBeInTheDocument();
+    });
+
+    it('splits a comma-separated G-code colour list into one swatch per colour', async () => {
+      const colours = ['#26A69A', '#D1C737', '#FF1D1D'];
+      const item = {
+        ...mockQueueItems[0],
+        id: 88,
+        printer_id: null,
+        target_model: 'Snapmaker U1',
+        archive_id: null,
+        library_file_id: 19,
+        archive_name: null,
+        library_file_name: 'gta-cake-topper_PETG_38.2g_1h18m.gcode',
+        plate_id: null,
+        filament_type: 'PETG',
+        filament_color: colours.join(','),
+        filament_used_grams: 38.21,
+      };
+
+      server.use(
+        http.get('/api/v1/queue/', () => HttpResponse.json([item])),
+        http.get('/api/v1/library/files/19/plates', () =>
+          HttpResponse.json({ is_multi_plate: false, plates: [] }),
+        ),
+      );
+
+      render(<QueuePage />);
+
+      const name = await screen.findByText('gta-cake-topper_PETG_38.2g_1h18m.gcode');
+      const row = name.closest('.group') as HTMLElement;
+      const compact = await within(row).findByTestId('queue-filament-compact');
+      const swatches = within(compact).getAllByTestId('filament-swatch');
+
+      expect(swatches).toHaveLength(3);
+      colours.forEach((color, index) => {
+        expect(swatches[index].style.backgroundImage).toContain(color);
+        expect(swatches[index].style.backgroundImage).not.toContain('#808080');
+      });
+      expect(compact).toHaveAttribute(
+        'aria-label',
+        colours.map((color) => getColorName(color, 'PETG')).join(', '),
+      );
+      expect(within(row).queryByText(/^Green$/)).not.toBeInTheDocument();
     });
 
     describe('stored mapping on the live printer (#3132)', () => {

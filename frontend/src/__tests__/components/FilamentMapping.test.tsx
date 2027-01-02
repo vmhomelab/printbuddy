@@ -451,3 +451,63 @@ describe('FilamentMapping — FTS same-inlet advisory', () => {
     expect(screen.queryByText(/same inlet is slower/i)).not.toBeInTheDocument();
   });
 });
+
+describe('FilamentMapping — Snapmaker U1', () => {
+  beforeEach(() => {
+    server.use(
+      http.get('/api/v1/printers/:id/spool-assignments', () => HttpResponse.json([])),
+    );
+  });
+
+  it('offers all four U1 feeders in the slot picker', async () => {
+    server.use(
+      http.get('/api/v1/printers/:id/status', () =>
+        HttpResponse.json(
+          createStatus({
+            name: 'U1',
+            ams: [
+              {
+                id: 0,
+                name: 'Snapmaker U1 Feeders',
+                module_type: 'snapmaker_u1',
+                tray: [
+                  { id: 0, tray_type: 'PLA', tray_color: 'FF0000', tray_info_idx: 'GFA00', tray_sub_brands: 'SnapSpeed' },
+                  { id: 1, tray_type: 'PETG', tray_color: '00FF00', tray_info_idx: 'GFG00', tray_sub_brands: 'PETG' },
+                ],
+              },
+            ],
+          }),
+        ),
+      ),
+    );
+
+    render(
+      <FilamentMapping
+        printerId={1}
+        filamentReqs={{
+          filaments: [
+            { slot_id: 1, type: 'PLA', color: '#FF0000', used_grams: 25, used_meters: 8.5 },
+            { slot_id: 2, type: 'PETG', color: '#00FF00', used_grams: 10, used_meters: 3, nozzle_id: 1 },
+          ],
+        }}
+        manualMappings={{}}
+        onManualMappingChange={() => {}}
+        currencySymbol="$"
+        defaultCostPerKg={0}
+        defaultExpanded
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('PLA')).toBeInTheDocument();
+    });
+    expect(screen.queryByText('L')).not.toBeInTheDocument();
+    expect(screen.queryByText('R')).not.toBeInTheDocument();
+
+    const listbox = await openSlotPicker();
+    expect(within(listbox).getByText(/A1:/)).toBeInTheDocument();
+    expect(within(listbox).getByText(/A2:/)).toBeInTheDocument();
+    expect(within(listbox).getByText(/A3:/)).toBeInTheDocument();
+    expect(within(listbox).getByText(/A4:/)).toBeInTheDocument();
+  });
+});

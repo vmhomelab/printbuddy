@@ -357,6 +357,22 @@ export function getEmptySlotKind(tray: { tray_type?: string | null; state?: numb
   return (tray?.state === 9 || tray?.state === 10) ? 'physical' : 'reset';
 }
 
+/** Snapmaker U1 has four independent toolheads. */
+export const SNAPMAKER_U1_TOOLHEAD_COUNT = 4;
+
+/**
+ * Whether this AMS-shaped unit is a Snapmaker U1 feeder bank.
+ *
+ * Status payloads set `module_type: snapmaker_u1`; the unit name is a fallback
+ * when a partial WebSocket merge drops the type.
+ */
+export function isSnapmakerU1Unit(
+  unit: { module_type?: string | null; name?: string | null } | null | undefined,
+): boolean {
+  if (!unit) return false;
+  return unit.module_type === 'snapmaker_u1' || unit.name === 'Snapmaker U1 Feeders';
+}
+
 /**
  * Format slot label for display in the UI.
  * @param amsId - AMS unit ID (0-3 for regular AMS, 128+ for AMS-HT)

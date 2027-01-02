@@ -95,7 +95,7 @@ from backend.app.services.design_settings import (
     extract_design_process_overrides,
     overrides_from_config,
 )
-from backend.app.services.filament_requirements import annotate_rack_groups
+from backend.app.services.filament_requirements import annotate_rack_groups, extract_filament_requirements
 from backend.app.services.library_folder_access import (
     FolderIndex,
     can_rename_folder,
@@ -4241,9 +4241,15 @@ async def get_library_file_filament_requirements(
     if not file_path.exists():
         raise HTTPException(status_code=404, detail="File not found on disk")
 
-    # Only 3MF files have parseable filament info
+    # Raw Orca/Prusa G-code still has per-toolhead `; filament used [g]` in
+    # the footer. 3MF parsing below does not apply.
     if not lib_file.filename.lower().endswith(".3mf"):
-        return {"file_id": file_id, "filename": lib_file.filename, "plate_id": plate_id, "filaments": []}
+        return {
+            "file_id": file_id,
+            "filename": lib_file.filename,
+            "plate_id": plate_id,
+            "filaments": extract_filament_requirements(file_path, plate_id),
+        }
 
     filaments = []
 

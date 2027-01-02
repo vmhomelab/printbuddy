@@ -643,6 +643,170 @@ describe('PrintModal', () => {
       expect(screen.getByRole('button', { name: /queue/i })).toBeInTheDocument();
     });
 
+    it('shows mapping for a single queued colour when the 3MF lists none', async () => {
+      // Snapmaker/Orca 3MFs often omit used_g, so /filament-requirements is empty
+      // while the queue row still has filament_color. Mapping must still offer
+      // that one colour a U1 feeder.
+      const item = createMockQueueItem({
+        filament_color: '#E72F1D',
+        filament_type: 'PLA',
+        filament_used_grams: 18,
+      });
+      server.use(
+        http.get('/api/v1/archives/:id/filament-requirements', () =>
+          HttpResponse.json({ archive_id: 1, filename: 'u1.gcode.3mf', plate_id: null, filaments: [] }),
+        ),
+        http.get('/api/v1/printers/:id/status', () =>
+          HttpResponse.json({
+            id: 1,
+            name: 'U1',
+            connected: true,
+            state: 'IDLE',
+            ams: [
+              {
+                id: 0,
+                name: 'Snapmaker U1 Feeders',
+                module_type: 'snapmaker_u1',
+                tray: [
+                  { id: 0, tray_type: 'PLA', tray_color: 'E72F1D' },
+                  { id: 1, tray_type: 'PLA', tray_color: '080A0D' },
+                  { id: 2, tray_type: 'PLA', tray_color: '1E88E5' },
+                  { id: 3, tray_type: 'PLA', tray_color: 'FFFFFF' },
+                ],
+              },
+            ],
+            vt_tray: [],
+          }),
+        ),
+      );
+
+      render(
+        <PrintModal
+          mode="edit-queue-item"
+          archiveId={1}
+          archiveName="U1 Print"
+          queueItem={item}
+          onClose={mockOnClose}
+        />,
+      );
+
+      expect(await screen.findByText('Filament Mapping')).toBeInTheDocument();
+      expect(await screen.findByText('PLA')).toBeInTheDocument();
+      expect(screen.getByText('(18g)')).toBeInTheDocument();
+    });
+
+    it('does not stamp the job total onto every colour of a multicolor queue item', async () => {
+      const item = createMockQueueItem({
+        filament_color: '#E72F1D,#080A0D,#1E88E5',
+        filament_type: 'PLA,PLA,PLA',
+        filament_used_grams: 42,
+      });
+      server.use(
+        http.get('/api/v1/archives/:id/filament-requirements', () =>
+          HttpResponse.json({ archive_id: 1, filename: 'u1.gcode.3mf', plate_id: null, filaments: [] }),
+        ),
+        http.get('/api/v1/printers/:id/status', () =>
+          HttpResponse.json({
+            id: 1,
+            name: 'U1',
+            connected: true,
+            state: 'IDLE',
+            ams: [
+              {
+                id: 0,
+                name: 'Snapmaker U1 Feeders',
+                module_type: 'snapmaker_u1',
+                tray: [
+                  { id: 0, tray_type: 'PLA', tray_color: 'E72F1D' },
+                  { id: 1, tray_type: 'PLA', tray_color: '080A0D' },
+                  { id: 2, tray_type: 'PLA', tray_color: '1E88E5' },
+                  { id: 3, tray_type: 'PLA', tray_color: 'FFFFFF' },
+                ],
+              },
+            ],
+            vt_tray: [],
+          }),
+        ),
+      );
+
+      render(
+        <PrintModal
+          mode="edit-queue-item"
+          archiveId={1}
+          archiveName="U1 Print"
+          queueItem={item}
+          onClose={mockOnClose}
+        />,
+      );
+
+      expect(await screen.findByText('Filament Mapping')).toBeInTheDocument();
+      expect(screen.queryByText('(42g)')).not.toBeInTheDocument();
+    });
+
+    it('shows per-toolhead grams from a raw Orca G-code library file', async () => {
+      const item = createMockQueueItem({
+        archive_id: null,
+        library_file_id: 5,
+        filament_color: '#26A69A,#D1C737,#FF1D1D,#292DB2',
+        filament_type: 'PETG',
+        filament_used_grams: 38.21,
+      });
+      server.use(
+        http.get('/api/v1/library/files/:id/plates', () =>
+          HttpResponse.json({ is_multi_plate: false, plates: [] }),
+        ),
+        http.get('/api/v1/library/files/:id/filament-requirements', () =>
+          HttpResponse.json({
+            file_id: 5,
+            filename: 'gta-cake-topper_PETG_38.2g_1h18m.gcode',
+            plate_id: null,
+            filaments: [
+              { slot_id: 1, type: 'PETG', color: '#26A69A', used_grams: 23.28, used_meters: 0 },
+              { slot_id: 2, type: 'PETG', color: '#D1C737', used_grams: 4.54, used_meters: 0 },
+              { slot_id: 3, type: 'PETG', color: '#FF1D1D', used_grams: 10.39, used_meters: 0 },
+            ],
+          }),
+        ),
+        http.get('/api/v1/printers/:id/status', () =>
+          HttpResponse.json({
+            id: 1,
+            name: 'U1',
+            connected: true,
+            state: 'IDLE',
+            ams: [
+              {
+                id: 0,
+                name: 'Snapmaker U1 Feeders',
+                module_type: 'snapmaker_u1',
+                tray: [
+                  { id: 0, tray_type: 'PETG', tray_color: '26A69A' },
+                  { id: 1, tray_type: 'PETG', tray_color: 'D1C737' },
+                  { id: 2, tray_type: 'PETG', tray_color: 'FF1D1D' },
+                  { id: 3, tray_type: 'PETG', tray_color: '292DB2' },
+                ],
+              },
+            ],
+            vt_tray: [],
+          }),
+        ),
+      );
+
+      render(
+        <PrintModal
+          mode="edit-queue-item"
+          libraryFileId={5}
+          archiveName="gta-cake-topper"
+          queueItem={item}
+          onClose={mockOnClose}
+        />,
+      );
+
+      expect(await screen.findByText('(23.28g)')).toBeInTheDocument();
+      expect(screen.getByText('(4.54g)')).toBeInTheDocument();
+      expect(screen.getByText('(10.39g)')).toBeInTheDocument();
+      expect(screen.queryByText('(38.21g)')).not.toBeInTheDocument();
+    });
+
     it('shows power off option', () => {
       const item = createMockQueueItem();
 
@@ -2892,8 +3056,6 @@ describe('PrintModal — override survives "Any model" -> "Specific Printer" (#3
     render(<PrintModal mode="edit-queue-item" archiveId={1} archiveName="Job" queueItem={anyP2SItem()} onClose={mockOnClose} />);
 
     await moveToPrinter01(user);
-    // The panel is collapsed by default; the picker only exists once open.
-    await user.click(await screen.findByText(/filament mapping/i));
 
     const trigger = await screen.findByRole('combobox', { name: /printer slot for/i });
     await user.click(trigger);
@@ -2909,7 +3071,6 @@ describe('PrintModal — override survives "Any model" -> "Specific Printer" (#3
     render(<PrintModal mode="edit-queue-item" archiveId={1} archiveName="Job" queueItem={anyP2SItem()} onClose={mockOnClose} />);
 
     await moveToPrinter01(user);
-    await user.click(await screen.findByText(/filament mapping/i));
 
     await user.click(await screen.findByRole('combobox', { name: /printer slot for/i }));
     await screen.findByRole('listbox');
@@ -3184,7 +3345,6 @@ describe('PrintModal — a deliberate material substitution is acknowledged (#27
     const user = userEvent.setup();
     render(<PrintModal mode="edit-queue-item" archiveId={1} archiveName="Job" queueItem={pinnedItem()} onClose={mockOnClose} />);
 
-    await user.click(await screen.findByText(/filament mapping/i));
     await user.click(await screen.findByRole('combobox', { name: /printer slot for/i }));
     const listbox = await screen.findByRole('listbox');
     await user.click(within(listbox).getAllByRole('option')[option]);
@@ -3374,8 +3534,7 @@ describe('PrintModal — "Force color match" on a specific printer is saved (#34
 
   const BLACK_FORCED = { slot_id: 1, type: 'PLA', color: '#000000', tray_info_idx: 'GFA01', force_color_match: true };
 
-  const openMapping = async (user: ReturnType<typeof userEvent.setup>) => {
-    await user.click(await screen.findByText(/filament mapping/i));
+  const openMapping = async (_user: ReturnType<typeof userEvent.setup>) => {
     return screen.findByRole('checkbox', { name: /force color match/i });
   };
 

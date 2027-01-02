@@ -381,6 +381,10 @@ def _normalize_creality_active_letter(value: Any) -> str | None:
     return raw if raw in {"A", "B", "C", "D"} else None
 
 
+# PHYSICAL_EXTRUDER_NUM in Snapmaker U1 firmware (Set & Send / Snapmaker Orca).
+_SNAPMAKER_U1_TOOLHEADS = 4
+
+
 def _normalize_snapmaker_u1_color(value: Any) -> str | None:
     """Normalize Snapmaker U1 filament colors from RGB integers/strings.
 
@@ -2781,6 +2785,52 @@ class MoonrakerPrinterClient(PrinterClientBase):
     def save_config(self) -> bool:
         return self.send_gcode("SAVE_CONFIG")
 
+    def _is_snapmaker_u1(self) -> bool:
+        """True when live status has already identified this Moonraker as a U1."""
+        snapmaker = self.state.raw_data.get("snapmaker_u1")
+        if isinstance(snapmaker, dict) and snapmaker.get("type") == "snapmaker_u1":
+            return True
+        for ams_unit in self.state.raw_data.get("ams") or []:
+            if isinstance(ams_unit, dict) and ams_unit.get("module_type") == "snapmaker_u1":
+                return True
+        return False
+
+    def _apply_snapmaker_u1_extruder_map(self, ams_mapping: list[int] | None) -> bool:
+        """Send the print dialog's slicer slot -> toolhead choice before start.
+
+        ``ams_mapping[config]`` is the Printbuddy tray id for that slicer filament
+        (-1 = unmatched). On a U1 unit 0 that tray id is the physical extruder
+        index. The firmware remaps ``T`` commands from this map and refuses
+        ``SET_PRINT_*`` once a print is running, so the script must land before
+        ``printer/print/start``. Empty / all-unmapped lists start without a map.
+        """
+        if not ams_mapping:
+            return True
+        pairs: list[tuple[int, int]] = []
+        used: list[int] = []
+        for config, raw in enumerate(ams_mapping):
+            tray = _safe_int(raw)
+            if tray is None or tray < 0 or tray >= _SNAPMAKER_U1_TOOLHEADS:
+                continue
+            pairs.append((config, tray))
+            if tray not in used:
+                used.append(tray)
+        if not pairs:
+            return True
+        script = "\n".join(
+            [f"SET_PRINT_EXTRUDER_MAP CONFIG_EXTRUDER={config} MAP_EXTRUDER={tray}" for config, tray in pairs]
+            + ["SET_PRINT_USED_EXTRUDERS EXTRUDERS=" + ",".join(str(tray) for tray in used)]
+        )
+        try:
+            if not self.send_gcode(script):
+                self.last_error = "Failed to send U1 extruder map"
+                return False
+        except httpx.HTTPStatusError as exc:
+            self.last_error = _moonraker_error_message(exc)
+            logger.warning("Snapmaker U1 extruder map refused: %s", self.last_error)
+            return False
+        return True
+
     def start_print(self, filename: str, plate_id: int = 1, **kwargs: Any) -> bool:  # noqa: ARG002
         normalized = self._normalize_gcodes_path(filename)
         self.last_error = None
@@ -2789,6 +2839,8 @@ class MoonrakerPrinterClient(PrinterClientBase):
         if self.is_qidi_box() and not self._apply_qidi_box_print_map(kwargs.get("ams_mapping")):
             return False
         if not self._prepare_creality_cfs_slot_for_print(kwargs.get("ams_mapping")):
+            return False
+        if self._is_snapmaker_u1() and not self._apply_snapmaker_u1_extruder_map(kwargs.get("ams_mapping")):
             return False
         try:
             self._post("printer/print/start", {"filename": normalized})
